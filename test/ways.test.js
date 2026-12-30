@@ -52,7 +52,7 @@ test('one press makes a scene in every way, and the best one is used for all', a
   let from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: scene.id, ask: true, compare: true });
   p = await finished(id);
-  assert.equal(comfy.log.length - from, 2, 'the place and the can, and then it waits');
+  assert.equal(comfy.log.length - from, 3, 'the place, the truck that is put into it, and the can, and then it waits');
   assert.equal(p.waiting.compare, true);
   assert.ok(!p.compared);
 
@@ -153,11 +153,11 @@ test('somebody at the wheel: the app moves the one vehicle closer, and only show
   let p = await finished(id);
   const visual = 'The Old Truck stands on a slope. HERO sits behind the wheel of the Old Truck.';
   p = await call('PUT', `/api/projects/${id}`, { scenes: p.scenes.map((s, i) => ({ ...s, follows: false, seed: 7, ...(i ? {} : { visual }) })), options: { ...p.options, way: 'two', approve: false, place: true } });
-  // The place has a red box at the lower middle, and without it the box is gone.
+  // Their truck, a red box, is put into the finished photograph of the place at the lower middle.
   const hill = 'drawbox=0:0:672:600:0x903010:fill';
   const paint = (inputs, target) => {
-    if (!inputs.prompt.startsWith('Remove the old truck') && inputs.width !== 672) return false;
-    const box = inputs.prompt.startsWith('Remove the old truck') ? '' : ',drawbox=150:760:380:230:0xc02020:fill';
+    if (inputs.width !== 672) return false;
+    const box = /Put the old truck from image 2 into it/.test(inputs.prompt) ? ',drawbox=150:760:380:230:0xc02020:fill' : '';
     return spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0x405020:s=672x1248', '-vf', hill + box, '-frames:v', '1', target]).status === 0;
   };
   comfy.paint = paint;
@@ -169,7 +169,10 @@ test('somebody at the wheel: the app moves the one vehicle closer, and only show
   p = await finished(id);
   comfy.paint = null;
   const { sent, prompt } = p.shots[p.scenes[0].id].made.picture;
-  assert.deepEqual(jobs(from).map((j) => /^Remove the old truck/.test(j.prompt)), [false, true, false], 'the place, the place without it, the scene');
+  const said = jobs(from).map((j) => j.prompt);
+  assert.equal(said.length, 3, 'the place, the truck in it, and the scene');
+  assert.match(said[0], /The place is deserted\./);
+  assert.ok(!said.some((t) => /^Remove the old truck/.test(t)), 'the place without it is there already');
   assert.deepEqual(sent.map((r) => r.name), ['The approved place, with its vehicle closer', 'Gus, from the hips up', 'Gus']);
   assert.match(prompt, /the light and the old truck, seen from where the camera is.*sits low inside the old truck.*much larger than the hero/);
   assert.doesNotMatch(prompt, /\blegs?\b|camera is closer/);

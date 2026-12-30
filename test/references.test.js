@@ -76,12 +76,15 @@ test('the person\'s own pictures go into every scene, the plan says so beforehan
   id = body.id;
   await finished(id);
   let p = await get(id);
-  assert.equal(jobs().length, 2, 'only the place and the can');
+  assert.equal(jobs().length, 3, 'only the place, the truck that was put into it, and the can');
   assert.equal(p.toApprove.length, 2);
   assert.ok(p.scenes.every((s) => !p.shots[s.id].picture));
-  const [first, hand] = jobs();
-  assert.match(first.inputs.prompt, /shows the old truck.*shows only the look/);
-  assert.match(hand.inputs.prompt, /drawing of a can that hangs from a fist.*exactly its shape/);
+  const [first, put, hand] = jobs();
+  // Their truck is a flat drawing. Painted in one go with it, the place would become a drawing too.
+  assert.match(first.inputs.prompt, /A track crosses a hill\. The place is deserted\. Image 1 shows only the look/);
+  assert.doesNotMatch(first.inputs.prompt, /truck|cartoon/);
+  assert.match(put.inputs.prompt, /photograph of a place with nobody in it\. Put the old truck from image 2 into it, exactly once.*The old truck is a flat 2D drawing/);
+  assert.match(hand.inputs.prompt, /drawing of a can that hangs from a fist.*The can looks exactly as in image 1.*the same shape/);
 
   const before = await plan(id);
   assert.deepEqual(before.parts.map((x) => [x.kind, x.asks, !!x.now.url]), [['place', true, true], ['hand', true, true]]);
@@ -92,13 +95,13 @@ test('the person\'s own pictures go into every scene, the plan says so beforehan
   // Truthful: the plan and what was sent are the same.
   const sent = p.scenes.map((s) => p.shots[s.id].made.picture);
   assert.deepEqual(sent.map((m) => m.prompt), before.scenes.map((s) => s.prompt));
-  assert.deepEqual(jobs().slice(2).map((j) => j.inputs.prompt), before.scenes.map((s) => s.prompt));
+  assert.deepEqual(jobs().slice(3).map((j) => j.inputs.prompt), before.scenes.map((s) => s.prompt));
   assert.deepEqual(sent.map((m) => m.sent.slice(1).map((r) => r.file)), before.scenes.map((s) => s.refs.slice(1).map((r) => r.file)));
   for (const m of sent) {
     assert.ok(m.sent.some((r) => gus.pictures.some((x) => x.file === r.file) && r.by === 'you'), 'the original character is in every scene');
     assert.ok(m.sent.length <= 4 && !m.sent.some((r) => r.role === 'hero'), 'and no redrawn one');
   }
-  assert.equal(jobs()[2].class_type, 'NostalgiaEdit');
+  assert.equal(jobs()[3].class_type, 'NostalgiaEdit');
   // With the can in his arms, its size comes from the two pictures themselves, and the can is the person's own.
   const holds = p.scenes.findIndex((s) => /holds the Fuel Can with both arms/.test(s.visual));
   assert.deepEqual(sent[holds].sent.map((r) => r.role), ['place', 'character', 'guide', 'thing']);
@@ -137,7 +140,8 @@ test('a part can be made again, gone back to, told in other words, or replaced b
   await call('PUT', `/api/projects/${id}/parts/place`, { prompt: 'A quiet hill.' });
   await call('POST', `/api/projects/${id}/parts/${name}/again`, {});
   await finished(id);
-  assert.equal(jobs().at(-1).inputs.prompt, 'A quiet hill.');
+  assert.equal(jobs().at(-2).inputs.prompt, 'A quiet hill.');
+  assert.match(jobs().at(-1).inputs.prompt, /Put the old truck from image 2 into it/, 'their truck still stands there');
   p = await get(id);
   assert.deepEqual(p.toApprove, [name]);
   assert.notEqual(p.parts[name].file, old);
@@ -260,8 +264,8 @@ test('separate scenes: the can waits for a yes, and one that fails three times b
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: one.id });
   await finished(p.id);
   p = await get(p.id);
-  assert.equal(jobs(from).length, 3, 'three tries, and no scene');
-  assert.deepEqual([p.toApprove, p.shots[one.id].picture], [['hand'], null]);
+  assert.equal(jobs(from).length, 5, 'the place, the truck in it, three tries, and no scene');
+  assert.deepEqual([p.toApprove.map((n) => n.split('-')[0]), p.shots[one.id].picture], [['place', 'hand'], null]);
   assert.match(p.parts.hand.checks[0].text, /the drawing they were made from/);
   const cut = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', p.parts.hand.file);
   assert.ok(alpha(cut, 420, 1100) > 250 && alpha(cut, 60, 300) < 5, 'the drawing, cut out');
@@ -269,7 +273,7 @@ test('separate scenes: the can waits for a yes, and one that fails three times b
   await call('POST', `/api/projects/${p.id}/parts/approve`, {});
   await finished(p.id);
   p = await get(p.id);
-  assert.equal(jobs(from).length, 4);
+  assert.equal(jobs(from).length, 6);
   assert.ok(p.shots[one.id].picture);
 });
 

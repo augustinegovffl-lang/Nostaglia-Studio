@@ -1,19 +1,23 @@
 // What the app is about to send to the picture model, before it sends it: which pictures, the exact words, and what was changed on the
 // way. It comes from the same functions that make the pictures, so it can't say anything else than what happens.
+import { lookAtTheirs } from './approval/profile.js';
 import { canCopyFour, REFERENCES } from './comfy.js';
 import { comfyRunning } from './local.js';
 import { currentPart, inTake, missingFor, neededParts, planScene, setPart, toApprove, tooLong } from './parts.js';
 import { planAlone } from './runs.js';
 import { planPart } from './take.js';
 import { withoutCan, carriesCan } from './nostalgia.js';
+import { mediaDir } from './shot-files.js';
 import { WAYS } from './ways.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// How many pictures the engine takes at once. One that isn't open yet starts with the newest version of the app's part.
+export const picturesAtOnce = async () => (!(await comfyRunning()) || await canCopyFour() ? REFERENCES : 2);
 export async function describePlan(project) {
   if (project.options.kind !== 'nostalgia') throw fail(400, 'Only Cinematic Gaming Nostalgia has a plan like this.');
-  // An engine that isn't open yet starts with the newest version of the app's part.
-  const limit = !(await comfyRunning()) || await canCopyFour() ? REFERENCES : 2;
+  await lookAtTheirs(project, mediaDir(project.id));
+  const limit = await picturesAtOnce();
   const url = (file) => (file ? `/files/${project.id}/media/${file}` : null);
   const show = (r) => ({ role: r.role, name: r.name, by: r.by, file: r.file ?? null, where: r.where, url: r.file && r.file !== 'later' ? url(r.file) : null });
   const asks = new Set(toApprove(project).map((p) => p.name));
@@ -25,7 +29,7 @@ export async function describePlan(project) {
       name: part.name, kind: part.kind, title: part.title, asks: asks.has(part.name), changed: !!project.prompts?.[part.kind],
       now: now && { file: now.file, url: url(now.shown ?? now.file), approved: now.approved === true, own: now.own === true, checks: now.checks, seed: now.made?.seed },
       versions: (project.partVersions?.[part.name] ?? []).map((v) => ({ file: v.file, url: url(v.shown ?? v.file) })),
-      steps: steps.map(({ says, prompt, refs }) => ({ says, prompt, refs: refs.map(show) })),
+      steps: steps.map(({ says, prompt, refs, yours }) => ({ says, prompt, refs: refs.map(show), ...(yours && { yours }) })),
     });
   }
   const scenes = [];

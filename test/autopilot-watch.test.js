@@ -59,7 +59,7 @@ const linesOf = (n) => STORIES[n].slice(1);
 const about = (asked) => asked.filter((q) => q.includes('You hear the words of one video.')).length;
 
 test('a story that is only a list of pictures makes room for another one, and the writer hears why', async () => {
-  changeSettings({ mode: 'internal', makes: ['cartoon'] });
+  changeSettings({ mode: 'internal', only: 'all', makes: ['cartoon'] });
   const { id, p, lines, gave, asked, wants } = await write({}, 1);
   assert.deepEqual([lines, p.title, p.tried], [linesOf(1), 'The Ribbon', undefined]);
   assert.ok(told(id).includes(`Gemma would not watch this story to the end, because ${QUESTIONS.list.why}. So another one is written.`), told(id).join('\n'));

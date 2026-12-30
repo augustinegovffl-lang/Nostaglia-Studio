@@ -36,6 +36,8 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   for (const [what, numbers] of Object.entries(wrong)) assert.equal(wrongIn({ ...good, ...numbers }).what, what);
   assert.equal(wrongIn({ ...good, ...wrong.part, hidden: true }).what, 'unsure', 'a hand of the viewer may be in front of it');
   assert.equal(wrongIn({ ...good, seen: 0.2 }).what, 'unsure', 'hardly anything of it is seen');
+  assert.equal(wrongIn({ ...good, colours: 0.15 }).what, 'colours', 'the app draws a file as it is');
+  assert.deepEqual([wrongIn({ ...good, colours: 0.15 }, true), wrongIn({ ...good, colours: 0.3 }, true).what], [null, 'colours'], 'an AI never meets a colour exactly');
 
   const same = readAlike(seen([{}, {}, {}, {}]));
   assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);

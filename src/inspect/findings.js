@@ -140,7 +140,9 @@ export function findingsIn(e, { story = null } = {}) {
   const toldDark = (p) => /\b(dark(ness)?|black|blackout|pitch|lights?|lamp|moon|switch\w*|blind|see (anything|nothing))\b/i.test(heard.filter((w) => w.end > p.from - 1.5 && w.start < p.to + 0.5).map((w) => w.text).join(' '));
   // And half a second in the dark before a light goes on is a joke and no fault.
   const dark = seen.dark.filter((p) => p.to > 0.4);
-  const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p));
+  // Nor is a scene that was made to come out of the dark, or to go into it.
+  const faded = scenes.flatMap((s) => [...(s.fade?.in ? [[s.from, s.from + s.fade.in]] : []), ...(s.fade?.out ? [[s.to - s.fade.out, s.to]] : [])]);
+  const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p) && !faded.some(([a, b]) => p.from > a - 0.3 && p.to < b + 0.3));
   answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from, since: p.from - (sceneAt(p.from)?.from ?? 0) < 0.4 ? 'start' : 'later' })), 0.95)
     : fine(0.97, dark.length ? `It is dark for a moment at ${dark.map((p) => time(p.from)).join(' and ')} seconds.` : null);
   // At a cut that was planned, and while one picture melts into another, the light may change as it likes. A strong flash looks like a sudden

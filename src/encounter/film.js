@@ -7,6 +7,7 @@
 // project.meeting = {
 //   off                          somebody wants the older way
 //   note, line                   what should be different in the pictures, and other words for the viewer than ours
+//   notes: { [moment]: words }   the same for one picture, said when somebody looked at it beside their own ones, see src/approval/moments.js
 //   voice: { who, file, words }  who says them: 'sean', 'own' or 'none'
 //   roughs: { [key]: { plan, frames, film, flat, depth, stills: { [moment]: file } } }    what the stage drew
 //   keys: { [moment]: { now, versions: [{ id, file, of, like, made }] } }                 the painted pictures. of: what they were made from,
@@ -19,10 +20,11 @@ import path from 'node:path';
 import { COLOUR_TAGS, COLOURS, EXACT, loudnessOf, ONLY_WORLD, probe, quiet, videoCodec } from '../film.js';
 import { finishClip, lightOff } from '../hand.js';
 import { heroPicture } from '../key-pictures.js';
+import { staysFlat, staysSame } from '../approval/ways.js';
 import { heroOf } from '../library.js';
 import { mediaDir } from '../media.js';
 import { inOneTake } from '../one-take.js';
-import { partNamed } from '../parts.js';
+import { partNamed, prepareRefs } from '../parts.js';
 import { canSmooth, smoothClip } from '../smooth.js';
 import { fingerprint } from '../storyboard.js';
 import { seedFor } from '../take.js';
@@ -33,7 +35,7 @@ import { leftOvers, likePainted, match } from './grade.js';
 import { KEPT, sameView } from './layout.js';
 import { encounterSound } from './sound.js';
 import { beatsOf, firstWords, FPS, meetingOf, MOMENTS, ORDER, piecesOf, sceneOf } from './story.js';
-import { filmWords, paintWords, wantsHero, wishFor } from './words.js';
+import { filmWords, paintWords, wantsCar, wantsHero, wishFor } from './words.js';
 
 const at = (project, file) => path.join(mediaDir(project.id), file);
 const has = (project, file) => !!file && fs.existsSync(at(project, file));
@@ -94,17 +96,22 @@ function roughOf(project, me = meetingOf(project)) {
   return roughFrom(project, me, DIRECTED) ?? (chosen === DIRECTED ? null : earlierOf(project, me));
 }
 // Which picture of the hero goes along.
-const heroKey = (project) => { const star = heroOf(project); return star && !star.person ? fingerprint(star.pictures, partNamed(project, 'hero')?.file ?? null) : null; };
+const heroKey = (project) => { const star = heroOf(project); return star && !star.person ? fingerprint(star.pictures, partNamed(project, 'hero')?.file ?? null, ...(star.way ? [star.way, !!star.drawn] : [])) : null; };
+// The same for somebody's own picture of the vehicle: the first one of the vehicle that this meeting is about, when there is one.
+const carOf = (project, me) => { const u = me?.profile; return u && u.way !== 'create' && has(project, u.pictures?.[0]) ? { file: u.pictures[0], same: staysSame(u), flat: staysFlat(u), name: u.name } : null; };
 
 // The five pictures. A version belongs to what it was painted from: the rough film, the hero, and what somebody wished for it. So another
 // wish leaves the older ones where they are, and taking it back brings them back.
 export function picturesOf(project, me = meetingOf(project), rough = roughOf(project, me)) {
   const list = MOMENTS.map((moment) => {
     const { id } = moment;
-    const wish = wishFor(id, project.meeting?.note, me?.name);
-    const of = { rough: rough?.key ?? null, ...(wantsHero(id) && { hero: heroKey(project) }), ...(wish && { wish }) };
+    const wish = project.meeting?.notes?.[id] || wishFor(id, project.meeting?.note, me?.name);
+    const without = { rough: rough?.key ?? null, ...(wantsHero(id) && { hero: heroKey(project) }), ...(wish && { wish }) };
+    const car = wantsCar(id) ? carOf(project, me) : null;
+    const of = { ...without, ...(car && { car: fingerprint(car.file, car.same) }) };
     const saved = project.meeting?.keys?.[id];
-    const fits = rough ? (saved?.versions ?? []).filter((v) => fingerprint(v.of) === fingerprint(of) && has(project, v.file)) : [];
+    // Until 2026-12-30 the picture of the vehicle was left out, and an engine from before the update has no room for it. Those pictures stay theirs too.
+    const fits = rough ? (saved?.versions ?? []).filter((v) => [of, without].some((o) => fingerprint(v.of) === fingerprint(o)) && has(project, v.file)) : [];
     return { ...moment, of, ready: !!rough, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null };
   });
   // They all meet in the middle in their colours, see matchPictures, so each matched one belongs to these five.
@@ -150,7 +157,9 @@ export function describeMeeting(project) {
     better: rough?.earlier ? (allPainted(project, me, roughFrom(project, me, DIRECTED)) ? 'painted' : 'new') : null,
     before: !rough?.earlier && !!earlierOf(project, me),
     moving: rough && has(project, laidOf(project, pictures).moving) ? { url: url(project, laidOf(project, pictures).moving), seconds: rough.plan.seconds } : null,
-    pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT })),
+    pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT,
+      // Painted before their own picture of the vehicle went along.
+      without: p.version && p.of.car && !p.version.of?.car ? carOf(project, me).name : null })),
     missing: pictures.filter((p) => !p.version).length,
     note: project.meeting?.note ?? '',
     line: lineOf(project, me), usualLine: firstWords(me),
@@ -269,35 +278,52 @@ async function drawRough({ look, tell, draw, save }) {
 
 // ---------- The five pictures ----------
 // look: gives the project as it is now. save: changes project.meeting. paint: makes a picture, see painter in runs.js. again: paint this one
-// once more. next(n): called before each picture, with how many are still to come.
-export async function paintMeeting({ look, tell, draw, paint, save, check = () => {}, again = null, next = () => {} }) {
+// once more. next(n): called before each picture, with how many are still to come. limit: tells how many pictures the engine takes at once, when the first of them is painted.
+export async function paintMeeting({ look, tell, draw, paint, save, check = () => {}, again = null, next = () => {}, limit = () => 4 }) {
   const rough = await drawRough({ look, tell, draw, save });
   if (again) {
     next(1 + missingPictures(look()), again);
-    await paintOne({ look, tell, paint, save, rough, id: again });
+    await paintOne({ look, tell, paint, save, rough, id: again, limit });
   }
   for (const id of ORDER) {
     if (picturesOf(look()).find((p) => p.id === id).version) continue;
     next(missingPictures(look()), id);
-    await paintOne({ look, tell, paint, save, rough, id });
+    await paintOne({ look, tell, paint, save, rough, id, limit });
   }
   next(0, null);
   await matchPictures(look());
   await showMoving({ look, tell, draw, check }).catch((err) => { check(); console.error(err); }); // the pictures are there all the same
 }
-async function paintOne({ look, tell, paint, save, rough, id }) {
-  const project = look();
+// What the picture model gets for one of the five: { prompt, from, gets, left, of }, the frame of the 3D film first, then the hero, then the vehicle. gets: what
+// each of them is, [{ name, sort, says }]. left: what there is no room for, or what this scene can't show, [{ name, sort, file, why }].
+export async function jobFor(project, id, { limit = 4, rough = roughOf(project) } = {}) {
   const me = meetingOf(project);
   const { of, title } = picturesOf(project, me).find((p) => p.id === id);
   const hero = of.hero ? await heroPicture(project, true) : null;
-  const prompt = paintWords(project, me, id, { shown: !!hero, note: project.meeting?.note });
+  const car = wantsCar(id) ? carOf(project, me) : null;
+  const sent = [
+    { file: rough?.stills[id] ?? `later-${id}`, name: 'The 3D scene of the app', sort: 'place', made: 'app', says: 'Drawn by the app. It decides where everything is, and how you see it.' },
+    ...(hero ? [{ file: hero, name: heroOf(project).name, sort: 'character', made: 'prepared', says: 'Your own picture, from the hips up, because more is not seen of somebody in a car.' }] : []),
+    ...(car && limit > (hero ? 2 : 1) ? [{ file: (await prepareRefs(project, [car.file], hero ? 2 : 1))[0], name: car.name, sort: 'vehicle', made: 'prepared', says: 'Your own picture. Its colours and parts are taken from it. The outline stays that of the 3D scene, because the painting is laid onto it.' }] : []),
+  ];
+  const theirs = sent.some((s) => s.sort === 'vehicle') ? { same: car.same, flat: car.flat } : null;
+  const left = [
+    ...(car && !theirs ? [{ name: car.name, sort: 'vehicle', file: car.file, why: 'The AI engine that is open takes only two pictures at once, and here these are the 3D scene and your character. Restart the AI engine to use its newer version.' }] : []),
+    ...(!wantsCar(id) && carOf(project, me) ? [{ name: carOf(project, me).name, sort: 'vehicle', file: carOf(project, me).file, why: 'It is not in view here.' }] : []),
+  ];
+  const { car: _, ...without } = of;
+  return { title, of: car && !theirs ? without : of, from: sent.map((s) => s.file), gets: sent, left, prompt: paintWords(project, me, id, { shown: !!hero, theirs, note: project.meeting?.note, wish: project.meeting?.notes?.[id] }) };
+}
+async function paintOne({ look, tell, paint, save, rough, id, limit }) {
+  const project = look();
+  const { of, title, from, prompt } = await jobFor(project, id, { limit: await limit(), rough });
   const seed = seedFor(project, project.scenes[0], 7000 + ORDER.indexOf(id) * 100 + (project.meeting?.keys?.[id]?.versions.length ?? 0) * TRIES);
   const what = `"${title}"`;
   let best = null;
   // The same rule as everywhere: at most three times, and then somebody decides.
   for (let n = 0; n < TRIES && !(best?.like >= KEPT); n += 1) {
     const file = `real-${id}-${Date.now()}.png`;
-    const made = await paint(n ? `Painting ${what} once more, because the last one showed another view` : `Painting ${what}`, { prompt, from: [rough.stills[id], ...(hero ? [hero] : [])], seed: seed + n, ...PAINTED }, file);
+    const made = await paint(n ? `Painting ${what} once more, because the last one showed another view` : `Painting ${what}`, { prompt, from, seed: seed + n, ...PAINTED }, file);
     tell('Looking at the picture');
     const like = await sameView(at(project, rough.stills[id]), at(project, file));
     if (!best || like > best.like) {

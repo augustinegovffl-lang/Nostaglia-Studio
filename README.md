@@ -116,6 +116,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **It reads its own story before it paints anything,** like somebody who scrolls through videos. One that is only a list of pictures makes room for another: first one of the two others that were written with it, then the same idea told in another way, then another idea. Of three that nobody would watch it makes the best, and in Copilot you read what it thinks of it. An idea of yours always stays. This needs a writer that has passed its test, see "The report of a video" below.
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again: "Start again" lets everything go on where it was, and whatever you order, answer or let go on afterwards is made.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you. The same goes for experiments with your own videos, and for the rest of a story after its test.
+- **A first-person film, scene by scene.** Once you have begun one with **First-person meeting** (see "Your own characters and things" below), the Autopilot works on that film and on nothing else, also in the night. It makes one scene, compares it with your own pictures and with the end of the scene before, and shows it to you with what it found. Only after your yes comes the next one. After a no you write what should be different, or change the scene yourself: it doesn't guess. While you are still changing something it waits for five quiet minutes, and a scene that you change after your yes is shown to you again. Nothing begins before your yes to the opening picture and your choice in the movement test. When every scene has its yes, they are joined to one film, and that one is checked as a whole. **Other videos too** in the settings lets it make the other kinds of video again.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
 - **My own characters** is one of its kinds of video. Whoever stands in your library plays, in one of three ways that you choose once in the settings, or anew for every video: your files moved, the video AI, or both together (see "Three ways to animate them" below). With your files, the app puts one of twelve small meetings together by itself: who, where, in which light, what you say, and what the character does. In three of them you do something yourself: you sit in your own car, see your character outside, open the door and get out, you pick something up and hand it to your character, or you fill up a vehicle out of a can and its engine starts. For the last two the library needs a small thing that can be carried, and whoever gets it has to be sharp from close by. Nobody does more than their file can: only a 3D file with a skeleton walks up to you, and a flat picture looks at you when you have marked its eyes once. With the video AI alone, it thinks up a small story, and paints and films it after your pictures. Somebody out of a game, and a photo of a real person, only play in a video that starts by itself when you ticked them for it.
 - **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
@@ -148,6 +149,14 @@ Counted on 39 scenes of three older videos whose mistakes are known, with what t
 
 **In This Town** is drawn out of a 3D scene, so there the page measures it while it draws: whether a foot slides, somebody floats or sinks in, two people stand in each other, somebody freezes, or words lie on a face. Of 35 such faults that were put into finished scenes on purpose it found all 35, with no false alarm in 139 scenes without one. The faults were large enough to be seen; smaller ones are not mentioned. When the Autopilot repairs such a scene, the director of the town tries another idea, and it is measured again.
 
+### A film with a direction of its own
+
+A first-person meeting comes with a direction, a list of 15 rules for the whole film: the driver stays seated and doesn't move, only you speak, one glance to the side and then forward again, one can and it isn't in your hand at the start, every scene goes on exactly where the one before ended, no cuts, no zoom, no words on the screen, 25 to 35 seconds, your lines each once, silence between them, it drives away from left to right and up the hill, the empty sunset stays and then it slowly gets dark, everybody looks like your own pictures, and the same files in every scene.
+
+Most of that is worked out from the scenes as they stand, four times a second, before anything is filmed (`src/inspect/direction.js`), for example that the wheels turn, that your head follows the vehicle once and then rests, and that it is out of sight for three seconds before it gets dark. What only the finished film can tell stays open until then. The list says what isn't as it should be and in which scene. What becomes of it is your decision.
+
+Every scene is looked at as soon as it is made (`src/inspect/scene.js`): does everybody still look like your pictures, can the glance really be seen, and does it begin with the picture on which the scene before ended. For that last one the app compares three pictures of each, piece by piece: how far something jumps there, and how much its light changes (`src/inspect/joints.js`). Whatever moves within the scenes anyway doesn't count.
+
 ### Measuring instead of guessing
 
 Gemma is one opinion. So before it is asked, the app measures in every scene whatever can be measured (`src/sight/`, `scripts/sight/`). The colours of clothes need nothing for that. For the rest there are three free tools of others, each with one button under **Autopilot**, **What it can check**. A tool is fetched only after that press, from one pinned version whose sum is checked, and it runs only on this Mac, in the OpenCV that the app has anyway. Without a tool, the report says that nobody looked at it. What was measured shows up in the review, in the report and its points, and in what the Autopilot repairs. It is a hint as well: it keeps nothing and rejects nothing.
@@ -162,7 +171,8 @@ Every tool was counted before it came in, on 29 and 30 December 2026, on another
 | Something planned is missing | Things, 618 MB (OWLv2) | 11 of 12 | 0 of 20 | The scenes of two older videos. Gemma found 8 of them, with 1 wrong alarm |
 | Feet that slide | Steps, 331 MB (YOLOX, RTMW) | 82 of 100 at 0.4 body heights a second, 96 at 0.6, 59 at 0.3 | 1 of 58 | 70 clips of people who walk in real films, of which 58 could be followed, and the same ones with a slide put in |
 | Legs that don't take turns | Steps | 17 of 18 | 0 of 23 | Those that are seen from the side, and the same ones with both legs made to move as one |
-| Your own flat picture looks different in the film: a larger head, another head, other colours, melted lines, somebody else | none | 646 of 698 | 1 of 165 | 84 pictures out of 28 scenes that the app drew with six test files in three places, the right ones and the same ones with a mistake put in, one moment at a time. Of the 52 it missed, 36 were a small flower pattern in other colours |
+| Your own flat picture looks different in the film: a larger head, another head, other colours, melted lines, somebody else | none | 1,543 of 1,655 | 0 of 380 | 84 pictures out of 28 scenes and 12 short films, twice a second, that the app drew with six test files in three places, the right ones and the same ones with a mistake put in, one moment at a time. It noticed somebody else 387 of 387 times, melted lines 376 of 378, a larger head 366 of 374, another head 187 of 213 and other colours 227 of 303. Of the 112 it missed, 72 were a small flower pattern in other colours. At about 1 of 20 moments, mostly where something was very small, it said that it can't tell. The same goes for something so plain that it has no lines of its own, such as a red shape |
+| Two scenes that should go on from each other and don't: something stands or looks a little different, is nearer, or has other colours or another light | none | 88 of 92, and 3 were left to you | 0 of 13 | The six places where two scenes of a first-person film with plain figures meet, as they are and with one small mistake put in, and seven places in an older film. The one that it missed was a vehicle far away that was a little darker. Four real cuts in the older film were found too |
 | Your own characters twice, somebody strange, or somebody gone | Things | 24 of 25 | 0 of 69 | 42 pictures of five drawn figures on a painted hill, right ones and wrong ones, 30 clips of two older videos, each next to the picture that it began with, and 22 pictures of the viewer's own hands and knees. In 12 of the 30 clips it said that it can't tell, and there Gemma's word counts. One of them is the one that it missed: somebody who was only there at the very end |
 
 **Your own characters and things.** When a video uses something out of your library, every scene is laid next to the pictures you gave the app. A thing is also looked for when it has a name that only you know, such as "Betsy" for a van: by what you wrote about it, and first the app makes sure that it can tell it at all. In 12 scenes of an older video it saw all 18 things that were there, and noticed 1 of the 2 scenes where one was missing. A drawn face next to a 3D figure is hard: of 5 scenes with a wrong face the tool was sure about 1, and it called none of 6 right ones wrong. About the others the app says that it can't tell, and Gemma looks too.
@@ -177,7 +187,7 @@ A face that is only a little off, Gemma notices better, so there both look. Two 
 
 **AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending of a finished video. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is. Of a long finished video only the first seconds are compared, unless its ending is what is different, and the page says before how long it takes. Every version has the same voice: when a voice from ElevenLabs may not be asked for another line, a free one speaks in all of them.
 
-With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together. Of a finished scene it can compare the camera as well, unless you do something in it yourself, because then the camera is your own eyes. A test only shows the first seconds, and nothing begins in it that would be cut off.
+With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together. Of a finished scene it can compare the camera as well, unless you do something in it yourself, because then the camera is your own eyes. In such a film three other things can be compared: how fast you walk, how long you look before you do anything, and how much of the light of the place lies on your pictures. A test only shows a few seconds, from the scene on in which the difference can be seen, and nothing begins in it that would be cut off.
 
 The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
 
@@ -249,7 +259,7 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 
 You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
 
-- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, and the picture model paints five moments of it so that they look real. The app lays these pictures onto the moving 3D film, so you see a first look in motion before anything is filmed. You say yes, and the video model makes it real from there. If it spoils a hand or a face, one press gives you the first look itself as a finished clip, with the sound and without the video model. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
+- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, and the picture model paints five moments of it so that they look real. Your own pictures of the character and of the vehicle go along with every moment that shows them, and each of those waits for your yes beside your originals. The app lays these pictures onto the moving 3D film, so you see a first look in motion before anything is filmed. You say yes, and the video model makes it real from there. If it spoils a hand or a face, one press gives you the first look itself as a finished clip, with the sound and without the video model. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
 - **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
 - **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
 - **The same character in every scene.** Your own pictures of the character, vehicle and things go straight to the picture model in every scene, up to four pictures at once with the place. Only the empty place and the can in your hand are made by the app, once, and shown to you first: nothing else is made until you say yes. No picture is made from another scene, so the face can't drift. Around the character, the approved place is put back, so sky and light stay the same.
@@ -268,7 +278,7 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 
-The picture model takes up to four pictures. The add-on that runs it takes two, so the app brings its own small part for four; it loads when the AI engine next starts. Until then, several of your pictures share one. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
+The picture model takes up to four pictures. The add-on that runs it takes two, so the app brings its own small part for four; it loads when the AI engine next starts. Until then, several of your pictures share one. Characters, vehicles and things keep their own style, until you choose another way for them, see below. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
 
 ## The Scene Editor
 
@@ -280,6 +290,38 @@ For any character and any place. **Animate something**, then **Open the scene ed
 - **Your words and the reaction:** the clip is made with the reaction at one moment, and the voice is placed so that it lands there. Moving the voice never makes a clip again. **Play it with the words** plays both before the video is joined.
 - **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
+
+## Nothing of yours is drawn again without your yes
+
+Whatever you bring, a character, a vehicle, clothes, a thing or a place, is used in one of three ways. You choose for every kind of thing, and for every single picture if you like (`src/approval/ways.js`).
+
+| | What happens with your picture |
+| --- | --- |
+| **Preserve** | It stays as it is. In the scene builder your file itself stands in the scene. Where the picture AI paints a scene, your picture goes along with every scene and is copied as closely as the AI can, in its own style: a drawing stays a drawing, also in a landscape that looks real |
+| **Adapt** | It is drawn once in the style of the video, and shown to you beside your picture. No scene uses it before your yes, and every scene copies the one you said yes to |
+| **Create** | It stays out. Something new is drawn from your words, and you see that first as well |
+
+**The question.** Your originals stand on one side, the result on the other, marked as **Imported** (your file as it is), **Composited** (your file, put into a scene with light and shadow) or **Generated by AI**. You say yes, no, or what should be different, and see the new one beside the old one. Until then nothing is drawn from it, filmed or used any further, also not in the Autopilot. A yes belongs to that very picture: when something in it changes, you are asked again, and when only the movement or the sound changes, you are not.
+
+**What the AI gets.** Under **What the AI gets for every scene** stand your originals, what the app made of them for the AI, in which order they go along, what stays out and why, and the exact words. This is there before anything is painted. The picture AI takes four pictures at once, and the older engine two. Whoever the scene names first comes first, then the other characters, vehicles and things that it names, then the place, and at last the picture for the style. Something of yours that a scene names and that doesn't fit in stops that scene, and the app asks you.
+
+**What was measured.** Beside both pictures the app says which colours, proportions and lines are the same and which are not (`src/approval/profile.js`). That is arithmetic and no opinion of an AI, so it can't tell whether a face is still the same face, and it says so when it can't measure something. Every profile in the library has **How it has to look**: what was measured in its first picture, and your own words about face, clothes, body, shape, materials and light. These words go to the AI with every scene.
+
+**What keeps your file exactly, and what an AI paints:**
+
+| | Your file | Who makes the picture |
+| --- | --- | --- |
+| The scene builder (**Animate my own files**), without the video AI | Stands in the scene itself, point for point. The app places it, sizes it, lays light and shadow on it and moves it as a whole | The app, without an AI |
+| A background in the scene builder | Shown as it is, cut to an upright picture. What lies beyond its edges is worked out from the picture itself | The app, without an AI |
+| **Make its eyes move** | Only the pupils and lids move. Everything else stays point for point | The app, without an AI |
+| A photo of a real person in the Scene Editor | Shown as it is, and only the camera moves | The app, without an AI |
+| **Put my character into my own picture**, in the Scene Editor | Around whoever is put into it, your picture stays point for point. Whoever is put in is painted | The picture AI, and the app lays your picture back around them |
+| A scene of your own files that the video AI films | Leads the film and is measured against it, but every picture of the clip is new | The video AI |
+| Preserve in planned videos, in the Scene Editor and in gaming scenes | Is copied closely. Small things can differ, so you see it first | The picture AI |
+| Adapt and Create | See above | The picture AI |
+| Every clip that the video AI makes from a picture | Begins with the picture that you said yes to. Everything after it is new | The video AI |
+
+What was learned from real pictures on 30 December 2026: told only to keep the style, the picture AI made a doll out of a flat drawing. So the app now notices a flat drawing and says so. In a deep red sunset that wasn't enough: painted in one go with two drawings, the hills and the clouds became a drawing as well, whatever the words said. So Cinematic Gaming Nostalgia photographs the empty place first, puts your vehicle into it, then your character, and lays the photograph back around them point for point. An evening place that was drawn in another style came back as a bright day, also when the words said how dark it was. So the app puts the light of your own picture back by arithmetic (`src/approval/own-light.js`).
 
 ## Your own characters and things
 
@@ -459,10 +501,11 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. directed.js: a film with a direction, scene by scene. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 33 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
+                     direction.js: the rules of one film. scene.js: a scene right after it was made. joints.js: whether two scenes meet
 src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/mactest/         The test of this Mac. stations.js: what is tried. second.js: the second copy of the app. faults.js: the mistakes that are put in.
                      index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
@@ -483,6 +526,10 @@ src/direct.js        The scene editor: prompts for acting and camera, and when t
 src/shelf.js         The library of somebody's own files: trays, originals, what is set beside them, copies for a video
 src/imports.js       What kind of file it is, and the working copy that the page can draw: pictures one after another in one file
 src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
+src/approval/        Nothing of somebody's own is drawn again or filmed before their yes. index.js: what waits for one. ways.js: preserve, adapt, create.
+                     redraw.js: what is drawn from their pictures. painted.js, moments.js and look.js: painted scenes, the gaming opening and scenes of
+                     own files, beside the originals. gets.js: what the AI gets for every scene. words.js: what it is told. profile.js and measured.js:
+                     what has to stay the same, and new pictures held against it. own-light.js: a place keeps its light
 src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for. follow.js: how the
                      camera of a film moves (scripts/follow_film.py), meeting.js: the opening of a first-person meeting, steps.js: how far such a
                      video has come, and whether its scenes may be made
@@ -545,7 +592,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
   taste-part.js      "Your taste" in the Autopilot's window. own-part.js: the three ways, and who may play
-  pilot-parts.js     What these pages have in common
+  film-part.js       "Your film" there, scene by scene. pilot-parts.js: what these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, brush.js for painting over a picture, and eye-window.js for marking eyes
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
@@ -598,14 +645,20 @@ test/                node:test tests
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
 | POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
 | POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
+| POST | `/api/projects/:id/approval/:question` | The answer to what waits for a yes: `{ answer, note }`, with `yes`, `no`, `change`, `again`, `preserve`, `adapt` or `create`. The questions stand in the project as `asks`. `all` says yes to every picture |
+| PUT | `/api/projects/:id/approval/ways` | How pictures are used: `{ of, way, words }` for one of them, `{ all: { vehicle: 'preserve' } }` for a kind, `{ fresh }` to be asked about new ones too |
+| GET | `/api/projects/:id/approval/gets` | What the AI gets for every scene, in its order, what stays out and why, and the words. `/scene/:scene` says it for one |
+| POST | `/api/projects/:id/assets` | A character, thing or place for a planned video: a picture, or `{ from }` for somebody from the library. `/assets/:asset/library` keeps an approved drawing for other videos |
+| GET | `/api/library/:id/looks` | The visual profile of somebody: what was measured, and what was written about them |
 | GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
 | POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
-| PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
+| PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }` or `{ only: "film" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`, and for `mode: "scenes"` also `{ way, star }`: `manual`, `ai` or `hybrid`, and who plays. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| POST | `/api/autopilot/film` | The next scene of the film with a direction, `{ scene }` for a certain one. When every scene has its yes, all of them joined |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/library` | Characters, vehicles, things and places. PUT `/api/library/:id` changes `{ name, type, tall }`, DELETE puts it aside, `/api/library/aside/:id` brings it back |
@@ -623,6 +676,7 @@ test/                node:test tests
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice, star }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |
+| GET / POST | `/api/projects/:id/direction` | The rules of a film with a direction, and what was found in every scene. POST `{ scene }` looks at one of them once more |
 | GET / POST | `/api/projects/:id/filmed` | Whether the video AI can film a finished scene of own files, how many clips and minutes that takes, and the ways. POST with `{ way: 'hybrid' or 'ai', madeUp: true }` starts it as a new video |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
 | PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |

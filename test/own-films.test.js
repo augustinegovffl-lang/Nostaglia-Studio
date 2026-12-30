@@ -44,14 +44,14 @@ function finished(job) {
 }
 
 test('the Autopilot puts a meeting together by itself, and no AI model has any part in it', { skip: noBrowser }, async () => {
-  await settings({ mode: 'internal', makes: ['scenes'], daily: 1 });
+  await settings({ mode: 'internal', only: 'all', makes: ['scenes'], daily: 1 });
   await ok('PUT', '/api/autopilot/on', { on: true });
   let job;
   for (let i = 0; i < 400 && !job; i += 1) { [job] = (await ok('GET', '/api/autopilot')).jobs; if (!job) await new Promise((r) => { setTimeout(r, 25); }); }
   job = await over(job.id);
   // Whatever it is set to: nothing of somebody's own is filmed before they have seen it beside their originals.
   assert.deepEqual([job.state, job.step, getProject(job.project).exports.length], ['asking', 'film', 0], job.note);
-  assert.match(job.note, /^2 pictures of your own characters and things wait for your yes/);
+  assert.match(job.note, /^2 pictures wait for your yes, beside your originals/);
   assert.deepEqual((await ok('GET', '/api/autopilot')).needs.filter((n) => n.what === 'answer').map((n) => n.project), [job.project], 'and it says where');
   const seen = [];
   job = await agreed(job.id, seen);
@@ -238,7 +238,7 @@ test('the AI thinks up a story with somebody who has only one file, paints it af
   // Both movements were tried on this Mac before: the video AI followed one of them well, and the other one not.
   keepWorked({ clip: 'before-1.mp4', motion: 'kneel', way: 'words', score: 0.86, much: 1 });
   keepWorked({ clip: 'before-2.mp4', motion: 'walk', way: 'words', score: 0.31, much: 1 });
-  const job = await over(await start({ way: 'ai', star: who.moss }));
+  const job = await agreed(await start({ way: 'ai', star: who.moss })); // both pictures are seen beside Moss before they are filmed
   const { project, report } = finished(job);
   assert.deepEqual([project.title, project.idea, project.options.kind], ['The lantern', IDEAS.find((i) => i === project.idea), 'scenes']);
   // Two pictures were drawn out of the 3D file, and they stay in the library.

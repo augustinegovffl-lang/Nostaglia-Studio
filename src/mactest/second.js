@@ -83,6 +83,22 @@ export async function call(method, url, body) {
   return said;
 }
 
+// One file into the library of the copy, as somebody drops it there. to: { type } for somebody new, or { profile } for who is there already. Gives { profile, asset }.
+export async function bring(name, bytes, to) {
+  const { id } = await call('POST', '/api/library/trays', {});
+  await call('POST', `/api/library/trays/${id}?name=${encodeURIComponent(name)}`, bytes);
+  return (await call('PUT', `/api/library/trays/${id}`, to)).added[0];
+}
+
+// Nothing of somebody's own is filmed before they have seen it beside their originals and said yes, see src/approval. In this test everybody is a plain figure
+// of the test itself, so the test says that yes. project: its id. Without one: to whatever the Autopilot of the copy waits with. Gives how many there were.
+export async function sayYes(project = null) {
+  const waits = project ? [project] : (await call('GET', '/api/autopilot')).jobs.filter((j) => j.state === 'asking' && j.project).map((j) => j.project);
+  let many = 0;
+  for (const id of new Set(waits)) for (const { id: ask, choices = ['yes'] } of (await call('GET', `/api/projects/${id}`)).asks ?? []) { await call('POST', `/api/projects/${id}/approval/${ask}`, { answer: choices.includes('yes') ? 'yes' : choices[0] }); many += 1; }
+  return many;
+}
+
 // As when the app falls over: nothing can be saved or cleaned up. Gives the programs that were at work for it.
 export async function crash() {
   const left = await itsPrograms();

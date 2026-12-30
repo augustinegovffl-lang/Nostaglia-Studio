@@ -8,17 +8,20 @@ sandbox();
 const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('../src/inspect/direction.js');
 const { compositeKey } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { viewKey } = await import('../public/composite/nearer.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
+const { eyesOf } = await import('../public/composite/you.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, tall: 1.7, ...more });
 const eye = (x) => ({ x, y: 0.3, rx: 0.02, ry: 0.02, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]] });
+const view = { eye: 1.6, horizon: 0.45, fov: 60 };
 const kit = () => ({
-  hill: flat('hill', 'Hill', 'place', 900, 1600, { alpha: false, from: { id: 'p-hill', name: 'Hill', type: 'place' } }),
-  rover: flat('rover', 'Pip in the Rover', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)], tall: 1.9 }),
+  // Its road runs from the left to the right, up a hill and down behind it.
+  hill: flat('hill', 'Hill', 'place', 900, 1600, { alpha: false, from: { id: 'p-hill', name: 'Hill', type: 'place' }, road: { line: [[-2, 7.6, 0], [3, 8.6, 0.2], [8, 11, 0.9], [13, 14, 2], [17, 17, 1.6], [22, 20, -1]], top: 3, of: viewKey({ view, background: { asset: 'hill' } }) } }),
+  rover: flat('rover', 'Pip in the Rover', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)], wheels: [{ x: 0.25, y: 0.85, r: 0.14 }, { x: 0.75, y: 0.85, r: 0.14 }], tall: 1.9 }),
   can: flat('can', 'Fuel can', 'prop', 300, 400, { tall: 0.42 }),
 });
-const view = { eye: 1.6, horizon: 0.45, fov: 60 };
 const thing = (id, asset, name, side, far, tall, more = {}) => ({ id, asset, name, tall, keys: [{ t: 0, side, far }], ...more });
 const DO = (id, what, more = {}) => ({ id, what, ...more });
 
@@ -29,9 +32,11 @@ function film({ first = {}, second = {}, third = {}, options = {}, direction = {
     seconds: 10, view, background: { asset: 'hill' }, camera: { kind: 'you' },
     things: [thing('t1', 'rover', 'Rover', 0.6, 8, 1.9), thing('t2', 'can', 'Fuel can', 1.6, 4.6, 0.42)], you: { wait: 1, does: [DO('a', 'walk', { to: 't1', near: 3.2 })] }, ...first,
   });
-  const next = (from, does, seconds, more = {}) => { const c = onwardFrom(project, from); return cleanScene({ ...c, seconds, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) }); };
-  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1' }), DO('d', 'put', { thing: 't2' })], 14, second);
-  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', seconds: 5 }), DO('i', 'wait', { seconds: 5 })], 15, third);
+  const long = (c) => { c.seconds = Math.ceil(planOf(project, c).you.seconds * 10) / 10; return c; };
+  if (!first.seconds) long(one);
+  const next = (from, does, more = {}) => { const c = onwardFrom(project, from); return long(cleanScene({ ...c, seconds: 60, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) })); };
+  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1' }), DO('d', 'put', { thing: 't2' })], second);
+  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', way: 'road', pace: 4 }), DO('i', 'wait', { seconds: 4.6 })], { fade: { out: 2 }, ...third });
   project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Wait... Pip?', 'Hang on.', ''][i] })));
   return project;
 }
@@ -54,10 +59,40 @@ test('A film that keeps every rule', () => {
   const plans = project.scenes.map((s) => planOf(project, s.composite));
   assert.deepEqual(plans.flatMap((p) => p.you.problems), []);
   const rules = rulesOf(project);
-  // Today the viewer looks after whatever drives away, and here the picture should stand still. So that is said.
-  assert.match(told(rules.drives), /^found: You turn your head by \d+ degrees while it drives away/);
-  for (const id of ['still', 'silent', 'glance', 'can', 'joins', 'zoom', 'words', 'long', 'ending', 'lines', 'same']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
+  for (const id of ['still', 'silent', 'glance', 'can', 'joins', 'zoom', 'words', 'long', 'drives', 'ending', 'lines', 'same']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
+  assert.match(rules.drives.how, /^It drives from the left to the right, 2 metres up the hill, and the picture stands still when it goes out of sight\.$/);
+  assert.match(rules.ending.how, /^The empty sunset stays for 3(\.\d)? seconds, and then it gets dark within 2 seconds\.$/);
   assert.match(rules.still.how, /all 3 scenes/);
+});
+
+test('Whoever begins in their own car sees the same when they get out in the next scene', () => {
+  const project = film();
+  const first = cleanScene({ ...project.scenes[0].composite, seconds: 5.2, you: { car: { side: 'right' }, does: [DO('a', 'wait', { seconds: 4 })] } });
+  const on = onwardFrom(project, first);
+  const second = cleanScene({ ...on, seconds: 7, you: { ...on.you, does: [DO('b', 'out')] } });
+  const third = cleanScene({ ...onwardFrom(project, second), seconds: 4 });
+  const plans = [first, second, third].map((c) => planOf(project, c));
+  assert.deepEqual(plans.flatMap((p) => p.you.problems), []);
+  // Not only the look: the breathing goes on as well, or the frame of the window would jump, which is right before the eyes.
+  for (const [i, next] of plans.slice(1).entries()) { const [a, b] = [eyesOf(plans[i], plans[i].seconds), eyesOf(next, 0)]; for (const k of Object.keys(a)) assert.ok(Math.abs(a[k] - b[k]) < (['x', 'y', 'z'].includes(k) ? 0.0005 : 0.05), `${k} in scene ${i + 2}: ${a[k]} and then ${b[k]}`); }
+  project.scenes = sanitizeScenes([first, second, third].map((composite, i) => ({ title: `Scene ${i + 1}`, composite })));
+  assert.equal(rulesOf(project).joins.state, 'fine', told(rulesOf(project).joins));
+});
+
+test('However short the wait at the beginning is, a scene goes on with the look on which the one before ended', () => {
+  const project = film();
+  const seen = (c, t) => eyesOf(planOf(project, c), t);
+  const [one, two] = project.scenes.map((s) => s.composite);
+  const carries = cleanScene({ ...onwardFrom(project, one), seconds: 60, you: { ...onwardFrom(project, one).you, does: [DO('a', 'take', { thing: 't2' })] } });
+  carries.seconds = planOf(project, carries).you.seconds;
+  const begins = [[one, DO('x', 'walk', { to: 't2', near: 0.8 })], [one, DO('x', 'take', { thing: 't2' })], [one, DO('x', 'look', { to: 't2' })], [one, DO('x', 'back')], [carries, DO('x', 'pour', { thing: 't2', to: 't1' })], [two, DO('x', 'walk', { to: { side: -2, far: 1 } })]];
+  for (const [from, act] of begins) {
+    const [on, a] = [onwardFrom(project, from), seen(from, from.seconds)];
+    for (const wait of [0, 0.1, 0.3]) {
+      const b = seen(cleanScene({ ...on, seconds: 60, you: { ...on.you, wait, does: [act] } }), 0);
+      for (const k of Object.keys(a)) assert.ok(Math.abs(a[k] - b[k]) < (['x', 'y', 'z'].includes(k) ? 0.002 : 0.1), `${act.what} after ${wait} seconds: ${k} was ${a[k]} and is ${b[k]}`);
+    }
+  }
 });
 
 test('Each rule that is broken is found, with its scene, and no other rule with it', () => {
@@ -68,18 +103,25 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['still', () => change(film(), 0, (c) => { who(c).sway = { much: 4, every: 3 }; }), /sways in scene 1/],
     ['still', () => change(film(), 1, (c) => { who(c).keys = [{ t: 0, side: 0.6, far: 8 }, { t: 6, side: 0.6, far: 7.2 }]; }), /moves at .* seconds of scene 2, before the engine/, ['joins']],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => !['f', 'g'].includes(d.id)); }), /never looks to the side/],
-    ['glance', () => change(film(), 2, (c) => { does(c, 'f').seconds = 4; }), /The glance takes 4 seconds/],
+    ['glance', () => change(film(), 2, (c) => { does(c, 'f').seconds = 4; c.seconds += 2.6; }), /The glance takes 4 seconds/, ['long']],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => d.id !== 'g'); }), /doesn't look forward again/],
     ['glance', () => change(film(), 0, (c) => { who(c).eyes = { keys: [{ t: 2, x: -0.8, y: 0 }, { t: 3 }] }; }), /looks to the side a second time/],
     ['can', () => change(film(), 0, (c) => { c.things.push({ ...who(c, 't2'), id: 't9', keys: [{ t: 0, side: -1.5, far: 5 }] }); }), /There are 2 of them in scene 1/, ['joins']],
     ['can', () => change(film(), 0, (c) => { c.you.has = { right: 't2' }; }), /in a hand at the very beginning/, ['joins']],
     ['joins', () => change(film(), 1, (c) => { who(c).keys = [{ t: 0, side: 1.4, far: 8 }]; }), /Rover jumps by 0.8 metres when scene 2 begins/],
     ['joins', () => change(film(), 1, (c) => { c.you.start = { ...c.you.start, far: c.you.start.far - 1.5 }; }), /Scene 2 begins 1.5 metres away from where you stood/],
+    ['joins', () => change(film(), 1, (c) => { c.light = { ...c.light, bright: -0.3 }; }), /The light on your pictures is another one when scene 2 begins/],
     ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/],
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
-    ['ending', () => change(film(), 2, (c) => { c.seconds = 6.5; c.you.does = c.you.does.filter((d) => d.id !== 'i'); }), /The empty sunset should stay for three/, ['long']],
+    ['drives', () => change(film(), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees in the last three seconds/],
+    ['drives', () => { const p = film(); delete p.kit.rover.wheels; return p; }, /Its wheels don't turn, because the app doesn't know where they are/],
+    ['drives', () => { const p = film(); p.kit.hill.road.line = p.kit.hill.road.line.map(([side, ...more]) => [1.2 - side, ...more]); return p; }, /It does not drive from the left to the right/, ['ending']],
+    ['ending', () => change(film(), 2, (c) => { c.seconds -= 1.5; }), /the empty sunset stays for only 1\.\d seconds\. It should stay for three/],
+    ['ending', () => change(film(), 2, (c) => { c.seconds -= 6; }), /The film gets dark before it is gone/],
+    ['ending', () => change(film(), 2, (c) => { delete c.fade; }), /The film simply ends\. It should slowly get dark/],
+    ['ending', () => change(film(), 2, (c) => { c.fade = { out: 0.5 }; }), /It gets dark within only 0\.5 seconds/],
     ['same', () => { const p = film(); p.kit.other = flat('other', 'Somebody else', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)] }); return change(p, 1, (c) => { c.things.push(thing('t8', 'other', 'Somebody else', -4, 12, 1.9)); }); }, /there is Somebody else as well as Pip in the Rover/, ['joins']],
   ];
   const kept = rulesOf(film());

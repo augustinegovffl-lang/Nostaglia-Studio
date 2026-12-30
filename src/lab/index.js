@@ -12,6 +12,7 @@
 //
 // The person who watches them chooses before they see what the app thinks. When the two do not agree, that is kept, and those votes of the
 // app that were wrong count less the next time.
+import { allHaveYes } from '../approval/look.js';
 import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
@@ -72,14 +73,20 @@ async function around(project, mode, wants = {}) {
 // its end is what is different. A film in one take is one piece, and somebody has said yes to each of its pictures, so it stays whole.
 const onlyBegins = (project, id) => !VARIABLES[id].whole && project.options.kind !== 'nostalgia' && secondsOf(project) > TEST_SECONDS * 1.6;
 const FEWEST = 2; // scenes, or there would be no cut to compare
-function begins(project) { if (isComposite(project.options)) return shorten(project, TEST_SECONDS); onlyBeginning(project, TEST_SECONDS, { least: FEWEST }); return project; }
+function begins(project, id) {
+  if (!isComposite(project.options)) { onlyBeginning(project, TEST_SECONDS, { least: FEWEST }); return project; }
+  // What is compared has to be in it, such as somebody who walks. So it begins with the scene in which that happens.
+  const { scene = 0, until = 0 } = VARIABLES[id].shows?.(project) ?? {};
+  project.scenes = project.scenes.slice(scene);
+  return shorten(project, Math.max(TEST_SECONDS, until));
+}
 // What it takes: { seconds: how long each version is, part: whether that is only the beginning, minutes: about how long this Mac works on all of
 // them, or null where nobody knows }.
 const TYPICAL = { pictures: 6, seconds: 10 }; // two characters, a place and three scenes, and what is filmed of them
 function whatItTakes(id, { project, mode, look, many }) {
   const { shares } = VARIABLES[id];
   const part = !!project && onlyBegins(project, id);
-  const p = part ? begins(structuredClone(project)) : project;
+  const p = part ? begins(structuredClone(project), id) : project;
   const { options } = p ?? { options: sanitizeOptions(startIn({ mode, options: { look: look || CAN_MAKE[mode]?.look } }).options) };
   // Of a finished video one version is there already.
   const [again, needs] = p ? [many - 1, { pictures: p.scenes.length, seconds: p.scenes.reduce((n, s) => n + s.durationSec, 0) }] : [many, TYPICAL];
@@ -96,7 +103,7 @@ function saysAgain(id, project, many) {
   const { writes, part } = VARIABLES[id];
   const eleven = isEleven(voiceNow(project));
   if (!canPerform() || !spokenIn(project).length || !(writes || part === 'voice') || (id !== 'voice' && !eleven)) return null;
-  const p = onlyBegins(project, id) ? begins(structuredClone(project)) : project;
+  const p = onlyBegins(project, id) ? begins(structuredClone(project), id) : project;
   return { name: eleven ? nameOf(voiceNow(project)) : null, credits: inFifties((many - 1) * (writes ? LINE : lettersOf(spokenIn(p)))) };
 }
 // look: the style that somebody chose for a new idea. many: how many versions there will be.
@@ -192,8 +199,9 @@ const shared = {
       if (!base) throw me.final('The video for this experiment is not there any more.');
       const copy = copyOf(base, { title: 'What the versions have in common', lab: { experiment: x.id } });
       if (onlyBegins(base, x.variable)) {
-        store.saveProject(begins(copy));
-        if (isComposite(copy.options)) me.note(`Only the first ${Math.round(secondsOf({ ...copy, exports: [] }))} seconds of "${base.title}" are compared.`);
+        store.saveProject(begins(copy, x.variable));
+        const { scene = 0 } = VARIABLES[x.variable].shows?.(base) ?? {};
+        if (isComposite(copy.options)) me.note(`Only ${scene ? '' : 'the first '}${Math.round(secondsOf({ ...copy, exports: [] }))} seconds of "${base.title}" are compared${scene ? `, from scene ${scene + 1} on` : ''}.`);
         else if (copy.later) me.note(`Only the beginning of "${base.title}" is compared, its first ${copy.scenes.length} scenes.`);
       }
       me.set({ project: copy.id });
@@ -210,6 +218,8 @@ const shared = {
     const room = roomFor(x.variable, ours, lines.slice(0, x.wants.many - 1));
     makeRoom(ours, room);
     store.saveProject({ ...ours, from: 'lab', lab: { experiment: x.id, room } });
+    // Their own scenes are shown beside their originals once, and not again for every version.
+    if (shares && isComposite(ours.options) && !allHaveYes(projectOf(me))) await me.run(id, { kind: 'pictures' });
     if (shares && !drawn(projectOf(me))) {
       if (projectOf(me).scenes.some((s) => !currentPicture(projectOf(me), s))) await me.run(id, { kind: 'pictures' });
       // A mistake in here would be in every version.

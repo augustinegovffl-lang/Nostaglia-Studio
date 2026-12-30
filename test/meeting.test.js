@@ -662,6 +662,65 @@ test('from the rough film to eight finished seconds', async () => {
   assert.ok(m.on && m.take);
 });
 
+test('the own picture of the vehicle goes along wherever it is in view, and nothing is filmed before a yes beside the originals', async () => {
+  addons();
+  told = [];
+  look = PAINTED;
+  const id = create();
+  fs.mkdirSync(mediaDir(id), { recursive: true });
+  for (const [name, colour, size] of [['own-hero.png', '0x8a5a2a', '400x800'], ['own-car.png', '0x2a8a5a', '800x500']]) ff('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(mediaDir(id), name));
+  const saved = store.getProject(id);
+  store.saveProject({ ...saved, uses: saved.uses.map((u) => ({ ...u, way: 'preserve', pictures: [u.type === 'character' ? 'own-hero.png' : 'own-car.png'] })) });
+  const jobs = (from) => comfy.log.slice(from).map((g) => ({ prompt: Object.values(g).find((n) => n.inputs.prompt).inputs.prompt, pictures: Object.values(g).filter((n) => n.class_type === 'LoadImage').length }));
+
+  // Before anything is painted the page can say what each of the five gets, and why something stays out.
+  const { scenes } = (await call('GET', `/api/projects/${id}/approval/gets`)).body;
+  assert.deepEqual(scenes.map((s) => [s.id, s.sent.map((x) => x.sort).join(' '), s.done]), [['moment-walk', 'place vehicle', false], ['moment-glance', 'place', false], ['moment-see', 'place character vehicle', false], ['moment-ask', 'place character vehicle', false], ['moment-know', 'place character vehicle', false]]);
+  assert.match(scenes[1].left.find((l) => l.name === 'Jeep').why, /not in view/);
+
+  let from = comfy.log.length;
+  let run = await work(id, 'paint');
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(jobs(from).map((j) => j.pictures), [3, 3, 3, 2, 1], 'the 3D film, the hero, and the vehicle where it is seen');
+  assert.match(jobs(from)[0].prompt, /made in exactly the same style as in image 2.*Image 3 shows the jeep that stands there\. The jeep in image 1 becomes exactly this one.*in exactly the same style as in image 3/);
+  assert.match(jobs(from)[3].prompt, /Image 2 shows the jeep that stands there/);
+  assert.equal(jobs(from).at(-1).prompt, scenes[1].words, 'what the page said before is what was sent');
+
+  // Four of them show somebody's own, and they stand beside the originals. The look at the shoes doesn't.
+  let video = await get(id);
+  assert.deepEqual(video.asks.map((a) => [a.id, a.made, a.originals.map((o) => o.name).join(' ')]), ['walk', 'see', 'ask', 'know'].map((m) => [`moment-${m}`, 'generated', 'Bill Jeep']));
+  run = await work(id, 'film');
+  assert.deepEqual([run.status, told.length], ['done', 0], 'nothing is filmed yet');
+  assert.deepEqual((await get(id)).waiting, { kind: 'meeting', sceneId: 'film', tries: 1, for: 'yes' });
+
+  // One of them should be different. Only that one is painted again, and only that one is told so.
+  from = comfy.log.length;
+  assert.equal((await call('POST', `/api/projects/${id}/approval/moment-see`, { answer: 'change', note: 'The grass is higher' })).status, 200);
+  for (const m of ['walk', 'ask', 'know']) assert.equal((await call('POST', `/api/projects/${id}/approval/moment-${m}`, { answer: 'yes' })).status, 200);
+  run = await finished(id);
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(jobs(from).map((j) => /The grass is higher\./.test(j.prompt)), [true]);
+  video = await get(id);
+  assert.deepEqual(video.asks.map((a) => [a.id, a.before?.said, a.before?.note]), [['moment-see', 'change', 'The grass is higher']]);
+  assert.equal(told.length, 0);
+
+  // After the last yes it films what had to wait.
+  assert.equal((await call('POST', `/api/projects/${id}/approval/moment-see`, { answer: 'yes' })).status, 200);
+  run = await finished(id);
+  assert.equal(run.status, 'done', run.error);
+  video = await get(id);
+  assert.ok(told.length > 0 && video.meeting.take?.same, 'the film is there, made from the approved pictures');
+  assert.deepEqual([video.asks, video.waiting], [[], undefined]);
+
+  // Pictures from before the vehicle went along are still theirs, and the page says that it is missing in them.
+  const older = store.getProject(id);
+  for (const k of Object.values(older.meeting.keys)) for (const v of k.versions) delete v.of.car;
+  store.saveProject(older);
+  video = await get(id);
+  assert.equal(video.meeting.missing, 0);
+  assert.deepEqual(video.meeting.pictures.map((x) => x.without), ['Jeep', null, 'Jeep', 'Jeep', 'Jeep']);
+});
+
 test('a film that was stopped goes on with the piece that is missing', async () => {
   addons();
   const id = await create();

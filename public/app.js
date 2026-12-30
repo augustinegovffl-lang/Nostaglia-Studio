@@ -28,6 +28,7 @@ import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
 import { asksPanel } from './approval-page.js';
+import { getsPanel } from './gets-page.js';
 import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
 
@@ -481,19 +482,29 @@ function chooseAgain() {
 }
 
 let nextAdded = 1;
+// How the pictures of the new video are used. Whoever the app makes up is shown before a scene uses it, unless somebody switches that off.
+const asUsual = () => ({ ways: {}, fresh: true });
+let using = asUsual();
 const showAdded = assetBox($('#new-assets'), {
-  list: () => added,
-  add: async ({ file, ...what }) => { added.push({ ...what, id: `new-${nextAdded++}`, raw: file, url: file ? URL.createObjectURL(file) : null }); countAdded(); },
+  list: () => added.map((a) => ({ ...a, how: a.way ?? using.ways[a.sort ?? 'character'] ?? 'preserve' })),
+  way: async (id, { way, words, sort }) => { const one = added.find((a) => a.id === id); Object.assign(one, sort && { sort }, way && { way }, words && { description: words }); },
+  kinds: () => ({ ways: using.ways, set: (sort, way) => { using.ways = { ...using.ways, [sort]: way }; showAdded(); }, fresh: using.fresh, setFresh: (on) => { using.fresh = on; } }),
+  add: async ({ file, ...what }) => { added.push({ ...what, id: `new-${nextAdded++}`, raw: file, url: file ? URL.createObjectURL(file) : what.url ?? null }); countAdded(); },
   change: async () => {},
   remove: async (id) => { added = added.filter((a) => a.id !== id); countAdded(); },
+  library: () => api('/api/library'),
   pickFile,
 });
 function countAdded() {
   $('#assets-summary').textContent = `Your pictures, videos and characters${added.length ? ` (${added.length})` : ''}`;
 }
-const sendAsset = (id, { kind, name, description = '', raw }) => (raw
-  ? api(`/api/projects/${id}/assets?${new URLSearchParams({ kind, name, description })}`, { method: 'POST', raw, type: raw.type || (kind === 'video' ? 'video/mp4' : 'image/png') })
-  : api(`/api/projects/${id}/assets`, { method: 'POST', body: { kind, name, description } }));
+const setWay = (id, asset, { sort, ...what }) => (sort ? api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: { sort } }) : api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { of: asset, ...what } }));
+async function sendAsset(id, { kind, name, description = '', sort = '', way, raw, from }) {
+  const saved = await (from ? api(`/api/projects/${id}/assets`, { method: 'POST', body: { from } }) : raw
+    ? api(`/api/projects/${id}/assets?${new URLSearchParams({ kind, name, description, sort })}`, { method: 'POST', raw, type: raw.type || (kind === 'video' ? 'video/mp4' : 'image/png') })
+    : api(`/api/projects/${id}/assets`, { method: 'POST', body: { kind, name, description, sort } }));
+  return (raw || from) && way ? setWay(id, saved.assets.at(-1).id, { way }) : saved;
+}
 async function sendAdded(id) {
   let styled = false;
   for (const one of added) {
@@ -572,6 +583,12 @@ const library = libraryPanel($('#library'), {
   use: async (id, on) => {
     await flushSave();
     const saved = await api(`${base()}/uses/${id}`, { method: on ? 'PUT' : 'DELETE', body: {} });
+    project.uses = saved.uses;
+    take(saved);
+  },
+  setWay: async (id, what) => {
+    await flushSave();
+    const saved = await setWay(project.id, id, what);
     project.uses = saved.uses;
     take(saved);
   },
@@ -716,6 +733,7 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
       preset: $('#preset').value || undefined,
       wait: (added.length > 0 && !!settings) || heroPictures.length > 0 || !!opening,
       setup: settings?.setup,
+      approval: using,
       starter: formKind() === 'story' && $('#idea').value === HUSS ? 'huss' : undefined,
       options: settings ? { ...settings.options, kind: formKind() } : { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
@@ -734,7 +752,7 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
     }
     await api(`/api/projects/${created.id}/runs`, { method: 'POST', body: { kind: 'write', sceneCount: Number($('#scene-count').value), then } });
     setStar(null);
-    if (more) { added = []; countAdded(); showAdded(); }
+    if (more) { added = []; using = asUsual(); countAdded(); showAdded(); }
   }
   startOver();
   await refreshStatus();
@@ -813,8 +831,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -877,11 +895,15 @@ function renderSetup() {
     setupPanel($('#project-setup'), { settings: project, looks: list, lights: kind === 'nostalgia' ? lights : [], voices, fitting: project.fitting, star: kind === 'star', changed: () => { changed(); $('#voice').value = project.options.voice; for (const update of cards.values()) update(); } });
     const keep = (saved) => { if (project?.id === id) { project.assets = saved.assets; take(saved); } };
     $('#project-assets-card').hidden = projectIs3d();
-    assetBox($('#project-assets'), {
+    const showProjectAssets = assetBox($('#project-assets'), {
       list: () => project.assets,
       add: async ({ file, ...what }) => { await flushSave(); keep(await sendAsset(id, { ...what, raw: file })); },
       change: async (asset, what) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: what })),
       remove: async (asset) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'DELETE', body: {} })),
+      way: async (asset, what) => { await flushSave(); keep(await setWay(id, asset, what)); },
+      kinds: () => ({ ways: project.ways, set: safely(async (sort, way) => { await flushSave(); keep(await api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { all: { [sort]: way } } })); showProjectAssets(); }), fresh: project.approval?.fresh === true, setFresh: safely(async (fresh) => keep(await api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { fresh } }))) }),
+      library: () => api('/api/library'),
+      forOthers: (asset) => api(`/api/projects/${id}/assets/${asset}/library`, { method: 'POST', body: {} }),
       own: async (asset, raw) => { await flushSave(); keep(await api(`/api/projects/${id}/assets/${asset}/picture`, { method: 'POST', raw, type: raw.type || 'image/png' })); },
       pickFile,
     });
@@ -941,6 +963,7 @@ function refresh() {
   $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
   asks.refresh(busy);
+  gets.refresh(busy);
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
@@ -1271,6 +1294,12 @@ function showChecked() {
 }
 // What the app may only go on with after somebody has seen it beside their own pictures.
 const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
+// Cinematic Gaming Nostalgia shows the same in its own panel, and a scene of own files is never painted.
+const gets = getsPanel($('#gets-card'), $('#gets'), {
+  project: () => project, api, base,
+  // The older gaming scenes show the same in a card of their own, see reference-page.js.
+  shows: () => (!project || projectIs3d() || projectIsFilm() || project.options.kind === 'own' ? null : isComposite() ? 'files' : project.options.kind !== 'nostalgia' || project.meeting?.on ? 'pictures' : null),
+});
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
   spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),

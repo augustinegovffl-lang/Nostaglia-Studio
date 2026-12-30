@@ -4,7 +4,9 @@
 // other, with the camera and the sounds. It paints whatever it reads about. So the viewer, their hand and what it holds are never
 // mentioned: told about a "viewer" with a "can", it once let strangers with drink cans walk in.
 import { NO_TEXT } from './storyboard.js';
-import { heroOf, nameIn } from './library.js';
+import { heroOf, nameIn, peopleOf } from './library.js';
+import { madeAs, staysFlat, staysSame } from './approval/ways.js';
+import { FLAT } from './approval/words.js';
 import { CAN, HERO, sitsIn, vehicleIn } from './nostalgia.js';
 
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
@@ -17,7 +19,7 @@ const KINDS = [
 const FORMS = { he: { he: 'he', him: 'him', his: 'his' }, she: { he: 'she', him: 'her', his: 'her' }, it: { he: 'it', him: 'it', his: 'its' } };
 export function castOf(project) {
   const hero = heroOf(project);
-  const told = [hero?.description, project.options.people, project.idea, ...project.scenes.flatMap((s) => [s.visual, s.motion])].filter(Boolean);
+  const told = [hero?.description, peopleOf(project), project.idea, ...project.scenes.flatMap((s) => [s.visual, s.motion])].filter(Boolean);
   // What is said about the character itself comes before the rest of the story.
   for (const text of told) {
     const [, kind, form] = KINDS.find(([words]) => words.test(text)) ?? [];
@@ -67,7 +69,7 @@ const besides = (name) => { const its = nameIn(name).source; return new RegExp(`
 // seated: only what is seen of somebody who sits in a car.
 export function looksOf(project, { seated = false } = {}) {
   const hero = heroOf(project);
-  const all = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim();
+  const all = String((hero ? hero.description : peopleOf(project)) || '').replace(/\s+/g, ' ').trim();
   const own = seated ? fromTheWaistUp(all) : all;
   const pieces = (hero ? own.replace(besides(hero.name), '').replace(nameIn(hero.name), castOf(project).who) : own).split(/(?<=[.;,])\s/)
     .filter((p) => /\p{L}/u.test(p) && p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
@@ -249,13 +251,16 @@ export function wordsFor(project, id, { brings = false, say = null, face = null,
     camera,
     motion,
     `${vehicle ? `The ${vehicle.toLowerCase()} ${parked} and the` : 'The'} grass moves a little in the wind.`,
-    `${He} stays ${looks ? 'this' : 'the'} same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
+    `${He} stays ${looks ? 'this' : 'the'} same${{ drawn: ' hand-drawn', flat: ' hand-drawn', same: staysFlat(heroOf(project)) ? ' flat, hand-drawn' : '', real: ' three-dimensional' }[madeAs(heroOf(project))]} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
     // Without this, it often moves a cartoon character as in stop motion.
     'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
     near ? 'The only sound is soft wind.' : `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : back ? 'soft wind' : part.sounds(me)}.`,
   ].filter(Boolean).join(' ');
 }
 
+// How somebody goes on being made, see src/approval/ways.js. n: the picture that shows it, their own one, or the frame of the film when that isn't there.
+const staysAs = (hero, n) => (staysSame(hero) ? `${staysFlat(hero) ? `${FLAT}, ` : ''}made in exactly the same style as in image ${n}, with the same lines, the same surfaces and the same colours`
+  : hero?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines');
 // How the picture model dresses the hero like in the person's own picture. Image 1 is the last picture of the first clip, image 2 the hero.
 // alone: without image 2, only with the words, or null when they don't say what the hero wears.
 export function dressPrompt(project, { alone = false } = {}) {
@@ -266,7 +271,7 @@ export function dressPrompt(project, { alone = false } = {}) {
     `Image 1 is a frame of a film. Change only one thing in it: ${alone
       ? `from head to feet, ${who} now looks exactly like this: ${looks}. That is everything ${he} wears.`
       : `${who} is now exactly the character from image 2, with the same clothes, shoes, headwear, hair, face and body shape${looks ? `: ${looks}` : ''}.`}`,
-    `${He} stays ${heroOf(project)?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}. ${capital(his)} ${alone ? `face, ${his} ` : ''}pose, ${his} size, the spot where ${he} stands and the direction ${he} looks in are exactly those of image 1${alone ? '' : ', not those of image 2'}. ${capital(his)} hands are empty.`,
+    `${He} stays ${staysAs(heroOf(project), alone ? 1 : 2)}. ${capital(his)} ${alone ? `face, ${his} ` : ''}pose, ${his} size, the spot where ${he} stands and the direction ${he} looks in are exactly those of image 1${alone ? '' : ', not those of image 2'}. ${capital(his)} hands are empty.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character in the picture.',
     `${alone ? '' : 'Leave out the background of image 2. '}A clean, sharp picture. ${NO_TEXT}`,
   ].join(' ');
@@ -303,7 +308,6 @@ export function aimPrompt(project, id, { brings = false, hero = 0, after = false
   const { He, he, him, his, who, vehicle, sits } = about(project, brings);
   const looks = looksOf(project, { seated: sits });
   const [car, door] = [vehicle?.toLowerCase() ?? null, !!vehicle && sits && doors(vehicle)];
-  const drawn = heroOf(project)?.drawn;
   const jaw = jawOf(heroOf(project)?.description ?? looks, his);
   const light = `${KEEPS[project.options.light] ?? 'The light is a special one'}, exactly as bright or dark as in image 1.`;
   const rest = `Everything else in image 1 stays exactly the same: ${car ? `the ${car}${door ? ' with its closed door, its windscreen and its seats' : ''}, ` : ''}the ground, the grass, the hills, the sky, the light, the strong colours and the camera. There is one character${brings && PARTS[id].holds ? ' and one can' : ''} in the picture.`;
@@ -314,7 +318,7 @@ export function aimPrompt(project, id, { brings = false, hero = 0, after = false
     light,
     `${capital(who)} in it ${hero ? `is exactly the character from image 2${hero > 1 ? ' and image 3, which show him from different sides' : ''}, with the same face, hair, headwear, clothes and body shape${looks ? `: ${looks}` : ''}` : `keeps the same face, hair, headwear and clothes${looks ? `: ${looks}` : ''}`}.`,
     `${He} ${sits ? `sits in the ${car}${door ? ' behind its closed door' : ''}, ` : 'stands '}on the same spot as in image 1, as large as there and turned the same way, with ${his} arms where they are in image 1. ${He} is tired and lonely: ${his} head is a little lowered and ${his} eyes look down.`,
-    `${He} stays ${drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}.`,
+    `${He} stays ${staysAs(heroOf(project), hero ? 2 : 1)}.`,
     jaw, rest, `${hero ? `Leave out the background of image 2${hero > 1 ? ' and image 3' : ''}. ` : ''}${clean}`,
   ].filter(Boolean).join(' ');
   if (PARTS[id].ends === 'look') return [

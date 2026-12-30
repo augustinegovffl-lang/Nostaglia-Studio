@@ -33,8 +33,9 @@ function standing({ name, keys: [{ t, ...first }], way, sway, play, from, to, so
 }
 export function lookKey(project, scene) {
   const { background, view, light, camera, things, front, you } = cleanScene(scene.composite);
-  const { from, speed, loop, nearer, ...place } = background; // nearer: the same place out of other spots, for later
-  const mine = camera.kind === 'you' && you ? { car: you.car, start: you.start, has: you.has } : null;
+  // In place are also its pictures from other spots (nearer): an AI has painted them, so nobody uses them in a film without having shown them.
+  const { from, speed, loop, ...place } = background;
+  const mine = camera.kind === 'you' && you ? { car: you.car, start: you.start, has: you.has } : camera.kind === 'led' ? { eyes: camera.eyes[0], body: camera.body !== false } : null;
   return fingerprint('look 1', {
     place, starts: from, view, light, front, tip: camera.tip, mine, things: things.map(standing),
     files: [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => [id, fileOf(project.kit?.[id])]),
@@ -46,7 +47,7 @@ function yesFromTest(project, scene) {
   return test?.project === project.id && !!test.approved && test.approved === drawnKey(project, scene);
 }
 // In the AI Lab somebody has said yes to the scene that all versions come from, see copyOf in src/lab/copies.js. The versions are there to be compared.
-const isVersion = (project) => project.from === 'lab' && project.approval?.base === true;
+export const isVersion = (project) => project.from === 'lab' && project.approval?.base === true;
 // What was filmed already with exactly these pictures is not filmed again, for example when only the sound is another one.
 const isFilmed = (project, scene) => { const key = drawnKey(project, scene); return !!project.media?.[scene.id]?.clips.some((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file))); };
 export const hasYes = (project, scene) => { const look = looksOf(project)[scene.id]; return (look?.said === 'yes' && look.key === lookKey(project, scene)) || isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene); };
@@ -76,8 +77,14 @@ function seenIn(plan, t) {
 }
 const WELL = { inside: 0.5, high: 0.03 };
 const isSeen = (x) => x.inside >= WELL.inside && x.high >= WELL.high;
+// When the eyes are closest to the spot from which the place was painted once more, see public/composite/nearer.js.
+function whenNear(plan, spot) {
+  const far = (t) => { const e = eyesOf(plan, t); return Math.hypot(e.x - spot.x, e.y - spot.y, e.z - spot.z) + Math.abs(e.yaw - spot.yaw) / 60; };
+  const all = Array.from({ length: Math.floor(plan.seconds / 0.25) + 1 }, (_, i) => i * 0.25);
+  return all.reduce((a, b) => (far(b) < far(a) ? b : a));
+}
 // The first picture, and later ones only for whoever is not seen in it: [{ at, shows: [names] }], where shows says who is new in it. never: who is not
-// seen in any of them.
+// seen in any of them. anew: the place out of a picture that an AI has painted from there.
 export function momentsOf(plan) {
   const first = seenIn(plan, 0).filter(isSeen);
   let left = plan.things.filter((x) => !first.some((f) => f.id === x.id));
@@ -91,6 +98,11 @@ export function momentsOf(plan) {
     moments.push({ at: Math.round(best.t * 100) / 100, shows: fresh.map((x) => x.name) });
     left = left.filter((l) => !fresh.some((x) => x.id === l.id));
   }
+  for (const spot of (plan.background?.nearer ?? []).slice(0, MOST_MORE)) {
+    const at = Math.round(whenNear(plan, spot) * 100) / 100;
+    const same = moments.find((m) => Math.abs(m.at - at) < 0.3);
+    if (same) same.anew = true; else moments.push({ at, shows: [], anew: true });
+  }
   return { moments: moments.sort((a, b) => a.at - b.at), never: left.map((x) => x.name) };
 }
 
@@ -102,10 +114,10 @@ export async function drawLook(project, scene, { check = () => {} } = {}) {
   const name = `look-${scene.id.slice(0, 8)}-${newId().slice(0, 8)}`;
   const pictures = [];
   try {
-    for (const [i, { at, shows }] of moments.entries()) {
+    for (const [i, { at, shows, anew }] of moments.entries()) {
       check();
       const file = `${name}-${i + 1}.png`;
-      pictures.push({ at, file, shows });
+      pictures.push({ at, file, shows, ...(anew && { anew }) });
       await stillAt(project, at, path.join(mediaDir(project.id), file), { ...size(), check, sceneId: scene.id });
     }
   } catch (err) {

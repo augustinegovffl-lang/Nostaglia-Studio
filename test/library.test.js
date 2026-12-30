@@ -112,7 +112,8 @@ test('every scene copies the character from the supplied pictures, and things on
   assert.equal(jobs(from)[0].class_type, 'NostalgiaEdit');
   assert.equal(jobs(from)[0].inputs.image_4?.length, 2);
 
-  assert.match(one.prompt, /Image 1 shows the cartoon hero\. Keep this character exactly.*three-dimensional figure/);
+  assert.match(one.prompt, /Image 1 shows the cartoon hero\. Keep this character exactly.*It is made in exactly the same style as in image 1/);
+  assert.doesNotMatch(one.prompt, /three-dimensional|real, solid/, 'nobody asked for another style');
   assert.match(one.prompt, /Image 4 shows the jeep\. It is full size, about four metres/);
   assert.match(one.prompt, /the cartoon hero sits in the jeep from image 4 on a hill/);
   assert.match(two.prompt, /Image 2 shows the same cartoon hero from another side.*Image 4 shows the same place a moment earlier.*same style as there/);

@@ -33,7 +33,7 @@ export const PARTS = [
     pretend: 'A second figure was put into a clip. It was noticed next to the first picture, and only that clip was filmed again.',
     real: 'The free tool "Things" noticed all 24 pictures in which a drawn figure was there twice, strange or gone, and called none of 18 good ones wrong. In 30 clips of two older videos it raised no false alarm, but in 12 it could not tell. How often Gemma is right, nobody has counted yet.' },
   { id: 'alike', partly: 'real', name: 'Your own pictures stay as they are', tests: ['alike'], station: null,
-    pretend: null, real: 'Mistakes were put into pictures that the app had drawn out of six test files: somebody else, melted lines, a larger head, another head, other colours. It noticed 646 of 698 and called 1 of 165 right ones wrong. It hardly notices a small pattern in other colours, and it can\'t tell anything about 3D files.' },
+    pretend: null, real: 'Mistakes were put into pictures and short films that the app had drawn out of six test files: somebody else, melted lines, a larger head, another head, other colours. It noticed 1,543 of 1,655 and called none of 380 right ones wrong. It hardly notices a small pattern in other colours, and it can\'t tell anything about 3D files.' },
   { id: 'direction', name: 'Your direction, checked after every scene', tests: ['direction'], station: null,
     pretend: 'A film out of plain shapes that keeps 15 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
