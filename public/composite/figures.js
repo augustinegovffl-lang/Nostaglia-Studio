@@ -5,6 +5,7 @@
 // much haze lies in between, so a flat character and a 3D one beside each other look as if they stood in the same light.
 import * as THREE from 'three';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
+import { CARRY, takesAt } from './you.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
 const clamp = THREE.MathUtils.clamp;
@@ -92,6 +93,33 @@ export function actsAt(thing, t, info, scale, { eye = null, toward = null, alive
   if (lives && info.can.look && (look.much || !steps)) state.look = { much: look.much || 0.6, ...lives.look };
   for (const [key, v] of Object.entries({ eyes: glance, blink: Math.max(number('blink') ?? 0, lives?.blink ?? 0, lives ? flick : 0) || undefined, mouth: number('mouth'), grip: number('grip'), feeling: face('feeling'), expression: face('expression'), bones: now.bones, roll: info.can.roll ? rolledAt(thing, t) / scale : undefined })) if (v !== undefined) state[key] = v;
   return { t: main.t, state };
+}
+// Puts somebody where they are, in the pose of this moment. figure: from load() in figure3d.js. where: from whereOf(). eyes: from eyesOf(). Gives how large
+// they are, compared with their file.
+export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = {}) {
+  const { object, info } = figure;
+  const s = where.tall / Math.max(1e-6, figure.size.y);
+  object.position.set(where.side, where.above, -where.far);
+  object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
+  object.scale.setScalar(s);
+  object.updateMatrixWorld(true);
+  const { t: at, state } = actsAt(thing, t, info, s, { eye: [eyes.x, plan.view.eye + eyes.y, -eyes.z], toward: figure.toward, alive, seed });
+  // What it was given, it takes with its own hand. That holds the thing a little on its own side, beside the hand that gives it.
+  if (info.can.reach) for (const [hand, { grip, much, to, has, flat }] of Object.entries(takesAt(plan, thing.id, t))) {
+    const goals = [];
+    if (much > 0) {
+      const [x, y, z] = figure.here(...to);
+      goals.push([[x, y, z - 0.05 / s], much]);
+      state.bones = { ...state.bones, chest: [6 * much, 0, 0] }; // the body goes along a little
+    }
+    if (flat && has > 0) goals.push([[(hand === 'left' ? 1 : -1) * CARRY.aside, CARRY.high, CARRY.before].map((v) => v * figure.size.y), has]);
+    const all = goals.reduce((sum, [, m]) => sum + m, 0);
+    if (all > 0) state.reach = { ...state.reach, [hand]: { to: [0, 1, 2].map((i) => goals.reduce((sum, [p, m]) => sum + p[i] * m, 0) / all), much: all } };
+    const both = typeof state.grip === 'number' ? { left: state.grip, right: state.grip } : state.grip;
+    state.grip = { ...both, [hand]: Math.max(both?.[hand] ?? 0, grip) };
+  }
+  figure.set(at, state);
+  return s;
 }
 // How far the wheels have turned: forwards when it goes the way it looks, back when it goes the other way.
 function rolledAt(thing, t) {
@@ -337,6 +365,7 @@ export function figuresIn({ renderer, scene, shared }) {
   }
 
   // ---------- One moment ----------
+  const stand = (thing, where, t, plan, eyes) => standing(here.get(thing.id).figure, thing, where, t, plan, eyes, here.get(thing.id));
   // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene. self: { state, shines } of the viewer's own body.
   function place(list, t, { plan, sunAt, eyes, grain, seed, only, self }) {
     const shadows = only !== 'place' && only !== 'bare';
@@ -354,15 +383,9 @@ export function figuresIn({ renderer, scene, shared }) {
       const x = here.get(thing.id);
       if (!x || where.seen < 0.5) continue;
       const { figure, own } = x;
-      const s = where.tall / Math.max(1e-6, figure.size.y);
       const { object } = figure;
+      const s = stand(thing, where, t, plan, eyes);
       object.visible = true;
-      object.position.set(where.side, where.above, -where.far);
-      object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
-      object.scale.setScalar(s);
-      object.updateMatrixWorld(true);
-      const { t: at, state } = actsAt(thing, t, figure.info, s, { eye: [eyes.x, view.eye + eyes.y, -eyes.z], toward: figure.toward, alive: x.alive, seed: x.seed });
-      figure.set(at, state);
       object.traverse((o) => { if (o.isMesh) { o.renderOrder = 1000 + order; o.castShadow = thing.shadow !== false; } });
       const asIs = !!thing.look?.asIs;
       own.cAll.value.set(...(asIs ? [1, 1, 1] : shines.all));
@@ -470,5 +493,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, wear, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
 }

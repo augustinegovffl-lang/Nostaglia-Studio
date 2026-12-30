@@ -3,7 +3,7 @@
 // numbers, no page and no server.
 import { facingAt } from './moves.js';
 import { cleanScene, planOf } from './plan.js';
-import { endsOf, isYou } from './you.js';
+import { endsOf, isYou, whereOf } from './you.js';
 
 // video: { id, kit }. from: the scene before, as it stands in the video. Gives the next one, in which nothing happens yet.
 export function onwardFrom(video, from) {
@@ -12,8 +12,11 @@ export function onwardFrom(video, from) {
   const ends = isYou(plan) ? endsOf(plan) : null;
   if (ends) c.things = c.things.map((t) => {
     const { keys, to, from: begins, eyes, acts, engine } = plan.things.find((x) => x.id === t.id) ?? t;
-    const { facing, ...moved } = ends.moved[t.id] ?? {};
-    return { ...t, keys: ends.moved[t.id] ? [moved] : keys, to, from: begins, eyes, acts, ...(engine !== undefined && { sound: t.sound ?? true }), ...(facing !== undefined && { look: { ...t.look, facing } }) };
+    const { facing, by, ...moved } = ends.moved[t.id] ?? {};
+    // Whoever got something still has it, and who gave it away or put it down doesn't.
+    const has = ends.moved[t.id] ? by : Object.values(ends.has ?? {}).includes(t.id) ? undefined : t.by;
+    const { side, far } = by ? whereOf(plan, plan.things.find((x) => x.id === t.id), plan.seconds) : moved;
+    return { ...t, by: has, keys: ends.moved[t.id] ? [{ ...moved, side, far }] : keys, to, from: begins, eyes, acts, ...(engine !== undefined && { sound: t.sound ?? true }), ...(facing !== undefined && { look: { ...t.look, facing } }) };
   });
   const onward = ({ from: _, to: __, ...t }) => {
     const { then, ...acts } = t.acts ?? {};

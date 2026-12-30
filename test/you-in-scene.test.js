@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { choicesFor, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
 import { checkPlan } from '../public/composite/check.js';
-import { widthOf } from '../public/composite/moves.js';
+import { RAD, widthOf } from '../public/composite/moves.js';
+import { onwardFrom } from '../public/composite/onward.js';
 import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
 import { soundsOf } from '../public/composite/sound.js';
 import { findWay, within } from '../public/composite/ways.js';
-import { bodyFor, endsOf, eyesOf, isYou, leaned, leansAt, leansBack, TIMES, whereOf, youOf } from '../public/composite/you.js';
+import { bodyFor, endsOf, eyesOf, isYou, leaned, leansAt, leansBack, takesAt, TIMES, whereOf, youOf } from '../public/composite/you.js';
 
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 const picture = (id, name, type, w, h, more = {}) => ({ id, name, kind: 'picture', original: [{ file: `${id}.png` }], width: w, height: h, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, from: { id: `p-${id}`, name, type }, ...more });
@@ -221,6 +222,69 @@ test('a next scene can go on exactly where this one ended', () => {
   for (const k of ['x', 'y', 'z']) near(a[k], b[k], 0.02, k);
   for (const k of ['yaw', 'pitch', 'roll']) near(a[k], b[k], 0.6, k);
   assert.equal(whereOf(next, thingIn(next, 't1'), 1).held, 'right', 'and it is still in the hand');
+});
+
+// How far a point is from the middle of what the viewer sees, in degrees.
+function besideLook(plan, t, [x, y, z]) {
+  const e = eyesOf(plan, t);
+  const [dx, dy, dz] = [x - e.x, y - (plan.view.eye + e.y), -z - e.z];
+  return [Math.atan2(dx, dz) / RAD - e.yaw, Math.atan2(dy, Math.hypot(dx, dz)) / RAD - e.pitch];
+}
+test('whoever is given something has it in their own hand from then on, and takes it along', () => {
+  const things = [CAN, CART, NED];
+  const gives = [STORY[0], { what: 'give', thing: 't1', to: 't3', then: 'stays' }];
+  const scene = sceneOf([...gives, { what: 'back' }], { things });
+  const plan = planOf(video, scene);
+  const [give, back] = plan.you.does.slice(-2);
+  const opens = give.from + TIMES.given;
+  const hold = plan.you.holds[0];
+  // While it happens the viewer sees both hands, and afterwards the face and what they have now.
+  const [a, b] = besideLook(plan, opens, hold.acts.at(-2).to);
+  assert.ok(Math.abs(a) < 14 && Math.abs(b) < 20, `the hands are seen: ${a}, ${b}`);
+  const later = whereOf(plan, thingIn(plan, 't1'), opens + 1.4);
+  const [c, d] = besideLook(plan, opens + 1.4, [later.side, later.above + 0.3, -later.far]);
+  assert.ok(Math.abs(c) < 20 && Math.abs(d) < 30, `it is seen with them: ${c}, ${d}`);
+  // It is at their side, off the ground and never gone, also when the viewer steps back.
+  for (let t = opens + 0.5; t < plan.seconds; t += 0.1) {
+    const w = whereOf(plan, thingIn(plan, 't1'), t);
+    assert.deepEqual([w.by.who, w.seen, !!w.held], ['t3', 1, false], `at ${t}`);
+    assert.ok(Math.abs(w.side - 1.2) < 0.6 && Math.abs(w.far - 5) < 0.2 && w.above > 0.2, JSON.stringify(w));
+  }
+  assert.ok(back.from > opens);
+  const wrong = checkPlan(plan).found.filter((x) => ['collision', 'floating', 'sliding', 'sudden jump'].includes(x.kind));
+  assert.deepEqual(wrong, [], 'a thing in a hand neither floats nor stands inside somebody');
+  // In the next scene they still have it.
+  const next = onwardFrom(video, scene);
+  const has = next.things.find((x) => x.id === 't1');
+  assert.deepEqual([has.by, Object.keys(has.keys[0]).sort()], [{ who: 't3', hand: later.side > 1.2 ? 'left' : 'right' }, ['above', 'far', 'side', 't', 'tall']]);
+  assert.deepEqual(cleanScene(next), next, 'and it is saved');
+  const goes = (more) => planOf(video, cleanScene({ ...next, seconds: 5, ...more }));
+  const still = goes();
+  assert.ok(away(spotOf(still, 't1', 0), spotOf(plan, 't1', plan.seconds)) < 0.02, 'at the same place');
+  assert.equal(checkPlan(still).found.filter((x) => x.kind === 'floating').length, 0);
+  // They walk off with it, and are gone together with it.
+  const off = goes({ things: next.things.map((x) => (x.id === 't3' ? { ...x, keys: [x.keys[0], { t: 3, side: -1, far: 8 }], to: 4 } : x)) });
+  const [ned, can] = [2, 4.5].map((t) => ['t3', 't1'].map((id) => whereOf(off, thingIn(off, id), t)));
+  assert.ok(away([ned[1].side - ned[0].side, ned[1].far - ned[0].far], [has.keys[0].side - 1.2, has.keys[0].far - 5]) < 0.02 && ned[0].side < 0.5, 'as far from them as before');
+  assert.deepEqual(can.map((w) => w.seen), [0, 0]);
+  // The viewer can take it back. And when nobody is there any more who could have it, it stands on the ground.
+  const takes = goes({ you: { ...next.you, does: [{ id: 'b1', what: 'take', thing: 't1' }] }, seconds: 6 });
+  assert.deepEqual([takes.you.problems, takes.you.ends.has], [[], { right: 't1' }]);
+  const [mine, theirs] = [5.5, 0].map((t) => whereOf(takes, thingIn(takes, 't1'), t));
+  assert.deepEqual([mine.held, mine.by, theirs.held, theirs.by.who], ['right', undefined, undefined, 't3']);
+  assert.deepEqual(checkPlan(takes).found.filter((x) => x.kind === 'collision'), []);
+  const again = sceneOf([...gives, { what: 'take', thing: 't1' }], { things });
+  assert.deepEqual([endsOf(planOf(video, again)).has, onwardFrom(video, again).things.find((x) => x.id === 't1').by], [{ right: 't1' }, undefined], 'taken back at once');
+  const alone = cleanScene({ ...next, things: next.things.filter((x) => x.id !== 't3') }).things.find((x) => x.id === 't1');
+  assert.deepEqual([alone.by, alone.keys[0].above], [undefined, undefined]);
+  // What has no hands gets it as before, right before it.
+  const cart = planned([STORY[0], { what: 'give', thing: 't1', to: 't2', then: 'stays' }]);
+  assert.equal(whereOf(cart, thingIn(cart, 't1'), cart.seconds).by, undefined);
+  assert.ok(whereOf(cart, thingIn(cart, 't1'), cart.seconds).far < 5.6);
+  // The page doesn't say that one should bring them what they have, only that one can take it from them.
+  const list = scene.you.does;
+  assert.ok(!ideasFor(still, []).some((x) => /Pick up Canister/.test(x.label)), ideasFor(still, []).map((x) => x.label).join());
+  assert.deepEqual([ideasWith(still, [], 't1')[0].label, ideasWith(plan, list, 't1')[0].label], ['Take it from Ned', 'Take it from Ned']);
 });
 
 test('the page offers what makes sense next, in short sentences', () => {

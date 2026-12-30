@@ -46,7 +46,7 @@ function standing(plan, list) {
   const you = isYou(plan) ? plan.you : null;
   const hands = Object.values(you?.ends.has ?? {});
   const gone = new Set(list.filter((a) => (a.what === 'give' && a.then !== 'stays') || a.what === 'goes' || a.what === 'drives').map((a) => a.thing));
-  const all = plan.things.map((x) => { const asset = plan.assets[x.asset]; return { id: x.id, name: x.name, asset, tall: x.tall, wide: widthOf(asset, x.tall, x.look?.facing), small: isSmall(asset, x.tall, x.look?.facing), kind: kindOf(asset), looks: canLook(asset), far: x.keys[0].far }; });
+  const all = plan.things.map((x) => { const asset = plan.assets[x.asset]; return { id: x.id, name: x.name, asset, tall: x.tall, wide: widthOf(asset, x.tall, x.look?.facing), small: isSmall(asset, x.tall, x.look?.facing), kind: kindOf(asset), looks: canLook(asset), far: x.keys[0].far, by: hands.includes(x.id) ? null : (you?.ends.moved[x.id]?.by ?? x.by)?.who }; });
   return { hands, all, there: all.filter((x) => !gone.has(x.id) && !hands.includes(x.id)).sort((a, b) => a.far - b.far) };
 }
 // plan: from planOf. list: scene.you.does. words: what the viewer says in this scene. Gives [{ label, does, main }], the most likely first.
@@ -55,7 +55,7 @@ export function ideasFor(plan, list = [], { words = '' } = {}) {
   const name = (id) => all.find((x) => x.id === id)?.name ?? 'it';
   const ideas = [];
   const add = (...does) => { const label = sentenceOf(does[0], name); if (!ideas.some((x) => x.label === label)) ideas.push({ label, does }); };
-  const [small, large] = [there.filter((x) => x.small), there.filter((x) => !x.small)];
+  const [small, large] = [there.filter((x) => x.small && !x.by), there.filter((x) => !x.small)]; // what somebody was given, they keep
   const last = list.at(-1);
   const met = [...list].reverse().find((a) => ['give', 'walk', 'touch', 'wave'].includes(a.what) && typeof a.to === 'string')?.to;
   const with_ = large.find((x) => x.id === met) ?? large[0];
@@ -88,7 +88,7 @@ export function ideasWith(plan, list, id) {
   const name = (one) => all.find((y) => y.id === one)?.name ?? 'it';
   const say = (what, label, more = {}) => ({ label, does: [{ what, ...more }] });
   if (hands.includes(id)) return [say('put', 'Put it down', { thing: id }), ...all.filter((y) => !y.small).slice(0, 2).map((y) => say('give', `Give it to ${y.name}`, { thing: id, to: y.id, ...(y.kind === 'character' && { then: 'stays' }) }))];
-  if (x.small) return [say('take', 'Pick it up', { thing: id }), say('walk', 'Walk to it', { to: id }), say('look', 'Look at it', { to: id })];
+  if (x.small) return [say('take', x.by ? `Take it from ${name(x.by)}` : 'Pick it up', { thing: id }), say('walk', 'Walk to it', { to: id }), say('look', 'Look at it', { to: id })];
   return [
     ...hands.map((h) => say('give', `Give it ${name(h)}`, { thing: h, to: id, ...(x.kind === 'character' && { then: 'stays' }) })), say('walk', 'Walk to it', { to: id }),
     ...(x.kind === 'character' ? [say('wave', 'Wave to it', { to: id })] : []), say('touch', 'Lay your hand on it', { to: id }),

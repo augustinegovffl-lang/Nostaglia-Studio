@@ -140,12 +140,13 @@ test('the viewer picks something up and hands it over, in one go', async () => {
     assert.ok(Math.abs(one.seconds - one.you.does[1].to) < 0.06, 'and it is cut in the moment in which the hand has it');
     const { start, has } = project.scenes[1].composite.you;
     assert.deepEqual([start, has], [endsOf(one).start, endsOf(one).has], 'the second one goes on exactly there');
-    // Moss notices who comes, reaches for it when it is held out, and is happy after that.
+    // Moss notices who comes, takes it with one hand when it is held out, and is happy after that.
     const [first, then] = [one, two].map((p) => p.things[0].acts);
     assert.deepEqual([!!first.watch, first.then.map((k) => [k.t, k.watch])], [false, [[2.2, true]]]);
     const given = two.you.does[0].from;
-    assert.deepEqual(then.then.map((k) => [Math.round((k.t - given) * 10) / 10, k.clip, k.feeling?.happy ?? 0]), [[0.4, 'Reaches forward', 0], [1.4, 'Reaches forward', 0.85]]);
-    assert.ok(two.you.holds.at(-1).then, 'it stays with Moss');
+    assert.deepEqual(then.then.map((k) => [Math.round((k.t - given) * 10) / 10, k.clip, k.feeling?.happy ?? 0]), [[1.6, 'Stands', 0.85]]);
+    assert.deepEqual(two.you.holds.at(-1).then.by, { who: two.things[0].id, hand: side > 0 ? 'left' : 'right' }, 'it stays with Moss, in the hand that is nearer');
+    assert.deepEqual(checkPlan(two).found.filter((f) => f.kind !== 'soft'), []);
     // A vehicle: the way to it is left out, and it stands where it was. What is filled in is gone, and then the engine runs.
     const ride = (await put(betsy, wanted(betsy, 'fuels'), side)).project;
     const [far, near] = ride.scenes.map((s) => planOf(ride, s.composite));

@@ -25,7 +25,7 @@ async function fetched(url) {
 }
 
 // source: the address of a .glb or .gltf, or its bytes. files: what lies beside a .gltf, { 'scene.bin': bytes, … }. From an address they are found
-// by themselves. Gives { object, size, info, set, toward, here, hold, dispose }:
+// by themselves. Gives { object, size, info, set, toward, palm, here, hold, dispose }:
 //   object   a THREE.Group. Move it, turn it and scale it. Its feet are at y = 0, and 1 is one metre, as the file says
 //   size     { x, y, z } in the pose that it has in the file
 //   info     { clips: [{ name, label, seconds, pace, made }], bones, head, eyes, expressions, feelings, can, arm, metres, wheels, credit, missing }
@@ -34,6 +34,7 @@ async function fetched(url) {
 //            body that would be 180 metres tall. The figure stays as the file says, scale the object with it
 //   set      see below
 //   toward   (x, y, z) in the scene gives the { yaw, pitch } for state.look, so that it looks there
+//   palm     ('left' or 'right') where that palm is in the scene, in the pose that was set last
 export async function load(source, { files = null } = {}) {
   const bytes = typeof source === 'string' ? await fetched(source) : new Uint8Array(source.buffer ?? source, source.byteOffset ?? 0, source.byteLength);
   const first = opened(bytes);
@@ -413,6 +414,8 @@ function build(gltf, json, lost) {
       hands[side].spot.add(thing);
       return () => { if (thing.parent === hands[side].spot) thing.removeFromParent(); };
     },
+    // Where its palm is in the scene, in the pose that was set last, or null when there is no hand.
+    palm(side = 'right') { return hands[side] ? hands[side].spot.getWorldPosition(new THREE.Vector3()) : null; },
     toward(x, y, z) {
       object.updateMatrixWorld(true);
       const from = body.head ? placeOf(body.head) : new THREE.Vector3(0, tall * 0.9, 0);

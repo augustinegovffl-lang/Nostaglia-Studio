@@ -11,7 +11,7 @@ import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { eyesOf, isSomebody, isYou, leansAt, takenAt, whereOf, youOf } from './you.js';
+import { eyesOf, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -641,6 +641,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     // The viewer's own body first: what a hand holds is where the hand is.
     const self = isYou(plan) && figures?.body ? youOf(plan).body(t) : null;
     if (self) figures.body.set(self, youOf(plan).you);
+    // And then every 3D figure that was given something.
+    if (figures) for (const x of plan.things) if (figures.of(x.id) && Object.keys(takesAt(plan, x.id, t)).length) figures.stand(x, whereOf(plan, x, t), t, plan, e);
     const sun = sunOf(light);
     const rank = [...plan.things.map((x) => ({ id: x.id, far: whereNow(x, t).far - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z }))].sort((a, b) => b.far - a.far);
     const orderOf = (id) => rank.findIndex((x) => x.id === id);
@@ -724,13 +726,22 @@ export async function createComposition(canvas, { width, height, clear = false }
       puddle.material.uniforms.from.value = glass.texture;
     });
   }
-  // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand.
+  // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand, and what a 3D figure was given where that one has its own.
   function whereNow(thing, t) {
     const where = whereOf(plan, thing, t);
     const held = where.held && figures?.body?.now?.t === t ? figures.body.held(thing.id) : null;
-    if (!held) return where;
-    const { hold } = held;
-    const now = { ...where, side: held.at.x - hold.grip.side, above: held.at.y - hold.grip.above, far: -held.at.z, grip: held.at, hold };
+    const by = held ? held.hold.then?.by : where.by;
+    const palm = by && figures?.of(by.who)?.info.can.reach ? figures.of(by.who).palm(by.hand) : null;
+    const hangs = (at, { side, above } = gripOf(thing, plan.assets[thing.asset], where.tall)) => ({ side: at.x - side, above: at.y - above, far: -at.z, grip: at });
+    if (!held) return palm ? { ...where, ...hangs(palm) } : where;
+    let { hold, at } = held;
+    if (palm) {
+      // From the hand that gives it into the one that takes it, in the moment in which the first one opens.
+      const [out, opens] = hold.acts.slice(-2);
+      if (t >= opens.at) at = V3(...out.to).lerp(palm, THREE.MathUtils.smoothstep(t, opens.at, opens.at + 0.3));
+      hold = { ...hold, then: { ...hold.then, ...hangs(t >= opens.at ? palm : V3(...out.to), hold.grip) } };
+    }
+    const now = { ...where, ...hangs(at, hold.grip), hold };
     if (hold.facing === undefined) return now;
     // A 3D thing turns with the hand, and back only when nobody has it any more.
     const own = hold.stood.facing ?? facingAt(thing, t);

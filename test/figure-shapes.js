@@ -203,3 +203,20 @@ export function cart() {
   json.scenes[0].nodes = [0];
   return w;
 }
+
+// A small thing to carry: a red can with a handle and a spout, half a metre high, with its spout to the right.
+export function can() {
+  const w = new Writer();
+  const { json } = w;
+  json.materials = [{ pbrMetallicRoughness: { baseColorFactor: [0.72, 0.09, 0.07, 1], metallicFactor: 0 } }, { pbrMetallicRoughness: { baseColorFactor: [0.09, 0.09, 0.1, 1], metallicFactor: 0 } }];
+  const box = (size, at, material) => {
+    const shape = new THREE.BoxGeometry(...size);
+    const mesh = json.meshes.push({ primitives: [{ attributes: { POSITION: w.numbers([...shape.attributes.position.array], 'VEC3'), NORMAL: w.numbers([...shape.attributes.normal.array], 'VEC3') }, indices: w.numbers([...shape.index.array], 'INDEX'), material }] }) - 1;
+    return json.nodes.push({ mesh, translation: at }) - 1;
+  };
+  json.scenes[0].nodes = [
+    box([0.34, 0.36, 0.16], [0, 0.18, 0], 0), box([0.03, 0.09, 0.03], [-0.11, 0.405, 0], 1), box([0.03, 0.09, 0.03], [0.05, 0.405, 0], 1),
+    box([0.2, 0.035, 0.04], [-0.03, 0.465, 0], 1), box([0.05, 0.08, 0.05], [0.135, 0.4, 0], 1),
+  ];
+  return w;
+}

@@ -30,6 +30,7 @@ const { applyChange, choicesFor, differences } = await import('../src/lab/variab
 const { isStill } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
 const { getProject, saveProject } = await import('../src/storage.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
 const { probe } = await import('../src/film.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
@@ -143,7 +144,14 @@ test('what the hands of the viewer do is told as well, and each clip goes on whe
   assert.ok(car.some((c) => /Petrol can is in my right hand/.test(c.visual)), 'a clip can begin with it in the hand');
   // Somebody gets it, and it stays with them. A spot on the ground has no name.
   const wren = parts(does([{ what: 'wave', to: 't2' }, { what: 'give', thing: 't0', to: 't2', then: 'stays' }, { what: 'looks', thing: 't2' }, { what: 'walk', to: { side: -1, far: 4 } }], BRINGS)).map((c) => c.motion).join(' ');
-  assert.match(wren, /^The viewer's right hand waves at the character at the edge of the picture\..*holds the red petrol can out to the character, who takes it\..*The viewer walks a few steps forward\.$/);
+  assert.match(wren, /^The viewer's right hand waves at the character at the edge of the picture\..*holds the red petrol can out to the character, who takes it with one hand and keeps it there\..*The viewer walks a few steps forward\./);
+  // In the scene after that they still have it, and the viewer can take it back.
+  const gave = does([{ what: 'take', thing: 't0' }, { what: 'give', thing: 't0', to: 't2', then: 'stays' }], BRINGS);
+  const on = { ...onwardFrom({ id: '', kit: YOURS }, gave), seconds: 4 };
+  assert.deepEqual([/Petrol can is in the hand of Wren\./.test(words(on, 0, 4).visual), words(on, 0, 4).motion], [true, 'The character holds the red petrol can in one hand the whole time.']);
+  assert.match(words({ ...on, you: { ...on.you, does: [{ id: 'a1', what: 'take', thing: 't0' }] } }, 0, 4).motion, /The viewer's right hand takes the red petrol can out of the hand of the character\.$/);
+  // A car has no hand for it.
+  assert.match(parts(does([{ what: 'give', thing: 't0', to: 't1', then: 'stays' }], BRINGS)).map((c) => c.motion).join(' '), /puts the red petrol can down right at the old blue van and lets go of it\./);
   // Without anything to do it is a viewer who stands there, and one who only holds something holds it.
   assert.deepEqual([words(does([], [CAN], { seconds: 4 }), 0, 4)].map((w) => [w.motion, w.direct.camera]), [['', 'stand']]);
   assert.equal(words(does([], [CAN], { seconds: 4, you: { does: [], has: { left: 't0' } } }), 0, 4).motion, 'The viewer\'s left hand holds the red petrol can the whole time.');

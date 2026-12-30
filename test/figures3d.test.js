@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import module from 'node:module';
 import { opened, packed, roleOf } from '../public/figures/file3d.js';
 import { packFigure, readFigure } from '../src/figures3d.js';
-import { cart, robot } from './figure-shapes.js';
+import { onwardFrom } from '../public/composite/onward.js';
+import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
+import { eyesOf, whereOf } from '../public/composite/you.js';
+import { can, cart, robot } from './figure-shapes.js';
 
 // In the page an import map says where "three" is.
 const three = new URL('../public/vendor/three/three.module.js', import.meta.url).href;
@@ -13,6 +16,7 @@ if (module.registerHooks) module.registerHooks({ resolve: (name, context, next) 
 else module.register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => next(name === 'three' ? '${three}' : name, context);`)}`);
 const THREE = await import('three');
 const { alive, load } = await import('../public/figures/figure3d.js');
+const { standing } = await import('../public/composite/figures.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const part = (figure, name) => { let found; figure.object.traverse((o) => { if (o.name === name.replace(/[:.]/g, '')) found ??= o; }); assert.ok(found, name); return found; };
@@ -333,6 +337,36 @@ test('a hand comes to a point, closes, and holds a thing', async () => {
     leave();
     assert.equal(thing.parent, null);
   }
+});
+
+test('what somebody is given they take with their own hand, and have it there in the next scene too', async () => {
+  const file = (id, name, type, more) => ({ id, name, kind: 'model', original: [{ file: `${id}.glb` }], width: 100, height: 200, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, from: { id: `p-${id}`, name, type }, ...more });
+  const kit = { moss: file('moss', 'Moss', 'character', { figure: readFigure(robot().glb()) }), can: file('can', 'Red can', 'prop', { figure: readFigure(can().glb()) }), flat: file('flat', 'Paper can', 'prop', { kind: 'picture', width: 400, height: 420, original: [{ file: 'flat.png' }] }) };
+  const figure = await load(robot().glb());
+  for (const [asset, tall, facing] of [['can', 1.7, 0], ['can', 1.7, -25], ['flat', 1.7, 20], ['flat', 1, 0]]) {
+    const scene = cleanScene({ ...blankScene(), view: { horizon: 0.44, eye: 1.6, fov: 55 }, camera: { kind: 'you' }, things: [{ id: 'a', asset, name: 'Can', tall: 0.36, keys: [{ t: 0, side: 0.35, far: 2 }] }, { id: 'b', asset: 'moss', name: 'Moss', tall, keys: [{ t: 0, side: -0.2, far: 4 }], look: { facing } }], you: { does: [{ id: 'a1', what: 'take', thing: 'a' }, { id: 'a2', what: 'give', thing: 'a', to: 'b', then: 'stays' }] } });
+    scene.seconds = planOf({ id: 'x', kit }, scene).you.seconds;
+    const plan = planOf({ id: 'x', kit }, scene);
+    const [hold] = plan.you.holds;
+    const { at: opens } = hold.acts.at(-1);
+    const { hand } = hold.then.by;
+    const palm = (p, t) => { const moss = p.things.find((x) => x.id === 'b'); standing(figure, moss, whereOf(p, moss, t), t, p, eyesOf(p, t)); return figure.palm(hand); };
+    const said = `${asset}, ${tall} m tall, turned by ${facing}`;
+    // In the moment in which the viewer lets go, that hand is at the handle too, a little on its own side.
+    at(palm(plan, opens), V(...hold.acts.at(-2).to), 0.07, `${said}: the palm`);
+    let before = null;
+    for (let t = opens - 1.2; t < plan.seconds; t += 1 / 24) { const now = palm(plan, t); assert.ok(!before || now.distanceTo(before) < 0.09, `${said}: nothing jumps at ${t}`); before = now; }
+    // Afterwards it is at its side, there where the numbers say. A flat one is in front of the leg, which would cut through it otherwise.
+    const [end, w] = [palm(plan, plan.seconds), whereOf(plan, plan.things[0], plan.seconds)];
+    at(end, V(w.side + hold.grip.side, w.above + hold.grip.above, -w.far), 0.12, `${said}: at its side`);
+    const knee = place(figure, (hand === 'left' ? L : R)('Leg'));
+    if (asset === 'flat') assert.ok(figure.here(...end.toArray())[2] > figure.here(...knee.toArray())[2] + 0.05, `${said}: before the leg`);
+    // The next scene begins with it in the same hand.
+    const next = planOf({ id: 'x', kit }, onwardFrom({ id: 'x', kit }, scene));
+    assert.deepEqual(next.things[0].by, { who: 'b', hand });
+    at(palm(next, 0), end, 0.08, `${said}: in the next scene`);
+  }
+  figure.dispose();
 });
 
 test('a face blinks, opens its mouth and feels something, with what the file has for it', async () => {

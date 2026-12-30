@@ -146,6 +146,8 @@ function callers(kit, things, described) {
 }
 
 // ---------- What the hands of the viewer do ----------
+// Who else has something in their hand at a moment: the thing that is them, or null.
+const keeperOf = (plan, thing, t) => plan.things.find((x) => x.id === whereOf(plan, thing, t).by?.who) ?? null;
 // The steps of the viewer that fall into a part of the scene, as sentences: [{ t, text }]. name: how something is called, or nothing for a spot on the
 // ground. The one moment of a step that counts is the one in which the hand closes or opens. A step that only begins at the end of this part is begun, and
 // the next clip goes on with it.
@@ -164,10 +166,15 @@ function handsIn(plan, name, from, to) {
     else if (what === 'touch') say(`${hand} comes to rest softly on ${where}.`);
     else if (what === 'starts') say(`The engine of ${is} starts.`);
     else if (!['take', 'put', 'give'].includes(what) || at < from) continue; // the others do it, or it was done before
-    else if (what === 'take') say(`${hand} reaches down to ${is}${soon ? '' : ', closes around it and lifts it up'}.`);
+    else if (what === 'take') {
+      const has = keeperOf(plan, plan.things.find((x) => x.id === thing), begins);
+      if (has) say(soon ? `${hand} reaches for ${is} in the hand of ${name(has.id)}.` : `${hand} takes ${is} out of the hand of ${name(has.id)}.`);
+      else say(`${hand} reaches down to ${is}${soon ? '' : ', closes around it and lifts it up'}.`);
+    }
     else if (what === 'put') say(soon ? `${hand} goes down to the ground with ${is}.` : `${hand} sets ${is} down on the ground and lets go of it.`);
     else if (soon) say(`${hand} holds ${is} out to ${where}.`);
-    else say(a.then === 'stays' ? `${hand} holds ${is} out to ${where}, who takes it.` : `${hand} puts ${is} into ${where}, and then the hand is empty.`);
+    else if (plan.you.holds.some((h) => h.thing === thing && h.then?.by?.who === goal)) say(`${hand} holds ${is} out to ${where}, who takes it with one hand and keeps it there.`);
+    else say(a.then === 'stays' ? `${hand} puts ${is} down right at ${where} and lets go of it.` : `${hand} puts ${is} into ${where}, and then the hand is empty.`);
   }
   return said;
 }
@@ -180,6 +187,7 @@ export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds,
   const middle = (from + to) / 2;
   // In which hand of the viewer it is.
   const held = (thing, t) => (isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id && t >= h.from && t < (h.to ?? Infinity)) ? whereOf(plan, thing, t).held : null);
+  const keeper = (thing, t) => keeperOf(plan, thing, t);
   const there = plan.things.map((thing) => ({ thing, at: placed(plan, kit, thing, from), later: placed(plan, kit, thing, middle), end: placed(plan, kit, thing, to - 0.01) })).filter(({ thing, at, later, end }) => at.there || later.there || end.there || held(thing, from));
   // Whoever is largest in the picture is the one that it is about.
   const large = (x) => Math.max(x.at.there ? x.at.high : 0, x.later.there ? x.later.high : 0, x.end.there ? x.end.high : 0);
@@ -192,6 +200,7 @@ export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds,
   const seen = [...characters, ...others].filter((x) => x.at.there || held(x.thing, from)).map(({ thing, at }) => {
     const where = WHERE.find(([most]) => at.x < most)[1];
     if (held(thing, from)) return `${capital(nameOf(kit, thing))} is in my ${held(thing, from)} hand${at.there ? '' : ', below the edge of the picture'}.`;
+    if (keeper(thing, from)) return `${capital(nameOf(kit, thing))} is in the hand of ${nameOf(kit, keeper(thing, from))}.`;
     return `${capital(nameOf(kit, thing))} ${stands(kit, thing, from)} ${where}, ${metres(at.away)}.`;
   });
   const visual = [...(seen.length ? seen : ['Nobody is in the picture yet.']), place && `The place: ${place.replace(/[.\s]+$/, '')}.`].filter(Boolean).join(' ');
@@ -204,6 +213,12 @@ export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds,
     if (isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id)) {
       // What the hands of the viewer do with it is said there. In between it only has to stay in the hand.
       if (held(thing, from) && held(thing, to - 0.01) && !mine.some((m) => m.text.includes(who))) mine.push({ t: from, text: `The viewer's ${held(thing, from)} hand holds ${who} the whole time.` });
+      if (!keeper(thing, from)) continue;
+    }
+    const has = keeper(thing, from);
+    if (has) {
+      // Whoever was given something doesn't lose it, wherever they go.
+      if (keeper(thing, to - 0.01) === has && called.has(has.id)) said.push(`${capital(called.get(has.id))} holds ${who} in one hand the whole time.`);
       continue;
     }
     const { way, all } = deeds(kit, thing, from, to, !end.some);

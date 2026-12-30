@@ -16,7 +16,7 @@ const round = (v) => Math.round(v * 100) / 100;
 
 // What an engine runs with, by its name in the library: a red can, but no trash can and no oil lamp.
 const FUEL = /\b(canister|jerry ?can|gasoline|petrol|fuel|diesel|battery)\b|\b(gas|oil) can\b|^((old|red|green|yellow|blue|black|small|little|big|full|metal|rusty) )*can$/i;
-// What a file can do: { flat, stand, walk, wave, kneel, reach, rolls, looks, feels }. asset: from the kit of a video. fine: sharp enough for somebody who
+// What a file can do: { flat, stand, walk, wave, kneel, rolls, looks, feels }. asset: from the kit of a video. fine: sharp enough for somebody who
 // stands right in front of it. light: somebody can pick it up and carry it. fills: a vehicle runs with it again.
 export function skillsOf(asset) {
   const figure = asset?.kind === 'model' ? asset.figure : null;
@@ -25,7 +25,7 @@ export function skillsOf(asset) {
   const { clip: stand, walk } = figure ? usualActs(figure) : {};
   return {
     flat: !figure, busy: !figure && ((asset?.frames ?? 1) > 1 || !!asset?.seconds), stand, walk,
-    wave: clip(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? clip(/\bkneel/i), reach: clip(/\breach/i) ?? taught('Reaches forward'),
+    wave: clip(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? clip(/\bkneel/i),
     fine: !!figure || ((asset?.box?.[3] ?? 1) * (asset?.height ?? 0)) / (asset?.tall ?? 1.7) >= 600,
     light: !!asset && (asset.tall ?? 1.7) <= 0.6 && isSmall(asset, asset.tall), fills: FUEL.test(asset?.from?.name ?? ''),
     rolls: !!(asset?.wheels?.length || figure?.can?.roll), looks: figure ? !!figure.can?.look : asset?.kind === 'picture' && !!asset.eyes?.length, feels: !!figure?.can?.feelings,
@@ -180,10 +180,10 @@ export const MEETINGS = {
       // Whoever has lost it stands right behind it, so the viewer only has one way, and then gives it from where they are. Their body already points there.
       const apart = Math.max(0.42, me.wide / 2 + other.wide / 2 + 0.06);
       const facing = side * 20;
-      const far = round(lies - 0.62 + (s.flat ? 0.87 : 0.95 + widthOf(me.asset, me.tall, facing + 90) / 2));
+      const far = round(lies - 0.62 + (s.flat ? 1.04 : 0.62 + 0.3 * tall)); // so far that both hands meet
       return [
         { ...up, star: { keys: [{ t: 0, side: round(-0.4 * side * apart), far }], ...(s.flat ? alive(s) : { look: { facing } }), ...acts(s, then({ t: 2.2, ...seesMe(s), ...feeling(s, 'surprised', 0.6) }), -side) }, other: { keys: [{ t: 0, side: round(0.6 * side * apart), far: lies }] } },
-        { onward: true, you: { wait: 0.2, does: [{ what: 'give', thing: 'other', to: 'star', then: 'stays', ...(small && { spot: { x: 0.5, y: 0.35 } }) }] }, star: (given) => (s.flat ? glances(s, { watch: true }) : acts(s, { ...seesMe(s), ...feeling(s, 'surprised', 0.6), ...then({ t: round(given + 0.4), clip: s.reach, ...seesMe(s) }, { t: round(given + 1.4), clip: s.reach, ...seesMe(s), ...feeling(s, 'happy') }) })) },
+        { onward: true, you: { wait: 0.2, does: [{ what: 'give', thing: 'other', to: 'star', then: 'stays' }] }, star: (given) => (s.flat ? glances(s, { watch: true }) : acts(s, { ...seesMe(s), ...feeling(s, 'surprised', 0.6), ...then({ t: round(given + 1.6), ...seesMe(s), ...feeling(s, 'happy') }) })) },
       ];
     },
   },

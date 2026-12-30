@@ -11,6 +11,7 @@ const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
 
 const nameOf = (thing) => thing.name || 'Something';
+const hasIt = (where) => (where.by ?? where.hold?.then?.by ?? where.hold?.stood?.by)?.who; // who has it in their hand, gets it, or had it
 // Whether the feet, the wheels or the whole movement go along with the way.
 const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.kind === 'model' && !!thing.acts?.walk) || (asset?.wheels?.length && thing.rolls) || (asset?.kind === 'model' && asset.figure?.can.roll) || thing.glides;
 const WALKS = 1.35; // metres a second for each metre that somebody is tall: faster than that nobody walks
@@ -52,7 +53,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
       if (old) {
         const speed = Math.hypot(a.side - old.side, a.far - old.far) / EVERY;
         if (speed > 0.01 || Math.abs(a.above - old.above) > 0.002) moves = true;
-        if (a.held || old.held) continue; // it goes along with the hand
+        if (a.held || old.held || a.by) continue; // it goes along with the hand, or with whoever has it now
         if (thing.acts?.walk && speed > WALKS * a.tall && !/run|jog|sprint/i.test(thing.acts.walk) && speed <= LIMITS.jump) note('hurry', who, t, clamp((speed / (WALKS * a.tall) - 1) / 2), `${who} goes ${speed.toFixed(1)} metres in a second there. Somebody this tall walks about ${(0.8 * a.tall).toFixed(1)}. Give the way more time.`);
         if (speed > LIMITS.jump) note('sudden jump', who, t, clamp(speed / 40), `${who} is suddenly somewhere else. Give the way more time.`);
         else if (speed > LIMITS.slide && a.above < 0.02 && !steps(thing, asset)) {
@@ -60,7 +61,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
             : `${who} is one flat picture, so it slides over the ground when it goes somewhere. ${asset?.wheels?.length ? 'Switch on "The wheels turn".' : 'Mark its wheels, or use a movement such as a sprite sheet or a 3D file.'}`);
         }
       }
-      if (a.above > LIMITS.hover && !a.goes && !a.given && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
+      if (a.above > LIMITS.hover && !a.goes && !a.given && !a.by && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
       if (a.above < -LIMITS.hover) note('sinking', who, t, clamp(-a.above), `${who} is ${Math.round(-a.above * 100)} cm in the ground.`);
       // How many points the file has for each point of the finished video.
       if (asset && asset.kind !== 'model') {
@@ -69,7 +70,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
         if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
       }
       // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.
-      for (const b of here) if (b.thing.id > thing.id) {
+      for (const b of here) if (b.thing.id > thing.id && hasIt(a) !== b.thing.id && hasIt(b) !== thing.id) {
         const near = Math.abs(a.far - b.far) < 0.12 * Math.min(a.tall, b.tall);
         const other = widthOf(b.asset, b.tall, b.thing.look?.facing);
         const overlap = Math.min(a.side + wide / 2, b.side + other / 2) - Math.max(a.side - wide / 2, b.side - other / 2);

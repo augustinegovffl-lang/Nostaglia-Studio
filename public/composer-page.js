@@ -5,7 +5,7 @@ import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
 import { CAMERAS, clamp, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
-import { cleanScene, farOf, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
+import { cleanScene, farOf, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { eyesOf, isYou, whereOf } from './composite/you.js';
 import { secondsToSay, youPart } from './composer-you.js';
@@ -318,7 +318,7 @@ export function composerPage(box, hooks) {
       }
       const b = engine.boxOf(x.id, t);
       if (b && at.seen > 0) {
-        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
+        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : at.by ? `${x.name}, in the hand of ${nameOf(at.by.who)}` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
         const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
         size.dataset.hold = 'size';
         if (canMove(plan)) frame.append(size);
@@ -398,8 +398,11 @@ export function composerPage(box, hooks) {
     editThing((x2, s) => put(x2, { side: clamp(to.side, -40, 40), far: clamp(to.far, 0.5, 60) }, s), drag.id);
   });
   for (const end of ['pointerup', 'pointercancel']) screen.addEventListener(end, () => { if (drag?.moved || (drag && drag.kind !== 'move')) fresh(); drag = null; grip = null; });
+  const nameOf = (id) => c().things.find((x) => x.id === id)?.name ?? 'somebody';
+  const takeAway = (x) => { x.keys = letGo(x).keys; delete x.by; }; // out of their hand and onto the ground
   // Somebody with one spot is just moved. Somebody on a way is at this spot at this time, so a new spot is added when there is none yet.
   function put(x, where, s) {
+    if (x.by) takeAway(x);
     if (x.keys.length === 1) { Object.assign(x.keys[0], where); return; }
     const near = x.keys.find((k) => Math.abs(k.t - t) < 0.05);
     if (near) { Object.assign(near, where); return; }
@@ -499,6 +502,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
       ...cutParts(a),
       ...[you.buttonsWith(x.id)].filter(Boolean),
+      ...(x.by ? [el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${nameOf(x.by.who)} has had it in the hand since the scene before, and takes it along.` }), button('Put it on the ground', () => { editThing(takeAway); fresh(); draw(); }, { class: 'quiet' })])] : []),
       canMove(planNow()) ? el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' })
         : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'You move it where the scene begins.' }), button('Go to the beginning', () => { setPlaying(false); go(0); }, { class: 'quiet' })]),
       slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
