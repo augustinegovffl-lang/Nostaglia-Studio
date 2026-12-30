@@ -748,6 +748,12 @@ export const AROUND_FRAGMENT = `
     s.two = spotAt(s.a.z, s.a.w, r, u, gx, gy, s.hills, outside, s.own.y, s.twoX, s.twoY);
     return s;
   }
+  // How much of what stood upright at a spot of the ground (at) has to go, because it lies there as a streak that many times longer than it was painted
+  // (longer). Whoever looks steeply down sees that sooner than somebody who looks ahead over the meadow, where blades do stand up.
+  float streaks(float longer, vec3 at) {
+    float steep = 1. - smoothstep(1.2, 1.7, length(at - from) / max(.05, from.y));
+    return above * smoothstep(mix(2., 1.35, steep), mix(3.4, 2.1, steep), longer);
+  }
   // The colours of the ground without its blades and stones: what is narrower than two hands is gone. r: how far away it is.
   vec3 calmed(vec2 uv, float r) {
     vec2 size = vec2(textureSize(place, 0));
@@ -772,10 +778,13 @@ export const AROUND_FRAGMENT = `
     float need = max(smoothstep(0., .1, s.bare), smoothstep(1.05, 1.9, max(had.x / has.x, had.y / has.y)));
     // The ground was seen flat, so blades that stood upright lie on it. Seen from close by they would be streaks, several times as long as they were painted. So
     // only the colour of the ground stays there, and the blades come from the piece.
-    float flat_ = above * (1. - s.bare) * smoothstep(2., 3.4, (had.x * has.y) / (had.y * has.x));
-    if (flat_ > 0.) {
-      vec3 low = calmed(s.one, r);
+    float flat_ = (1. - s.bare) * streaks((had.x * has.y) / (had.y * has.x), vec3(g.x, 0., -g.y));
+    vec3 low = c;
+    if (flat_ > 0. || (need > 0. && even <= 0.)) {
+      low = calmed(s.one, r);
       if (s.beyond > 0.) low = joined(low, calmed(s.two, r), s.a, s.own, s.w, s.much.y, s.up, s.share, s.land, 1.);
+    }
+    if (flat_ > 0.) {
       if (kinds.y != 0.) second = mix(second, clamp((log((low.g + .0015) / (low.r + .0015)) - kinds.x) / kinds.y + .5, 0., 1.), flat_);
       c = mix(c, low, flat_); need = max(need, flat_);
       had = mix(had, max(had, vec2(.2 * r / lens.w, .2)), flat_);
@@ -785,7 +794,9 @@ export const AROUND_FRAGMENT = `
     if (need <= 0. || piece.z < .5) return c;
     had = max(had, has);
     vec3 more = missing(g, vec4(gx, gy), vec4(u * had.x, w * had.y), 1. - s.bare, second);
-    return c * max(vec3(.04), 1. + need * more);
+    vec3 m = max(vec3(.04), 1. + need * more);
+    // Where a bright blade of the picture crosses a bright one of the piece, one is laid over the other. Taken times each other they would glitter like glass.
+    return c * m - max(c - low, 0.) * max(m - 1., 0.);
   }
 
   // How often a ray fits into the way to the round wall in which all that is far away stands.

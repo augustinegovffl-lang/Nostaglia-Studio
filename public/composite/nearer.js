@@ -25,7 +25,7 @@ export const lensOf = ({ fov, width, height }) => { const tall = 1 / Math.tan((f
 export const viewKey = ({ background: b, view: v }) => [b.asset, b.zoom ?? 1, b.x ?? 0.5, b.y ?? 0.5, v.horizon, v.eye, v.fov].join(' ');
 
 const NOT_SEEN = 6; // what is only made up counts as badly as that
-// It goes into the shader of the place, see surroundings.js, and needs its from, cloudy() and toLight().
+// It goes into the shader of the place, see surroundings.js, and needs its from, cloudy(), toLight(), streaks() and missing().
 export const NEARER = `
   precision highp sampler2DArray;
   uniform sampler2DArray nearer; // the other pictures of the place, one behind the other
@@ -44,6 +44,25 @@ export const NEARER = `
     float sum = dot(px, px) + dot(py, py), d = px.x * py.y - px.y * py.x;
     float larger = max(0., -.5 * log2(max(1e-6, .5 * (sum - sqrt(max(0., sum * sum - 4. * d * d))))));
     return min(24., side * side + .5 * larger * larger);
+  }
+  // These pictures saw the ground flat as well, so blades and stones that stood upright lie on it as streaks. Whoever looks steeply down at it from another
+  // spot gets only the colour of the ground from them, and the blades or the earth of a piece that was painted from above, as in ground().
+  // i: which picture, p: where in it the point is.
+  vec3 fromAbove(vec3 c, int i, vec2 p, vec3 at, vec3 atX, vec3 atY) {
+    vec3 d = at - nearSpot[i];
+    vec2 size = vec2(textureSize(nearer, 0)), gx = vec2(atX.x, -atX.z), gy = vec2(atY.x, -atY.z), u = vec2(d.x, -d.z) / max(1e-3, length(d.xz)), w = vec2(u.y, -u.x);
+    // What one point of the screen covers on the ground, away from the eyes of that picture and across, and what one point of the picture does.
+    vec2 has = vec2(length(vec2(dot(gx, u), dot(gy, u))), length(vec2(dot(gx, w), dot(gy, w))));
+    float far = length(d), wide = 2. * far / (nearLens[i].y * size.y), longer_ = far / nearSpot[i].y;
+    float flat_ = streaks(longer_ * has.y / has.x, at);
+    if (flat_ <= 0.) return c;
+    float n = max(0., log2(.2 / wide)), z = float(i);
+    vec2 e = .75 * exp2(n) / size;
+    vec3 low = toLight((2. * textureLod(nearer, vec3(p, z), n).rgb + textureLod(nearer, vec3(p + e, z), n).rgb + textureLod(nearer, vec3(p - e, z), n).rgb
+      + textureLod(nearer, vec3(p + vec2(e.x, -e.y), z), n).rgb + textureLod(nearer, vec3(p - vec2(e.x, -e.y), z), n).rgb) / 6.);
+    float second = kinds.y == 0. ? 0. : clamp((log((low.g + .0015) / (low.r + .0015)) - kinds.x) / kinds.y + .5, 0., 1.);
+    vec2 had = max(vec2(.2 * longer_, .2), has);
+    return mix(c, low * max(vec3(.04), 1. + missing(vec2(at.x, -at.z), vec4(gx, gy), vec4(u * had.x, w * had.y), 1., second)), flat_);
   }
   // c: how the first picture shows a point of the place, off: how far off that is, own: how much of it that picture really shows, and doesn't only go on
   // beyond it. at: where the point is, atX, atY: how that changes from one point of the screen to the next. grain: a little unevenness, so that two pictures
@@ -66,7 +85,9 @@ export const NEARER = `
       // Of two that saw it equally well, the one counts that has it further inside.
       float its = amiss(at, nearSpot[i], px * size.xy, py * size.xy) - 3. * min(rim.x, rim.y) + .6 * grain;
       float much = gone * smoothstep(0., 1., inside + .35 * grain * inside * (1. - min(1., inside))) / (1. + exp(clamp(1.8 * (its - off), -30., 30.)));
-      c = mix(c, toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb), much);
+      if (much < .002) continue;
+      vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);
+      c = mix(c, at.y == 0. && even <= 0. && piece.z > .5 ? fromAbove(seen, i, p, at, atX, atY) : seen, much);
       off = mix(off, its, much);
     }
     return c;
