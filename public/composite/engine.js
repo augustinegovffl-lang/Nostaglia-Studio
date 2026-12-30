@@ -23,6 +23,7 @@ import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingA
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
+import { unlike } from './same.js';
 import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
 import { ROOM, wheelsApart } from './wheels.js';
@@ -434,6 +435,20 @@ function cutOut(image, [x, y, w, h], most) {
   return canvas;
 }
 
+// The points of a small copy. It gets smaller by half at a time, because Safari's engine takes only a few points of a picture that is drawn much smaller at once:
+// the copy would be jagged there, and not the same as in another browser.
+function littleCopy(canvas, most) {
+  for (let now = canvas; ;) {
+    const by = Math.min(1, Math.max(0.5, most / Math.max(now.width, now.height)));
+    const next = canvasOf(now.width * by, now.height * by);
+    const pen = next.getContext('2d', { willReadFrequently: true });
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(now, 0, 0, next.width, next.height);
+    if (Math.max(next.width, next.height) <= most) return pen.getImageData(0, 0, next.width, next.height);
+    now = next;
+  }
+}
+
 // What stands in front is also painted on the background behind it. As soon as the viewer moves, it would be seen twice, so there the background goes
 // on as it is around it. holes: [{ image, at: [x, y, w, h] in points of the picture }]. It gets smaller and smaller copies of the picture without
 // the holes, and every hole is filled from the largest one that has something there.
@@ -808,20 +823,14 @@ export async function createComposition(canvas, { width, height, clear = false }
     return { width, height, who: much({ rider: who }), ride: much({ vehicle: ride }) };
   }
   function areBoth({ image, cut: [x, y, w, h], whole: [W, H] }, joined, who, ride) {
-    const small = pointsAboard(joined, ride, who, 160);
-    const [a, b] = [0, 1].map(() => canvasOf(small.width, small.height).getContext('2d', { willReadFrequently: true }));
-    drawAboard(a, { vehicle: ride, rider: who }, joined, small);
+    const points = pointsAboard(joined, ride, who, 1280);
+    const [a, b] = [0, 1].map(() => canvasOf(points.width, points.height).getContext('2d'));
+    drawAboard(a, { vehicle: ride, rider: who }, joined, points);
     b.imageSmoothingQuality = 'high';
-    b.drawImage(image, (x / W) * small.width, (y / H) * small.height, (w / W) * small.width, (h / H) * small.height);
-    const [p, q] = [a, b].map((pen) => pen.getImageData(0, 0, small.width, small.height).data);
-    let [sum, many] = [0, 0];
-    for (let i = 0; i < p.length; i += 4) {
-      const [k, l] = [p[i + 3] / 255, q[i + 3] / 255];
-      if (k < 0.03 && l < 0.03) continue;
-      many += 1;
-      sum += Math.max(Math.abs(p[i + 3] - q[i + 3]), ...[0, 1, 2].map((c) => Math.abs(p[i + c] * k - q[i + c] * l)));
-    }
-    return many > 0 && sum / many < 14; // of 255. The same two, made smaller in another way, differ by about 4 at their edges
+    b.drawImage(image, (x / W) * points.width, (y / H) * points.height, (w / W) * points.width, (h / H) * points.height);
+    const [p, q] = [a, b].map((pen) => littleCopy(pen.canvas, 160));
+    // The same two files give 0, also when another browser has put them together. What somebody changes in one of them is at least one of a few hundred points.
+    return unlike(p.data, q.data, p.width, p.height) < 0.002;
   }
   function forgetAboard(had) { for (const map of [...(had?.aboard?.maps ?? []), had?.aboard?.behind]) map?.dispose(); if (had) had.aboard = null; }
   // Its wheels and the rest of it by themselves, for when it drives away on its springs, see wheels.js.

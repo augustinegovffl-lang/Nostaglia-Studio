@@ -372,7 +372,7 @@ test('the page offers what makes sense next, in short sentences', () => {
 });
 
 test('what happens next begins when the first sentence has been said', () => {
-  near(firstPart('Out of gas again, huh? Hang on. I have got you.'), 0.38, 0.03);
+  near(firstPart('Is the jar open, huh? Hang on. I have it here.'), 0.38, 0.03);
   near(firstPart('Oh. You need some help here, do you not?'), 0.2, 0.001); // it never begins at once
   assert.ok(firstPart('Hey, do you know that you look like somebody whom I have met before?! Wait.') === 0.6, 'nor only at the very end');
   assert.equal(firstPart('Hang on'), 0.6); // one sentence: while it is still being said
