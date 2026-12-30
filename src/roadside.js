@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bringAsset, createComposite, drawnKey, drawScene, stillAt, usualAsset } from './composite/film.js';
+import { bringAsset, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
 import { LED_FPS, ledEyes } from '../public/composite/led.js';
 import { toPictureFrom } from '../public/composite/moves.js';
 import { cleanScene, placeNew, planOf } from '../public/composite/plan.js';
@@ -103,7 +103,7 @@ export function seenIn(project) {
 
 export const sceneOf = (project) => project.scenes[0];
 export const lookOf = (project) => drawnKey(project, sceneOf(project)); // another one as soon as anything in the picture is another one
-export const firstPicture = (project, target, { width, height, check }) => stillAt(project, 0, target, { width, height, check, sceneId: sceneOf(project).id });
+export const firstPicture = (project, target, { width, height, check }) => stillAt(project, 0, target, { width, height, check, sceneId: sceneOf(project).id, ...finely() });
 
 // The two films that the video model is shown. rough: the scene as it is, along the way, with the own hands and legs. depth: only how far away
 // everything is, without them. small: for the tests.

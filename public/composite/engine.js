@@ -819,7 +819,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     // The viewer's own car, and their own body, when they are in the scene themselves. It is as tall as the eyes were high when the background was seen.
     const inCar = !!next.you?.car;
     if (isYou(next) || inCar) figures ??= figuresIn({ renderer, scene, shared });
-    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own }, colour: COLOUR });
+    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has: who has approved the first moment
+    // of a film gets it as it was, and nobody sits in the car later on.
+    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
       if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
     } else figures?.wear(null);

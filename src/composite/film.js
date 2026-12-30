@@ -26,6 +26,9 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 // pictures of a usual film, because everything in it can be drawn at every moment. NOSTALGIA_SCENES, for the tests: smaller ones.
 const size = () => { const [width, height, fps, passes] = (process.env.NOSTALGIA_SCENES || `${FILM.width}x${FILM.height}x48x6`).split('x').map(Number); return { width, height, fps, passes }; };
 
+// For stillAt(): as often as every picture of the film, with the same smooth edges. Whoever says yes to a picture gets exactly that in the film.
+export const finely = () => ({ passes: size().passes });
+
 // ---------- What a video has ----------
 // Its own copy of a file from the library. Gives what the scene needs to know about it. again: bring the copy up to date.
 export function bringAsset(project, profileId, assetId, { again = false } = {}) {
@@ -151,7 +154,8 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
-export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null } = {}) {
+// passes: how often it is drawn and averaged. See finely().
+export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null, passes = 1 } = {}) {
   let left = Math.max(0, at);
   let scene = project.scenes.find((s) => s.id === sceneId) ?? null;
   if (!scene) for (const s of project.scenes) { scene = s; if (left < secondsOf(s) - 1e-6) break; if (s !== project.scenes.at(-1)) left -= secondsOf(s); }
@@ -160,7 +164,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
-  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
   return target;
 }
 
