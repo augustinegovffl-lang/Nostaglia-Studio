@@ -8,7 +8,8 @@ import { makeCar, THROUGH } from './car.js';
 import { lidsIn } from './lids.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
 import { CARRY, takesAt } from './you.js';
-import { BLOWN } from './wind.js';
+import { BLADES } from './blades.js';
+import { GUSTS } from './wind.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
 const clamp = THREE.MathUtils.clamp;
@@ -192,32 +193,25 @@ export function dress(object, own, shared, within = null) {
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, cBare: shared.bare }, within);
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
+      Object.assign(shader.uniforms, own, { wind: shared.wind, cBare: shared.bare }, within);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 cSpot;').replace('#include <project_vertex>', '#include <project_vertex>\ncSpot = (modelMatrix * vec4(transformed, 1.)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
         uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark;
-        uniform sampler2D cPlace;
-        uniform vec4 cCrop;
-        uniform float cFine;
-        varying vec4 cSeenAt;
-        varying float cHigh;
+        uniform vec2 cGround;
+        varying vec3 cSpot; // in the world
+        ${shader.fragmentShader.includes('sampler2D cBare') ? '' : 'uniform sampler2D cBare; // the place alone as it is seen right now, see blades.js'}
         vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
         vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
         float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
         float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        ${BLOWN}`)
+        ${GUSTS}${BLADES}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        float cHigh = cSpot.y;
+        vec3 cBlades = vec3(0., 1., 1.);
         if (cSink > 0. && cMirror <= 0.) {
-          vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
-          vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
-          cuv = blownUv(cuv, cCrop);
-          float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
-          float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
-          float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
-          float cline = mix(-1.25, 1.15, clamp((cHigh - cAbove) / cSink, 0., 1.));
-          gl_FragColor.a *= 1. - smoothstep(cline - .2, cline + .2, cblade) * step(cHigh - cAbove, cSink);
-          gl_FragColor.rgb *= mix(.4, 1., smoothstep(0., 1.1, (cHigh - cAbove) / cSink)); // little light gets down between the blades
+          cBlades = bladesAt(cBare, vec2(textureSize(cBare, 0)), cSpot, cHigh - cGround.x, cSink, cGround.y, cDark * exp(-max(0., cAbove - cGround.x) / .05));
+          gl_FragColor.rgb *= cBlades.z;
         }
         gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
@@ -226,6 +220,7 @@ export function dress(object, own, shared, within = null) {
           float cb = sqrt(-2. * log(max(1e-5, cNoise(cq)))) * cos(6.2831853 * cNoise(cq + 17.31));
           gl_FragColor.rgb = cLight(cShown(gl_FragColor.rgb) + cb * cGrain / 255. * (1. - .5 * cBright(gl_FragColor.rgb)));
         }
+        if (cBlades.x > 0.) { float cs = 1. - cBlades.x * cBlades.y; gl_FragColor = vec4(gl_FragColor.rgb * (1. - cBlades.x) / max(1e-4, cs), gl_FragColor.a * cs); }
         if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
         ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
       if (within) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WITHIN}`).replace('#include <lights_fragment_maps>', WITHIN_MAIN);
@@ -268,7 +263,7 @@ const WITHIN_MAIN = `
   }
   #endif
 `;
-export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
+export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cGround', { value: new THREE.Vector2() }], ['cAir', { value: new THREE.Vector3() }]]));
 
 export function figuresIn({ renderer, scene, shared }) {
   const here = new Map(); // thing id -> { figure, url, own, touch }
@@ -451,7 +446,7 @@ export function figuresIn({ renderer, scene, shared }) {
     const contrast = light.shadow ?? 0.5;
     const area = new THREE.Box3();
     let dark = 0;
-    for (const { thing, where, order, shines } of list) {
+    for (const { thing, where, order, shines, ground } of list) {
       const x = here.get(thing.id);
       if (!x || where.seen < 0.5) continue;
       const { figure, own } = x;
@@ -466,6 +461,7 @@ export function figuresIn({ renderer, scene, shared }) {
       own.cGrain.value = asIs ? 0 : grain;
       own.cSeed.value = seed;
       own.cSink.value = thing.sink ?? 0;
+      own.cGround.value.set(...ground);
       through(x, own.cSink.value > 0);
       own.cAbove.value = where.above;
       own.cTall.value = where.tall;

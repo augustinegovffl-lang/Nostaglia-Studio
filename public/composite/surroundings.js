@@ -856,7 +856,8 @@ ${NEARER}${WIND}
   void main() {
     if (screen.x > 0.) {
       vec2 p = gl_FragCoord.xy / screen;
-      gl_FragColor = vec4(toLight(texture2D(place, uvOf(vec2(p.x, 1. - p.y))).rgb), 1.);
+      vec2 uv = uvOf(vec2(p.x, 1. - p.y));
+      gl_FragColor = vec4(toLight(texture2D(place, uv).rgb), mix(1., textureLod(leaf, uv, 0.).r, told));
       return;
     }
     float t = from.y / max(1e-5, -ray.y);
@@ -866,7 +867,7 @@ ${NEARER}${WIND}
     Seen s;
     vec3 look = ray;
     float light = 1., grass = 0.;
-    if (wind.x > 0. && below) {
+    if ((wind.x > 0. || told > 0.) && below) {
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
       float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);

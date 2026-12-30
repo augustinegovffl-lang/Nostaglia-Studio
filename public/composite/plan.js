@@ -68,7 +68,7 @@ function cleanThing(t) {
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), haze: number(t.look.haze, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
-    sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
+    sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), grass: t.grass === true || undefined, rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
     ignores: t.ignores === true || undefined, // it doesn't turn along with the viewer
     flat: t.flat === true || undefined, // and whoever sits in it is seen as flat as its picture, also from the side, see towards.js

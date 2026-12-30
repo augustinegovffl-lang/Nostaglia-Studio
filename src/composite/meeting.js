@@ -56,7 +56,9 @@ async function fillIn(project, { vehicle, fuel, place }) {
   // change about a vehicle that somebody has said yes to.
   if (can && car.asset.kind === 'picture') things[0].cap = tankIn(car.asset) ?? undefined;
   // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
-  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...spots.fuel }] });
+  // Where grass grows, some of it is in front of its foot.
+  const { grass, ...beside } = spots.fuel;
+  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...beside }], ...(grass && { sink: grass, grass: true }) });
   const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: LOOKS_OUT, car: { side: 'right' } } });
   const { seconds, says } = planOf(project, opening).you;
   opening.seconds = Math.ceil(seconds * 10) / 10;

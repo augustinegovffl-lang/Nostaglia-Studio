@@ -82,7 +82,7 @@ test('one request makes the opening out of the files that were chosen, and nothi
   const [vehicle, fuel] = c.things;
   assert.equal(c.things.length, 2, 'only what was chosen');
   assert.deepEqual([vehicle.keys, vehicle.slope], [[{ t: 0, side: spots.vehicle.side, far: spots.vehicle.far }], spots.vehicle.slope], 'on the road, and aslant like it');
-  assert.deepEqual(fuel.keys, [{ t: 0, ...spots.fuel }]);
+  assert.deepEqual([fuel.keys, fuel.sink, fuel.grass], [[{ t: 0, side: spots.fuel.side, far: spots.fuel.far }], spots.fuel.grass, true], 'in the grass, and it stands in it');
   assert.ok(vehicle.ignores && !vehicle.sway && !vehicle.acts && !vehicle.eyes, 'whoever is met stays as they are');
   assert.deepEqual(vehicle.cap, tankIn(film.kit[vehicle.asset]), 'the cap that is opened later is there from the first picture on, above its rear wheel');
   // The cart in its picture is 3.4 metres long, and the can is as high as one that fits a hand.
@@ -370,5 +370,5 @@ test('of the seven scenes of its story only the ones ask beforehand in which som
   assert.deepEqual(asked, [['The opening', [['Cart']]], ['The can', [['Cart'], ['Can']]], ['The engine', [['Cart'], ['Cart', 'Cart looks to the side']]]]);
   // The hill came with the app, and so did its pictures from other spots. Nothing of theirs is in them, so they are told in words and need no picture.
   const [place] = (await whatGoesIn(film(), film().scenes[2].id)).pieces;
-  assert.match(place.says.join(' '), /It is not your picture\..* Where the viewer walks on or turns their head, \d more pictures of the same place are used\. They came with it, and an AI has painted them too\./);
+  assert.match(place.says.join(' '), /It is not your picture\..* Where the viewer walks on or turns their head, \d+ more pictures of the same place are used\. They came with it, and an AI has painted them too\./);
 });

@@ -8,7 +8,7 @@
   "wind": 1,
   "spots": {
     "vehicle": { "side": -0.05, "far": 9.3, "slope": 8.5 },
-    "fuel": { "side": 2.4, "far": 5 }
+    "fuel": { "side": 2.4, "far": 5, "grass": 0.14 }
   },
   "nearer": [
     {"file": "nearer-goodbye.webp", "x": -0.5, "y": 0, "z": 3.8, "yaw": 82, "pitch": -6, "fov": 85.93, "width": 1488, "height": 2608, "front": {"file": "nearer-goodbye-front.png", "far": 14}},
