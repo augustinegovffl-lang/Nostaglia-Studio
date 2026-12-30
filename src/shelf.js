@@ -23,7 +23,7 @@ import { cleanJoined, pictureIn, shownOf, touchedUp, twoIn } from '../public/com
 import { cleanEyes } from '../public/composite/eyes.js';
 import { cutByMarks, cutFilm, cutName, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
-import { convertPicture, formatOf, groupFiles, inARow, measurePicture, onGrey, openFilm, readClip, readSequence, readSheet, thumbOf } from './imports.js';
+import { convertPicture, formatOf, groupFiles, inARow, measurePicture, onGrey, openFilm, readClip, readSequence, readSheet, saysNothing, thumbOf } from './imports.js';
 import { createProfile, listProfiles, needProfile, profileDir, saveProfile, TYPES } from './library.js';
 import { unpacked } from './phone-photos.js';
 import { hasOwnColours, savePlain } from './screen-colours.js';
@@ -82,15 +82,16 @@ const needAsset = (profile, id) => {
   if (!asset) throw fail('That file is not in the library any more.', 404);
   return asset;
 };
+const MINE = { character: 'My character', vehicle: 'My vehicle', prop: 'My object', place: 'My place', style: 'My look' }; // for a file whose name says nothing
 const freeName = (name) => {
   const taken = new Set(listProfiles().map((p) => p.name.toLowerCase()));
-  const base = /\p{L}/u.test(name) && name.toUpperCase() !== 'HERO' ? name : `New ${name}`.trim();
+  const base = name.toUpperCase() !== 'HERO' ? name : 'New hero';
   for (let n = 1; ; n += 1) { const one = n === 1 ? base : `${base.slice(0, 36)} ${n}`; if (!taken.has(one.toLowerCase())) return one; }
 };
 
-// Everything in a tray becomes part of a profile, or of a new one for each. type: what they are when no profile is given.
-// Gives { added: [{ profile, asset }], problems: [{ name, why }] }.
-export async function unpackTray(id, { profile = null, type = 'character' } = {}) {
+// Everything in a tray becomes part of a profile, or of a new one for each. type: what they are when no profile is given. name: what a new one is called, and
+// otherwise it is called as its file, when that says anything. Gives { added: [{ profile, asset }], problems: [{ name, why }] }.
+export async function unpackTray(id, { profile = null, type = 'character', name: wished = null } = {}) {
   const { dir, tray } = needTray(id);
   if (profile) needProfile(profile);
   else if (!TYPES.includes(type)) throw fail('Choose a character, vehicle, object or environment.');
@@ -102,7 +103,7 @@ export async function unpackTray(id, { profile = null, type = 'character' } = {}
     problems.push(...left);
     for (const group of groups) {
       if (profile && (needProfile(profile).assets?.filter((a) => !a.away).length ?? 0) >= MOST_ASSETS) { problems.push({ name: group.name, why: `One character can have ${MOST_ASSETS} files. Put one aside first.` }); continue; }
-      const home = profile ?? createProfile({ type, name: freeName(group.name) }).id;
+      const home = profile ?? createProfile({ type, name: freeName(words(wished, 40) || (saysNothing(group.name) ? MINE[type] : group.name)) }).id;
       const asset = { id: newId().slice(0, 8), kind: group.kind, name: group.name, addedAt: new Date().toISOString() };
       const to = assetDir(home, asset.id);
       try {
@@ -299,7 +300,7 @@ export async function cutOut(profileId, id, wish = {}) {
       if (!steps.length) throw fail('This is how it came.');
       [asset.cut, asset.cuts] = [steps.at(-1), steps.slice(0, -1)];
     } else {
-      const next = wish.whole ? null : await cutNow(asset, dir, wish);
+      const next = wish.whole ? null : await cutNow(asset, dir, { ...wish, handle: needProfile(profileId).type === 'prop' });
       if (next === undefined) return { profile: needProfile(profileId), help: true };
       [asset.cut, asset.cuts] = [next, [...steps, now].slice(-MOST_STEPS)];
     }
@@ -316,14 +317,14 @@ export async function cutOut(profileId, id, wish = {}) {
   } finally { cutting.delete(id); }
 }
 // Gives the next step, or undefined when somebody has to say what belongs to it.
-async function cutNow(asset, dir, { inside = null, taken, keep, away }) {
+async function cutNow(asset, dir, { inside = null, taken, keep, away, handle = false }) {
   const now = asset.cut;
   const from = asset.original.map((o) => path.join(dir, o.file));
   if (['picture', 'sheet'].includes(asset.kind)) {
     const file = asset.upright ? path.join(dir, asset.upright) : from[0];
     if (keep || away) return cutByMarks(file, dir, { old: now?.file ?? (asset.alpha ? path.basename(file) : null), keep, away });
     const places = [...(now?.taken ?? []), ...(Array.isArray(taken) ? taken : []).map((p) => [number(p?.[0], 0, 1), number(p?.[1], 0, 1)]).filter((p) => p.every((v) => v !== null))].slice(-40);
-    const made = await cutPicture(file, dir, { inside, taken: places });
+    const made = await cutPicture(file, dir, { inside, taken: places, handle });
     return made ? { ...made, ...(places.length && { taken: places }) } : undefined;
   }
   if (keep || away) throw fail('Only single pictures can be painted over.');

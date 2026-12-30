@@ -12,6 +12,14 @@ export function choicesOf(library, type) {
     ];
   });
 }
+// Whether both are the very same file, because one picture shows somebody together with their vehicle and was added for both. a, b: files from the library. A picture
+// that the AI copies from only is one when it has become a file for scenes, see fromReference in src/shelf.js.
+export const sameFile = (a, b) => !!a?.original && a.original[0].sha256 === b?.original?.[0].sha256;
+// Whether somebody's own picture shows a vehicle as well. wheels: what was found in it, see find-wheels.js. Two of them are as high as a wheel of a small car beside
+// somebody who sits in it. What looks like a wheel at a shoe or a button is far smaller.
+export const showsVehicle = (asset, wheels) => wheels.length > 1 && wheels.every((w) => w.r >= 0.08 * (asset.box?.[3] ?? 1));
+// A name that the app has given, because the name of the file said nothing, see saysNothing in src/imports.js.
+export const isNamed = (name) => !/^My (character|vehicle|object|place)( \d+)?$/.test(name);
 // The one to begin with: from whoever was in a video the last time, and otherwise the first there is. Two that were put together already come last, because
 // somebody who opens this window wants to choose.
 export function firstOf(choices, profile) {

@@ -71,7 +71,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const chunks = [];
-    for await (const c of req) chunks.push(c);
+    try { for await (const c of req) chunks.push(c); } catch { return; } // the app was closed in the middle of it, which some tests do on purpose
     const body = Buffer.concat(chunks);
     const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (url.pathname === '/system_stats') return json({});

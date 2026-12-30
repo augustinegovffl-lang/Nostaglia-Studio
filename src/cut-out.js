@@ -75,10 +75,10 @@ async function whatStandsOut(file, dir) {
 
 // ---------- Pictures and films ----------
 export const cutName = (end) => `cut-${Date.now().toString(36)}${newId().slice(0, 3)}${end}`; // it says when it was made, see pictureIn in public/composite/aboard.js
-// file: an upright picture. inside, taken: see the script. Gives { file, way, ... } or null when somebody has to help by painting.
-export async function cutPicture(file, dir, { inside = null, taken = [] } = {}) {
+// file: an upright picture. inside, taken, handle: see the script. Gives { file, way, ... } or null when somebody has to help by painting.
+export async function cutPicture(file, dir, { inside = null, taken = [], handle = false } = {}) {
   const target = cutName('.png');
-  const job = { file, target: path.join(dir, target), inside, taken };
+  const job = { file, target: path.join(dir, target), inside, taken, ...(handle && { handle }) };
   let said = await ask({ ...job, ways: ['plain'] });
   if (!said.way) {
     const upright = path.join(dir, `${target}-in.png`);

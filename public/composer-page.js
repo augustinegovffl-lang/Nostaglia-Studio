@@ -374,6 +374,27 @@ export function composerPage(box, hooks) {
   line.addEventListener('input', () => { setPlaying(false); go(Number(line.value)); });
   function go(at) { t = clamp(at, 0, c().seconds); look(); fresh(); }
 
+  // Something can stand beside what is seen, such as the can that the viewer only finds when they turn their head. On which side: 'right', 'left', or null when at
+  // least a part of it is in the picture, or somebody has it in their hand.
+  function besideOf(x, at = t) {
+    const plan = planNow();
+    const there = whereOf(plan, plan.things.find((y) => y.id === x.id) ?? x, at);
+    if (there.held || there.by || !(there.seen > 0)) return null;
+    const ends = endsOf(x, there, eyesOf(plan, at));
+    return Math.min(...ends) > 0.995 ? 'right' : Math.max(...ends) < 0.005 ? 'left' : null;
+  }
+  const endsOf = (x, there, eyes) => [-0.5, 0.5].map((k) => toPictureFrom(planNow().view, eyes, { ...there, side: there.side + k * widthOf(kit(x.asset), there.tall) }, aspect).x);
+  // Just so far that all of it is seen, and as far away as before.
+  function bringIntoView(x) {
+    const [plan, side] = [planNow(), besideOf(x)];
+    const there = { ...whereOf(plan, plan.things.find((y) => y.id === x.id) ?? x, t) };
+    const [from, step] = [there.side, side === 'right' ? -0.02 : 0.02];
+    for (let n = 0; n < 2000 && !endsOf(x, there, eyesOf(plan, t)).every((v) => v > 0.08 && v < 0.92); n += 1) there.side += step;
+    editThing((y) => { for (const k of y.keys) k.side = two(k.side + there.side - from); });
+    fresh();
+    draw();
+  }
+
   // ---------- What lies over the preview ----------
   // The frame around whoever is selected, the spots of their way, and the line where the ground would end.
   function marked() {
@@ -413,7 +434,12 @@ export function composerPage(box, hooks) {
         out.push(way, ...dots.map((d, i) => { const dot = el('button', { type: 'button', class: `spot-dot${Math.abs(x.keys[i].t - t) < 0.03 ? ' on' : ''}`, textContent: i + 1, title: `Spot ${i + 1}, at ${seconds(x.keys[i].t)}` }); dot.dataset.spot = i; Object.assign(dot.style, { left: `${d.x * 100}%`, top: `${d.y * 100}%` }); return dot; }));
       }
       const b = engine.boxOf(x.id, t);
-      if (b && at.seen > 0) {
+      const beside = besideOf(x);
+      if (beside) {
+        const label = el('span', { class: `thing-label not-seen on-${beside}`, textContent: beside === 'right' ? `${x.name}: further to the right →` : `← ${x.name}: further to the left` });
+        label.style.top = `${clamp(toPictureFrom(plan.view, eyes, { ...at, above: at.above + at.tall / 2 }, aspect).y, 0.05, 0.95) * 100}%`;
+        out.push(label);
+      } else if (b && at.seen > 0) {
         const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : at.by ? `${x.name}, in the hand of ${nameOf(at.by.who)}` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) || goesAlong(plan) ? at.side - eyes.x : 0))} m away` })]);
         const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
         size.dataset.hold = 'size';
@@ -581,10 +607,17 @@ export function composerPage(box, hooks) {
     const back = kit(s.background.asset);
     const pic = (a) => el('span', { class: 'see-through tiny' }, a?.thumb ? [el('img', { src: `/files/${project().id}/kit/${a.id}/${a.thumb}`, alt: '' })] : []);
     const place = el('button', { type: 'button', class: 'who', onclick: chooseBackground }, [back ? pic(back) : Object.assign(el('span', { class: 'tiny' }), { style: `background:${s.background.colour}` }), el('span', {}, [el('strong', { textContent: back ? back.from?.name ?? back.name : 'No background yet' }), el('small', { textContent: back ? 'Background. Click to choose another one' : 'Click to choose your picture or film' })])]);
+    // Whoever is never seen in this scene, says so here, or somebody looks for them in vain.
+    const aside = (x) => { const [first, ...others] = [0, 0.25, 0.5, 0.75, 1].map((k) => besideOf(x, k * s.seconds)); return first && others.every((v) => v === first) ? first : null; };
+    const inShort = (x) => {
+      if (kit(x.asset)?.newer) return 'There is a newer one';
+      const side = aside(x);
+      return `${two(x.tall)} m tall${side ? `, on your ${side}, outside of this picture` : x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}`;
+    };
     people.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: 'In this scene' }), button('Add a character or thing', addThing, { class: s.things.length ? '' : 'primary' })]),
       el('div', { class: 'who-list' }, [
-        ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: kit(x.asset)?.newer ? 'There is a newer one' : `${two(x.tall)} m tall${x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}` })])])),
+        ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: inShort(x) })])])),
         place,
       ]),
     );
@@ -604,11 +637,13 @@ export function composerPage(box, hooks) {
     return about.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
       ...newerParts(a),
+      ...besideParts(x),
       ...cutParts(a),
       ...[settling() ? null : you.buttonsWith(x.id)].filter(Boolean),
       ...(x.by ? [el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${nameOf(x.by.who)} has had it in the hand since the scene before, and takes it along.` }), button('Put it on the ground', () => { editThing(takeAway); fresh(); draw(); }, { class: 'quiet' })])] : []),
       el('div', { class: 'row' }, [
         a.joined ? button('Change how they sit in it', safely(() => seatAnew(api, a, (one) => putThere(a, one)))) : null,
+        a.two ? button(`Take ${a.two.who} out of it`, safely(() => putThere(a, { profile: { id: a.joined.in.profile }, asset: a.joined.in.asset })), { title: 'Then only the picture of the vehicle stands there, for example when somebody is in it already' }) : null,
         ...Object.entries(a.two ?? {}).map(([part, name]) => button(`Correct the edge of ${name}`, touchUp(a, part), { disabled: cutting === a.id, title: 'With a brush, in your library' })),
         button('Use another file of it', () => chooseFrom(`Another file for ${x.name}`, 'Use this one', a.from?.type ?? null, async ({ profile, asset }) => { await ask('swap', { thing: x.id, profile, asset }); draw(); })),
       ].filter(Boolean)),
@@ -767,10 +802,21 @@ export function composerPage(box, hooks) {
       await ask('fresh', { asset: a.id });
     } finally { cutting = null; draw(); }
   });
+  function besideParts(x) {
+    const side = besideOf(x);
+    if (!side) return [];
+    const later = project().direction?.fuel === x.asset && project().scenes[0].id === sceneId ? ' You turn your head to it in a later scene.' : '';
+    return [el('p', { class: 'hint', textContent: `It stands on your ${side}, outside of this picture.${later}` }), el('div', { class: 'row' }, [button('Move it into the picture', () => bringIntoView(x))])];
+  }
   function cutParts(a) {
     if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), a.joined ? ' Putting both together' : ' Cutting it out'])];
     if (!a.from || a.kind === 'model' || !(hasBackground(a) || a.cut)) return [];
-    if (!hasBackground(a)) return a.kind === 'picture' ? [el('div', { class: 'row' }, [button('Correct its edge with a brush', withoutBackground(a, true))])] : [];
+    // What is as light inside of it as its background was can be a label or the white of an eye, so it stays, and nobody but the person can tell.
+    const light = a.cut?.way === 'plain' && a.cut.holes?.length;
+    if (!hasBackground(a)) return a.kind !== 'picture' ? [] : [
+      el('div', { class: 'row' }, [button('Correct its edge with a brush', withoutBackground(a, true))]),
+      ...(light ? [el('p', { class: 'hint', textContent: 'Some light places inside of it stayed, because they can belong to it. Is one of them a gap? Paint over it with “This is background”.' })] : []),
+    ];
     return [el('div', { class: 'banner' }, [
       el('p', { textContent: 'It still has its background, so its whole rectangle stands in the scene.' }),
       el('div', { class: 'row' }, [button('Cut it out', withoutBackground(a), { class: 'primary' }), a.kind === 'picture' ? button('With a brush', withoutBackground(a, true)) : null].filter(Boolean)),
