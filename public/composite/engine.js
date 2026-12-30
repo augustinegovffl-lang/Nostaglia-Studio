@@ -17,7 +17,7 @@ import { Frames } from './frames.js';
 import { jointsWithin } from './joints.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { BRIGHTER, usedTo } from './dark.js';
+import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { squareFor, squareOf, STEEP } from './above.js';
@@ -427,6 +427,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   const base = new THREE.Matrix4();
   const target = (samples = 0) => new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: true, colorSpace: THREE.NoColorSpace, samples });
   let [one, sum] = [target(), target()];
+  let layers = []; // the scene with the own files, without them, and where they are, see draw()
   let glass = null; // what wet ground mirrors
   let figures = null; // the 3D figures, once there are any
   let jointed = null; // and the flat pictures with joints
@@ -461,6 +462,18 @@ export async function createComposition(canvas, { width, height, clear = false }
   const pass = (fragmentShader, uniforms, more = {}) => new THREE.ShaderMaterial({ vertexShader: SCREEN, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more });
   const adding = pass('varying vec2 uv_; uniform sampler2D from; uniform float share; void main() { gl_FragColor = texture2D(from, uv_) * share; }', { from: { value: null }, share: { value: 1 } }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
   const showing = pass(`varying vec2 uv_; uniform sampler2D from; uniform float shown, used; ${COLOUR} void main() { vec4 c = texture2D(from, uv_); float a = clamp(c.a, 0., 1.); if (a <= 0.) { gl_FragColor = vec4(0.); return; } vec3 l = c.rgb / a; l *= (1. + used) / (1. + used * clamp(max(l.r, max(l.g, l.b)), 0., 1.)); gl_FragColor = vec4(toShown(l) * a * shown, a); }`, { from: { value: null }, shown: { value: 1 }, used: { value: 0 } });
+  // The own files alone, out of the whole scene, the same without them, and how much of every point they cover. What is laid over the scene without them gives
+  // the whole scene again. So a shadow is as much black as it darkens what is below it, and what shines through it is at most four times
+  // as bright as what is seen there in the end, because a picture has only 255 steps for how much of it there is.
+  const cutting = pass(`varying vec2 uv_; uniform sampler2D whole, without, there; uniform float used; ${COLOUR}
+    vec3 seen(sampler2D from) { vec4 c = texture2D(from, uv_); vec3 l = max(c.rgb, 0.) / max(c.a, 1e-4); return min(l * (1. + used) / (1. + used * clamp(max(l.r, max(l.g, l.b)), 0., 1.)), 1.); }
+    void main() {
+      vec3 t = seen(whole), y = seen(without), d = abs(toShown(t) - toShown(y));
+      float a = clamp(texture2D(there, uv_).a, 0., 1.);
+      if (max(d.r, max(d.g, d.b)) > .004) { vec3 k = max((y - t) / max(y, 1e-5), (t - y) / max(min(4. * t, 1.) - y, 1e-5)); a = max(a, clamp(max(k.r, max(k.g, k.b)), 0., 1.)); }
+      if (a < .002) { gl_FragColor = vec4(0.); return; }
+      gl_FragColor = vec4(toShown(clamp((t - (1. - a) * y) / a, 0., 1.)) * a, a);
+    }`, { whole: { value: null }, without: { value: null }, there: { value: null }, used: { value: 0 } });
   const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = textureLod(from, uv_, 0.); }', { from: { value: null } });
   // What wet ground mirrors lies on the ground, so whoever stands in front of it hides it.
   const puddle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
@@ -956,7 +969,8 @@ export async function createComposition(canvas, { width, height, clear = false }
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     }
-    around.mesh.visible = only !== 'things';
+    around.mesh.visible = only !== 'things' && only !== 'cut';
+    const files = only !== 'place' && only !== 'you'; // whether the own files are seen
     // What drives along a road right now. It can be seen from anywhere, so what is behind it is taken from the place as it is seen in this moment.
     const driving = new Map(plan.things.filter((x) => x.drive && loaded.has(x.asset)).map((x) => [x.id, driveOf(x.drive)]).filter(([, d]) => t >= d.begins));
     passing.bareSize.value.set(width, height, Math.max(0, ...[...driving.values()].map((d) => ease((t - d.begins) / 0.6))));
@@ -1002,6 +1016,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const orderOf = (id) => rank.findIndex((x) => x.id === id);
     for (const [id, p] of pieces) {
       p.mesh.visible = only !== 'place' && only !== 'things';
+      p.mesh.material.blendSrc = only === 'cut' ? THREE.ZeroFactor : THREE.OneFactor; // takes away what is behind it
       p.mesh.position.set(0, view.eye, -p.mesh.userData.far);
       p.mesh.renderOrder = 1000 + orderOf(id);
     }
@@ -1074,15 +1089,15 @@ export async function createComposition(canvas, { width, height, clear = false }
         lookingAt(u, had, shown, t);
       }
       const there = where.seen > 0.001;
-      c.card.visible = there && only !== 'place';
-      c.shade.visible = c.touch.visible = there && only !== 'place' && only !== 'bare' && u.dark.value > 0;
-      c.mirror.visible = there && only !== 'place' && only !== 'bare' && u.mirror.value > 0;
+      c.card.visible = there && files;
+      c.shade.visible = c.touch.visible = there && files && only !== 'bare' && u.dark.value > 0;
+      c.mirror.visible = there && files && only !== 'bare' && u.mirror.value > 0;
       c.mirror.renderOrder = 100 + order;
       c.shade.renderOrder = 200 + order;
       c.touch.renderOrder = 300 + order;
       c.card.renderOrder = 1000 + order;
       // And their fingers are in front of what they have.
-      const has = puppet && there && only !== 'place' ? jointed.holds(thing.id) : null;
+      const has = puppet && there && files ? jointed.holds(thing.id) : null;
       if (has) {
         c.over ??= c.make(CARD, { map: { value: null }, seen: { value: 1 } });
         c.over.material.uniforms.map.value = puppet.arm(has.hand);
@@ -1091,7 +1106,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       }
       if (c.over) c.over.visible = !!has;
       if (drive) raise(thing, where, t, { order: 1000 + order, air: shines.air, only });
-      if (thing.cap) caps.push(capNow(u, thing, had, t, shines, there && only !== 'place')); else u.lid.value.set(0, 0, 0, 0);
+      if (thing.cap) caps.push(capNow(u, thing, had, t, shines, there && files)); else u.lid.value.set(0, 0, 0, 0);
     }
     for (const c of caps) c.run = c.held ? runNow(c.job, t, 1000.4 + orderOf(c.id)) : null;
     for (const [id, d] of dust) if (!driving.has(id)) d.hide();
@@ -1101,7 +1116,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine, caps });
     if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
-    puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
+    puddle.visible = files && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
       for (const o of [around.mesh, puddle]) o.visible = false;
       const flats = [...cards.values()].flatMap((c) => [c.card, c.mirror, c.shade, c.touch, c.over].filter(Boolean)).concat([...pieces.values()].map((p) => p.mesh)).filter((m) => m.visible);
@@ -1112,13 +1127,13 @@ export async function createComposition(canvas, { width, height, clear = false }
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       for (const m of flats) m.visible = true;
-      around.mesh.visible = only !== 'things';
+      around.mesh.visible = only !== 'things' && only !== 'cut';
       puddle.material.uniforms.from.value = glass.texture;
     });
   }
   // The dust behind the wheels of what drives, a little more of it where there is more to see.
   function raise(thing, where, t, { order, air, only }) {
-    if (only === 'place' || only === 'bare' || thing.dust === 0) { dust.get(thing.id)?.hide(); return; }
+    if (['place', 'bare', 'you'].includes(only) || thing.dust === 0) { dust.get(thing.id)?.hide(); return; }
     if (!dust.has(thing.id)) dust.set(thing.id, dustIn(scene, passing));
     dust.get(thing.id).set(dustOf(thing.drive, t), { order, air, seen: where.seen * (thing.dust ?? 1) });
   }
@@ -1295,10 +1310,16 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   const seedOf = (id) => [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 97;
 
-  // passes: how many moments of one picture are averaged, for the soft edge of what moves. shutter: how long it is open, in parts of a picture.
-  // only: 'things' without the background, 'place' without the things, 'bare' without shadows.
-  function draw(t, { passes = 1, shutter = 0.5, fps = 24, only = 'all', seed = Math.round(t * fps) % 997 } = {}) {
-    if (!plan) return;
+  // How much more light the eyes of the viewer let in right now, see dark.js.
+  function usedNow(t) {
+    const much = usedTo(plan, t);
+    if (!much) return 0;
+    const [r, g, b] = lightNow(Math.round(backAt(t))).light.part(0, clamp(plan.view.horizon + 0.05, 0.1, 0.92), 1, 1);
+    return BRIGHTER * much * duskOf(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  }
+
+  // The average of several moments of one picture. into: where it goes. Without that, a single moment stays where it was drawn. Gives where it is.
+  function average(t, { passes, shutter, fps, only, seed }, into = null) {
     const film = backAt(t); // one picture of it, also when the moments of this one reach into the next
     for (let i = 0; i < passes; i += 1) {
       const off = passes === 1 ? 0 : ((i + 0.5) / passes - 0.5) * shutter;
@@ -1316,19 +1337,36 @@ export async function createComposition(canvas, { width, height, clear = false }
       renderer.clear();
       renderer.render(scene, camera);
       if (alone) around.mesh.material = alone;
-      if (passes === 1) break;
+      if (passes === 1 && !into) return one;
       adding.uniforms.from.value = one.texture;
       adding.uniforms.share.value = 1 / passes;
-      if (i === 0) { renderer.setRenderTarget(sum); renderer.clear(); }
-      fill(adding, sum);
+      if (i === 0) { renderer.setRenderTarget(into ?? sum); renderer.clear(); }
+      fill(adding, into ?? sum);
     }
-    showing.uniforms.from.value = passes === 1 ? one.texture : sum.texture;
-    showing.uniforms.shown.value = only === 'all' ? shownAt(plan, t) : 1;
-    showing.uniforms.used.value = BRIGHTER * usedTo(plan, t);
+    return into ?? sum;
+  }
+  // passes: how many moments of one picture are averaged, for the soft edge of what moves. shutter: how long it is open, in parts of a picture.
+  // only: 'things' without the background, 'place' without the things, 'bare' without shadows. Or the whole scene in two layers, so that somebody else, such as
+  // a video AI, can make the first one anew and the own files stay as they are. 'you': everything but the own files, exactly as it is with them, so the
+  // place, the viewer's body and their car, and what stands in front. 'files': the own files alone, see-through, with their shadows, and with holes where
+  // something of the first layer is in front of them. Laid over it as amounts of light, they are the whole scene again. A layer doesn't get dark at its end.
+  function draw(t, { passes = 1, shutter = 0.5, fps = 24, only = 'all', seed = Math.round(t * fps) % 997 } = {}) {
+    if (!plan) return;
+    const how = { passes, shutter, fps, seed };
+    let last = showing;
+    if (only === 'files') {
+      last = cutting;
+      ['all', 'you', 'cut'].forEach((kind, i) => { layers[i] ??= target(); average(t, { ...how, only: kind }, layers[i]); });
+      ['whole', 'without', 'there'].forEach((name, i) => { cutting.uniforms[name].value = layers[i].texture; });
+    } else {
+      showing.uniforms.from.value = average(t, { ...how, only }).texture;
+      showing.uniforms.shown.value = only === 'all' ? shownAt(plan, t) : 1;
+    }
+    last.uniforms.used.value = usedNow(t);
     renderer.setRenderTarget(null);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
-    fill(showing, null);
+    fill(last, null);
   }
 
   // The thing at a point of the picture, the nearest one first. x, y: from 0 to 1.
@@ -1348,8 +1386,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (w === width && h === height) return;
     [width, height] = [w, h];
     renderer.setSize(w, h, false);
-    for (const x of [one, sum, glass, bare]) x?.dispose();
-    [one, sum, glass, bare] = [target(figures?.size ? 4 : 0), target(), null, null];
+    for (const x of [one, sum, glass, bare, ...layers]) x?.dispose();
+    [one, sum, glass, bare, layers] = [target(figures?.size ? 4 : 0), target(), null, null, []];
     puddle.material.uniforms.size.value.set(w, h);
     jointed?.fit(h);
     aspect = plan?.aspect ?? w / h;
@@ -1367,7 +1405,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     figures?.close();
     jointed?.close();
     for (const d of dust.values()) d.close();
-    for (const x of [one, sum, glass, bare]) x?.dispose();
+    for (const x of [one, sum, glass, bare, ...layers]) x?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }

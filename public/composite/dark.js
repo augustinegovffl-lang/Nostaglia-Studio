@@ -1,7 +1,8 @@
 // Eyes that have the bright evening sky before them see little of the dark grass. As soon as they look down at it they get used to that, and within a second or
 // so it gets brighter before them, and darker again when the sky comes back. Without it nobody would see what their own hand does in the grass in the evening.
 //
-// Only numbers, so the app and the tests can ask for it too. The engine makes the whole picture brighter by it, and what is white already stays as it is.
+// Only numbers, so the app and the tests can ask for it too. The engine makes the whole picture brighter by it, and what is white already stays as it is. By
+// day the ground is bright enough, and nothing happens.
 import { clamp, focal, RAD } from './moves.js';
 import { eyesOf, isYou } from './you.js';
 
@@ -13,6 +14,9 @@ const EVERY = 0.1; // seconds from one moment that is worked out to the next
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
 // How dark it is where the eyes look, from 0 to 1: how little sky there is above the horizon.
 const darkAt = (plan, t) => 1 - soft((plan.view.horizon + focal(plan.view) * Math.tan(clamp(eyesOf(plan, t).pitch, -80, 80) * RAD)) / SKY);
+// How much of it there is in a place, from 0 by day to 1 in the evening. ground: how bright its ground is on average, as an amount of light from 0 to 1.
+// Dark grass at sunset has about 0.01 of it, a meadow or a street by day 0.1 to 0.3.
+export const duskOf = (ground) => 1 - soft((ground - 0.02) / 0.06);
 const known = new WeakMap(); // by what the viewer does in the scene
 function workedOut(plan) {
   const list = [];

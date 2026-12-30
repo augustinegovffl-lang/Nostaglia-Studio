@@ -146,7 +146,9 @@ export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene
 export const compositeKey = (project, scene) => fingerprint(drawnKey(project, scene), soundKey(project, scene));
 const jobOf = (project, scene, more = {}) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: { ...plan, ...more }, compositionKey: `${project.id} ${scene.id}` }; };
 
-// only: 'things' for everybody without the background, with transparency, and 'place' for the background alone. from, to: only these seconds of it.
+// only: 'things' for everybody without the background, with transparency, and 'place' for the background alone. 'you' and 'files' are the scene in two layers,
+// for a film in which an AI makes the first one anew, see draw() in public/composite/engine.js. from, to: only these seconds of it.
+const SEE = ['things', 'files']; // what has transparency
 const SEE_THROUGH = ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 export async function drawScene(project, scene, target, { check = () => {}, onProgress = () => {}, only = 'all', measured = null, codec = null, from = 0, to = null, ...wanted } = {}) {
   const { width, height, fps, passes } = { ...size(), ...wanted };
@@ -154,7 +156,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   if (why) throw fail(why, 409);
   await withItsFilm(project, scene, { check });
   const seconds = (to ?? secondsOf(scene)) - from;
-  const clear = only === 'things';
+  const clear = SEE.includes(only);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: Math.round(from * fps), width, height, ...(clear && { png: true }), measured }, target,
     { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
@@ -172,7 +174,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
-  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: SEE.includes(only), passes, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
   return target;
 }
 

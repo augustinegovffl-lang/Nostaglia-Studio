@@ -438,7 +438,12 @@ export function figuresIn({ renderer, scene, shared }) {
     for (const x of here.values()) { x.figure.object.visible = false; if (x.touch) x.touch.plate.visible = false; }
     receiver.visible = false;
     sun.intensity = 0;
-    if (you) { you.body.object.visible = !!self && only !== 'place'; for (const x of you.touch) if (x.touch) x.touch.plate.visible = false; }
+    if (you) {
+      you.body.object.visible = !!self && only !== 'place';
+      // For the shape of the own files it only hides what is behind it, so it has to be there before them.
+      you.body.object.traverse((o) => { if (!o.isMesh) return; o.renderOrder = only === 'cut' ? 1 : 900; for (const m of [o.material].flat()) m.colorWrite = only !== 'cut'; });
+      for (const x of you.touch) if (x.touch) x.touch.plate.visible = false;
+    }
     for (const { id, job, ...cap } of caps) lids.set(id, { ...cap, grain, seed, size: plan.you?.size ?? 1 });
     if (only === 'place' || !(list.length || (you && self) || caps.length)) return;
     // From where the light comes, how strong it is against the light from all around, and what its shadow has to reach.
@@ -451,7 +456,7 @@ export function figuresIn({ renderer, scene, shared }) {
       const { figure, own } = x;
       const { object } = figure;
       const s = stand(thing, where, t, plan, eyes);
-      object.visible = true;
+      object.visible = only !== 'you';
       object.traverse((o) => { if (o.isMesh) { o.renderOrder = 1000 + order; o.castShadow = thing.shadow !== false; } });
       const asIs = !!thing.look?.asIs;
       own.cAll.value.set(...(asIs ? [1, 1, 1] : shines.all));
@@ -469,7 +474,7 @@ export function figuresIn({ renderer, scene, shared }) {
       const wide = Math.hypot(figure.size.x, figure.size.z) * s * 0.75 + 0.1 * where.tall;
       area.expandByPoint(new THREE.Vector3(where.side - wide, where.above, -where.far - wide));
       area.expandByPoint(new THREE.Vector3(where.side + wide, where.above + where.tall * 1.08, -where.far + wide));
-      if (shadows && thing.shadow !== false && where.above < HIGH * where.tall) { drawTouch(x, object, where, wideOf(figure, where.tall)); x.touch.plate.visible = true; x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.15; }
+      if (shadows && object.visible && thing.shadow !== false && where.above < HIGH * where.tall) { drawTouch(x, object, where, wideOf(figure, where.tall)); x.touch.plate.visible = true; x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.15; }
     }
     if (you && self) {
       const { body, own } = you;
@@ -483,9 +488,8 @@ export function figuresIn({ renderer, scene, shared }) {
       const { walk: w } = self.state;
       area.expandByPoint(new THREE.Vector3(w.x - 0.75, 0, w.z - 0.95));
       area.expandByPoint(new THREE.Vector3(w.x + 0.75, plan.you.tall, w.z + 0.75));
-      body.object.traverse((o) => { if (o.isMesh) o.renderOrder = 900; });
       // Right below each shoe it is dark. The ground around is far lighter, so each one is looked at from close by.
-      if (shadows) for (const [i, side] of ['right', 'left'].entries()) {
+      if (shadows && only !== 'cut') for (const [i, side] of ['right', 'left'].entries()) {
         const foot = w[side];
         const where = { side: foot.x + Math.sin(w.turn) * 0.07, far: -foot.z + Math.cos(w.turn) * 0.07, tall: 1.1 };
         const x = you.touch[i];
@@ -509,7 +513,7 @@ export function figuresIn({ renderer, scene, shared }) {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = (large / 1024) * 1.5;
     sun.target.updateMatrixWorld();
-    if (shadows && dark > 0) {
+    if (shadows && only !== 'cut' && dark > 0) {
       receiver.visible = true;
       receiver.material.opacity = dark;
       receiver.position.set(middle.x, 0.0015, middle.z);
@@ -526,7 +530,7 @@ export function figuresIn({ renderer, scene, shared }) {
     if (!it.object.visible) return;
     const { light } = plan;
     const contrast = light.shadow ?? 0.5;
-    it.show(now.near !== false);
+    it.show(now.near !== false, only !== 'cut');
     it.object.position.set(...now.at);
     it.object.scale.set(now.mirrored ? -now.size : now.size, now.size, now.size);
     it.lightFrom(sky, [now.at[0], now.at[1] + 0.2, now.at[2]], now.mirrored);
@@ -540,7 +544,7 @@ export function figuresIn({ renderer, scene, shared }) {
     own.cAir.value.set(...shines.air);
     own.cGrain.value = grain;
     own.cSeed.value = seed;
-    it.object.traverse((o) => { if (o.isMesh) o.renderOrder = o.userData.mirrored ? 860 : 850; });
+    it.object.traverse((o) => { if (o.isMesh) o.renderOrder = only === 'cut' ? 0 : o.userData.mirrored ? 860 : 850; });
     const area = new THREE.Box3().setFromObject(it.object);
     if (sun.intensity > 0) { const l = (sun.shadow.camera.right - sun.shadow.camera.left) / 2; area.union(new THREE.Box3(sun.target.position.clone().subScalar(l), sun.target.position.clone().addScalar(l))); }
     sunOver(area, { light, contrast, sunAt });

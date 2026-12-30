@@ -10,7 +10,7 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { BRIGHTER, usedTo } = await import('../public/composite/dark.js');
+const { BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
@@ -28,6 +28,8 @@ test('eyes get used to the dark when no sky is before them, and to the light aga
   let last = at(0);
   for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.06, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
   assert.ok(BRIGHTER > 0.3 && BRIGHTER <= 1, 'at most twice as much light');
+  // The grass of an evening, a dark forest, a street by day.
+  assert.deepEqual([0.01, 0.05, 0.19].map(duskOf).map((v) => Math.round(v * 100) / 100), [1, 0.5, 0]);
 });
 
 test('a scene that goes on begins as bright as the one before ended', () => {
@@ -45,7 +47,7 @@ test('a camera is not the eyes of somebody', () => {
   assert.equal(usedTo(planOf(video, sceneOf([], 4, { camera: { kind: 'still' } })), 3), 0);
 });
 
-test('it is seen: dark grass gets brighter, bright sky stays as it is, and before the look nothing changes', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+test('it is seen: dark grass gets brighter, before the look nothing changes, and by day nothing ever does', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
   const { createServer } = await import('../server.js');
   const server = createServer().listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -75,7 +77,7 @@ test('it is seen: dark grass gets brighter, bright sky stays as it is, and befor
   const [before, after] = await seen('241a10', [0.6, 3.8]);
   before.forEach((v, i) => assert.ok(Math.abs(v - [0x24, 0x1a, 0x10][i]) <= 3, `as it is: ${before}`));
   after.forEach((v, i) => assert.ok(v > before[i] * 1.2 && v < before[i] * 1.6, `${before} and then ${after}`));
-  // What is bright already hardly gets any brighter, and never white.
-  const [day, used] = await seen('f08050', [0.6, 3.8]);
-  used.forEach((v, i) => assert.ok(v > day[i] - 3 && v < day[i] + 14 && v < 254, `${day} and then ${used}`));
+  // By day the ground is bright enough, and the picture stays as it is.
+  const [day, still] = await seen('787a76', [0.6, 3.8]);
+  still.forEach((v, i) => assert.ok(Math.abs(v - day[i]) < 1.5, `${day} and then ${still}`));
 });
