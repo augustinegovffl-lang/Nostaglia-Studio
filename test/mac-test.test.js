@@ -34,6 +34,7 @@ const [draws, fails] = ['draws', 'flat'].map((how) => { const file = path.join(d
 const { describeTest, lastTest, pretendStations, reportSaved, startTest, stopTest, testInShort, wakeTest } = await import('../src/mactest/index.js');
 const { reportName, reportPage, reportText } = await import('../src/mactest/report.js');
 const second = await import('../src/mactest/second.js');
+const { STATIONS } = await import('../src/mactest/stations.js');
 const { FAULT_IDS, withFault } = await import('../src/mactest/faults.js');
 const { FFMPEG, run } = await import('../src/video.js');
 after(() => second.end());
@@ -188,6 +189,8 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     if (JSON.stringify(scenes) !== was) { was = JSON.stringify(scenes); tools.setEyes(scenes, { by }); }
   }, 100);
   process.env.NOSTALGIA_DRAWER = `${draws},${fails}`;
+  // The first-person film needs a browser that really draws. mac-film.test.js tries it with one.
+  pretendStations(STATIONS.filter((s) => s.id !== 'film'));
   try {
     startTest({ fresh: true });
     const now = await over(14 * 60000);
@@ -228,6 +231,7 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     assert.ok(facts.faults.filter((f) => !f.left).length >= 5 && facts.faults.every((f) => f.left || f.found), JSON.stringify(facts.faults));
   } finally {
     clearInterval(feed);
+    pretendStations(null);
     process.env.NOSTALGIA_DRAWER = 'off';
   }
 });

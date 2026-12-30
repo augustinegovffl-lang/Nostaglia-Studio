@@ -14,7 +14,7 @@ const { eyesOf } = await import('../public/composite/you.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, tall: 1.7, ...more });
-const eye = (x) => ({ x, y: 0.3, rx: 0.02, ry: 0.02, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]] });
+const eye = (x, size = 1) => ({ x, y: 0.3, rx: 0.02 * size, ry: 0.02 * size, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]].map((p) => p.map((v) => v * size)) });
 const view = { eye: 1.6, horizon: 0.45, fov: 60 };
 const kit = () => ({
   // Its road runs from the left to the right, up a hill and down behind it.
@@ -25,18 +25,18 @@ const kit = () => ({
 const thing = (id, asset, name, side, far, tall, more = {}) => ({ id, asset, name, tall, keys: [{ t: 0, side, far }], ...more });
 const DO = (id, what, more = {}) => ({ id, what, ...more });
 
-// Three scenes of one film: the viewer sees the vehicle, picks the can up and fills it up, the engine starts, one glance, and it drives off.
-function film({ first = {}, second = {}, third = {}, options = {}, direction = {} } = {}) {
+// Three scenes of one film: the viewer sees the vehicle, picks the can up, fills it up and steps back, the engine starts, one glance, and it drives off.
+function film({ first = {}, second = {}, third = {}, options = {}, direction = {}, steps = [DO('s', 'back'), DO('l', 'look', { to: 't1', seconds: 0.4 })] } = {}) {
   const project = { id: '00000000-0000-4000-8000-000000000001', title: 'Stranded', options: sanitizeOptions({ kind: 'composite', captions: false, ...options }), kit: kit(), media: {}, direction: { id: 'stranded', driver: 'rover', vehicle: 'rover', fuel: 'can', ...direction } };
   const one = cleanScene({
     seconds: 10, view, background: { asset: 'hill' }, camera: { kind: 'you' },
-    things: [thing('t1', 'rover', 'Rover', 0.6, 8, 1.9), thing('t2', 'can', 'Fuel can', 1.6, 4.6, 0.42)], you: { wait: 1, does: [DO('a', 'walk', { to: 't1', near: 3.2 })] }, ...first,
+    things: [thing('t1', 'rover', 'Rover', 0.6, 8, 1.9), thing('t2', 'can', 'Fuel can', 1.6, 4.6, 0.42)], you: { wait: 0.2, does: [DO('a', 'walk', { to: 't1', near: 4 })] }, ...first,
   });
   const long = (c) => { c.seconds = Math.ceil(planOf(project, c).you.seconds * 10) / 10; return c; };
   if (!first.seconds) long(one);
   const next = (from, does, more = {}) => { const c = onwardFrom(project, from); return long(cleanScene({ ...c, seconds: 60, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) })); };
-  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1' }), DO('d', 'put', { thing: 't2' })], second);
-  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', way: 'road', pace: 4 }), DO('i', 'wait', { seconds: 4.6 })], { fade: { out: 2 }, ...third });
+  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1', seconds: 1.6 }), DO('d', 'put', { thing: 't2' }), ...steps], second);
+  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', way: 'road', pace: 5 }), DO('i', 'wait', { seconds: 4.6 })], { fade: { out: 2 }, ...third });
   project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Wait... Pip?', 'Hang on.', ''][i] })));
   return project;
 }
@@ -63,6 +63,7 @@ test('A film that keeps every rule', () => {
   assert.match(rules.drives.how, /^It drives from the left to the right, 2 metres up the hill, and the picture stands still when it goes out of sight\.$/);
   assert.match(rules.ending.how, /^The empty sunset stays for 3(\.\d)? seconds, and then it gets dark within 2 seconds\.$/);
   assert.match(rules.still.how, /all 3 scenes/);
+  assert.match(rules.glance.how, /^From [\d.]+ to [\d.]+ seconds, one second after the engine has started\.$/);
 });
 
 test('Whoever begins in their own car sees the same when they get out in the next scene', () => {
@@ -106,12 +107,15 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['glance', () => change(film(), 2, (c) => { does(c, 'f').seconds = 4; c.seconds += 2.6; }), /The glance takes 4 seconds/, ['long']],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => d.id !== 'g'); }), /doesn't look forward again/],
     ['glance', () => change(film(), 0, (c) => { who(c).eyes = { keys: [{ t: 2, x: -0.8, y: 0 }, { t: 3 }] }; }), /looks to the side a second time/],
+    // Whoever stands right before the car looks at its hood, and whoever is far away doesn't see where somebody looks.
+    ['glance', () => film({ steps: [] }), /^found: Nobody can see the glance, because Pip in the Rover is not in the picture at that moment\. Step back, and look there before the engine starts\.$/],
+    ['glance', () => { const p = film(); for (const e of p.kit.rover.eyes) Object.assign(e, eye(e.x, 0.1)); return p; }, /^found: Nobody can see the glance, because the eyes of Pip in the Rover are too small in the picture\. Go closer before the engine starts\.$/],
     ['can', () => change(film(), 0, (c) => { c.things.push({ ...who(c, 't2'), id: 't9', keys: [{ t: 0, side: -1.5, far: 5 }] }); }), /There are 2 of them in scene 1/, ['joins']],
     ['can', () => change(film(), 0, (c) => { c.you.has = { right: 't2' }; }), /in a hand at the very beginning/, ['joins']],
     ['joins', () => change(film(), 1, (c) => { who(c).keys = [{ t: 0, side: 1.4, far: 8 }]; }), /Rover jumps by 0.8 metres when scene 2 begins/],
     ['joins', () => change(film(), 1, (c) => { c.you.start = { ...c.you.start, far: c.you.start.far - 1.5 }; }), /Scene 2 begins 1.5 metres away from where you stood/],
     ['joins', () => change(film(), 1, (c) => { c.light = { ...c.light, bright: -0.3 }; }), /The light on your pictures is another one when scene 2 begins/],
-    ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/],
+    ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/, ['drives']],
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
@@ -155,4 +159,22 @@ test('What is still open or not right, for the page of the scenes', () => {
   assert.match(then.find((f) => f.id === 'alike').text, /^At 0 seconds Fuel can has other colours than in your picture\.$/);
   assert.equal(rulesOf(project, { evidence, findings }).ending.state, 'fine');
   assert.equal(rulesOf(project, { evidence, findings }).silence.state, 'fine');
+});
+
+test('In the finished film the glance is looked for when it should come, and at no other time', () => {
+  const project = film();
+  const [from] = rulesOf(project).glance.how.match(/[\d.]+/).map(Number);
+  // How the eyes look, as it was measured twice a second: 1 like in the picture, less when they look somewhere else.
+  const seen = (looks) => {
+    const moments = Array.from({ length: 78 }, (_, i) => [i / 2, { size: 200, seen: 1, fits: 0.8, same: 0.9, firm: 0.9, bent: 0.001, colours: 0, tint: 1, wide: 1, should: 1, away: 0.001, eyes: looks(i / 2) }, null]);
+    return rulesOf(project, { findings: {}, evidence: { seen: { seconds: 39.5, dark: null }, scenes: [], words: null, moments: null, alike: [{ asset: 'rover', name: 'Pip in the Rover', sort: 'vehicle', made: false, marked: true, parts: [], moments }] } }).glance;
+  };
+  const when = (a, b) => (t) => (t >= a && t <= b ? 0.2 : 0.95);
+  assert.match(told(seen(when(from, from + 1.4))), /^fine: Seen in the finished film from [\d.]+ to [\d.]+ seconds\.$/);
+  assert.match(told(seen(() => 0.95)), /^found: The glance can't be seen in the finished film\.$/);
+  // The app draws the eyes itself. While the car shakes over the hill they are measured less well, and that is no second glance.
+  assert.equal(seen((t) => (when(from, from + 1.4)(t) < 0.5 || t > from + 6 ? 0.2 : 0.95)).state, 'fine');
+  assert.match(told(seen(when(from + 6, from + 8))), /^found: The glance can't be seen in the finished film\.$/);
+  // Where the eyes can't be measured the scenes themselves say how it is.
+  assert.match(told(seen((t) => (Math.abs(t - from) < 3 ? null : 0.95))), /^fine: From .* after the engine has started\.$/);
 });

@@ -43,7 +43,7 @@ test('what only one sentence of a station is about takes nothing else from there
 });
 
 test('each part points to a station that there is, and to a sentence that it writes down', () => {
-  const written = read('../src/mactest/stations.js');
+  const written = ['stations', 'first-person'].map((file) => read(`../src/mactest/${file}.js`)).join('\n');
   for (const p of PARTS.filter((x) => x.station)) {
     assert.ok(STATIONS.some((s) => s.id === p.station), p.station);
     assert.ok(written.includes(`'${p.shows}'`), p.shows);
