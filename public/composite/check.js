@@ -5,7 +5,8 @@
 // bad: from 0 to 1.
 import { clamp, highAt, seenAt, toPicture, toPictureFrom } from './moves.js';
 import { widthOf } from './plan.js';
-import { eyesOf, isYou, whereOf } from './you.js';
+import { cornersOf } from './seat.js';
+import { carAt, eyesOf, goesAlong, isYou, whereOf } from './you.js';
 
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
@@ -30,24 +31,30 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
   const seenOnce = new Set();
   // What the viewer can't do the way the list says it.
   const mine = isYou(plan);
+  const along = goesAlong(plan);
   if (mine) {
     for (const [i, { text }] of plan.you.problems.entries()) note('impossible', `your list ${i + 1}`, 0, 0.9, text);
     if (plan.you.does.length && plan.you.seconds > plan.seconds + 0.7) note('cut off', 'your list', plan.seconds, 0.7, `What you do takes ${plan.you.seconds.toFixed(1)} seconds, and the scene ends after ${plan.seconds}. Make the scene longer, or leave something out.`);
   }
+  if (along && plan.camera.cut !== undefined) note('cut in the film', 'your film', plan.camera.cut, 0.7, `Your film has a cut at ${plan.camera.cut.toFixed(1)} seconds. From there on it shows another place, and nobody can stay where they stood. End the scene before it.`);
+  if (plan.background.moves && !along && plan.things.length) note('film moves', 'your film', 0, 0.55, 'The camera of your film moves, and this scene does not go along with it, so nobody stays in their place. Under "You", choose "Goes along with the camera of your film".');
   for (let i = 0; i < moments; i += 1) {
     const t = i * EVERY;
     const here = plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => ({ thing: x, asset: plan.assets[x.asset], ...whereOf(plan, x, t) }));
     const eyes = eyesOf(plan, t);
+    const car = mine && carAt(plan, t);
+    if (car && !car.near && cornersOf(car).some((p) => { const { x, y, away } = toPictureFrom(plan.view, eyes, p, aspect); return away > 0.3 && x > 0.02 && x < 0.98 && y > 0.02 && y < 0.98; })) note('own car', 'your own car', t, 0.35, 'Your own car would be in the picture here. It is only made to be seen from its seat and from right beside it, so from here it is left out.');
     let moves = plan.background.kind === 'film' || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
     for (const a of here) {
       const { thing, asset } = a;
       const who = nameOf(thing);
       const wide = widthOf(asset, a.tall, thing.look?.facing);
-      const see = (p) => (mine ? toPictureFrom(plan.view, eyes, p, aspect) : toPicture(plan.view, p, aspect));
+      const see = (p) => (mine || along ? toPictureFrom(plan.view, eyes, p, aspect) : toPicture(plan.view, p, aspect));
       const left = see({ ...a, side: a.side - wide / 2 });
       const right = see({ ...a, side: a.side + wide / 2 });
-      const top = mine ? see({ ...a, above: a.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
-      if (right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
+      const top = mine || along ? see({ ...a, above: a.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
+      const ahead = !(mine || along) || see(a).away > 0.1;
+      if (ahead && right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
       if (asset?.frames > 1 || asset?.kind === 'model' || thing.sway) moves = true;
       const old = before?.here.find((x) => x.thing.id === thing.id);
       if (old) {
@@ -61,12 +68,14 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
             : `${who} is one flat picture, so it slides over the ground when it goes somewhere. ${asset?.wheels?.length ? 'Switch on "The wheels turn".' : 'Mark its wheels, or use a movement such as a sprite sheet or a 3D file.'}`);
         }
       }
+      // Nobody can stand where the viewer is, and what comes along there goes through them.
+      if ((mine || along) && !a.held && !a.by && Math.abs(a.side - eyes.x) < wide / 2 + 0.12 && Math.abs(a.far - eyes.z) < (asset?.kind === 'model' ? widthOf(asset, a.tall, (thing.look?.facing ?? 0) + 90) / 2 : 0) + 0.2 && a.above < plan.view.eye + eyes.y && a.above + a.tall > 0.6) note('through you', who, t, 0.8, old && Math.hypot(a.side - old.side, a.far - old.far) > 0.02 ? `${who} goes right through you there. Give it a way beside you.` : `${who} stands right in your way there, and you go through it. Put it beside your way.`);
       if (a.above > LIMITS.hover && !a.goes && !a.given && !a.by && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
       if (a.above < -LIMITS.hover) note('sinking', who, t, clamp(-a.above), `${who} is ${Math.round(-a.above * 100)} cm in the ground.`);
       // How many points the file has for each point of the finished video.
       if (asset && asset.kind !== 'model') {
         const has = (asset.box?.[3] ?? 1) * asset.height;
-        const needs = highAt(plan.view, a.tall, Math.max(0.35, mine ? Math.hypot(a.far - eyes.z, a.side - eyes.x) : a.far - eyes.z)) * height;
+        const needs = highAt(plan.view, a.tall, Math.max(0.35, mine || along ? Math.hypot(a.far - eyes.z, a.side - eyes.x) : a.far - eyes.z)) * height;
         if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
       }
       // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.

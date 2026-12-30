@@ -425,7 +425,7 @@ export class Viewer {
       .multiply(new THREE.Matrix4().makeTranslation(0, BODY.hip * s, 0))
       .multiply(new THREE.Matrix4().makeRotationX(-bow))
       .multiply(new THREE.Matrix4().makeRotationY(-walk.twist))
-      .multiply(new THREE.Matrix4().makeRotationZ(-walk.roll * 1.6))
+      .multiply(new THREE.Matrix4().makeRotationZ(-walk.roll * 1.6 - (walk.tilt || 0)))
       .multiply(new THREE.Matrix4().makeTranslation(0, -BODY.hip * s, 0));
     this.trunk.matrix.copy(body).scale(V(s, s, s));
     this.eye = V(...eye);

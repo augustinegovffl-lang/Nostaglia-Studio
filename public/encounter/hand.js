@@ -255,6 +255,8 @@ export const HANDS = {
   open: { index: [4, 14, 8], middle: [6, 14, 8], ring: [8, 16, 8], pinky: [8, 18, 10], thumb: [-8, 22, 6, 4], spread: 8 },
   // around a handle as thick as a finger
   grip: { index: [58, 78, 38], middle: [62, 82, 40], ring: [64, 82, 40], pinky: [64, 78, 38], thumb: [30, 4, 34, 36], spread: 0 },
+  // four fingers behind something flat, to pull at it
+  hook: { index: [30, 82, 46], middle: [32, 86, 48], ring: [36, 84, 46], pinky: [40, 78, 42], thumb: [8, 10, 14, 18], spread: 1 },
   // a finger that turns or presses something, the thumb against it
   pinch: { index: [48, 48, 28], middle: [54, 56, 30], ring: [40, 50, 26], pinky: [34, 44, 24], thumb: [30, 14, 20, 26], spread: 2 },
   // half raised, before a word comes

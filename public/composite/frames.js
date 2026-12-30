@@ -1,5 +1,7 @@
 // The pictures of a movement, or of a film that is the background. They lie one after the other in one file, see pack in src/imports.js, and
 // beside it is a list that says where each begins and how long it stays. Only the few that are needed next are fetched and unpacked.
+import { pictureAt, startsOf } from './moves.js';
+
 const AT_ONCE = 2 * 1024 * 1024; // bytes in one question
 const KEEP = 24; // unpacked pictures, because each needs a few megabytes
 
@@ -11,26 +13,15 @@ export class Frames {
   }
   constructor(url, { width, height, frames }) {
     Object.assign(this, { url, width, height, frames });
-    this.starts = [];
-    this.seconds = 0;
-    for (const [, , seconds] of frames) { this.starts.push(this.seconds); this.seconds += seconds; }
+    const { starts, long } = startsOf(frames.map(([, , seconds]) => seconds));
+    Object.assign(this, { starts, seconds: long });
     this.packed = new Map(); // number -> promise of the PNG
     this.open = new Map(); // number -> the unpacked picture, the oldest first
     this.opening = new Map();
   }
   get count() { return this.frames.length; }
-  // Which picture is shown after so many seconds of the movement. loop: again, back (there and back) or once.
-  at(seconds, loop = 'again') {
-    let s = Math.max(0, seconds);
-    if (loop === 'once') s = Math.min(s, this.seconds - 1e-6);
-    else if (loop === 'back' && this.count > 1) {
-      s %= 2 * this.seconds;
-      if (s >= this.seconds) s = 2 * this.seconds - s - 1e-6;
-    } else s %= this.seconds;
-    let [low, high] = [0, this.count - 1];
-    while (low < high) { const mid = (low + high + 1) >> 1; if (this.starts[mid] <= s + 1e-7) low = mid; else high = mid - 1; }
-    return low;
-  }
+  // Which picture is shown after so many seconds of the movement, see pictureAt in moves.js.
+  at(seconds, loop = 'again') { return pictureAt({ starts: this.starts, long: this.seconds }, seconds, loop); }
   // The PNG of one, together with those that come right after it.
   blob(i) {
     if (this.packed.has(i)) return this.packed.get(i);

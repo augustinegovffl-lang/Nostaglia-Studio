@@ -312,7 +312,7 @@ async function keepMovement({ args, dir, name, seconds, whole, box, solid = fals
   try {
     const sizes = await pack(args, path.join(dir, file), solid);
     let at = 0;
-    const frames = sizes.map((bytes, i) => { const one = [at, bytes, Math.round((seconds[i] ?? seconds.at(-1) ?? 1 / 12) * 1e4) / 1e4]; at += bytes; return one; });
+    const frames = sizes.map((bytes, i) => { const one = [at, bytes, Math.round((seconds[i] ?? seconds.at(-1) ?? 1 / 12) * 1e6) / 1e6]; at += bytes; return one; });
     fs.writeFileSync(path.join(dir, list), JSON.stringify({ width: box[2], height: box[3], whole, box, frames }));
     return { file, list, box, count: frames.length };
   } catch (err) {

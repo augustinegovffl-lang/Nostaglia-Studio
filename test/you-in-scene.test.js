@@ -328,16 +328,18 @@ test('whoever is given something has it in their own hand from then on, and take
 
 test('the page offers what makes sense next, in short sentences', () => {
   const plan = planOf(video, { ...sceneOf([]), camera: { kind: 'breath' } });
-  const [first] = ideasFor(plan, []);
-  assert.equal(first.label, 'Pick up Canister and fill up Cart with it, then it drives away');
+  const [first, second] = ideasFor(plan, []);
+  assert.equal(first.label, 'Pick up Canister and give it to Cart, then it drives away');
   const does = withSteps([], first.does);
-  assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'pour'], ['a3', 'back'], ['a4', 'drives']]);
+  assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'give'], ['a3', 'back'], ['a4', 'drives']]);
   assert.deepEqual(planned(does).you.problems, []);
+  // Given to the car it is gone. Who wants to keep it fills the car up.
+  assert.deepEqual([second.label, second.does.map((a) => a.what)], ['Pick up Canister and fill up Cart with it, then it drives away', ['take', 'pour', 'back', 'drives']]);
   // With something in the hand: give it, or put it down.
   const holding = [{ id: 'a1', ...STORY[0] }];
-  assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 2).map((x) => x.label), ['Fill up Cart with Canister', 'Put Canister down']);
-  assert.deepEqual(ideasWith(planned(holding), holding, 't2').map((x) => x.label), ['Fill it up with Canister', 'Walk to it', 'Lay your hand on it', 'It drives away']);
-  assert.deepEqual(ideasWith(planned(holding), holding, 't1').map((x) => x.label), ['Put it down', 'Fill up Cart with it']);
+  assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 3).map((x) => x.label), ['Give Canister to Cart', 'Fill up Cart with Canister', 'Put Canister down']);
+  assert.deepEqual(ideasWith(planned(holding), holding, 't2').map((x) => x.label), ['Give it Canister', 'Fill it up with Canister', 'Walk to it', 'Lay your hand on it', 'It drives away']);
+  assert.deepEqual(ideasWith(planned(holding), holding, 't1').map((x) => x.label), ['Put it down', 'Give it to Cart', 'Fill up Cart with it']);
   // Nobody fills it up twice, and only a car is filled up, and only with what runs out of something.
   const filled = withSteps(holding, [{ what: 'pour', thing: 't1', to: 't2' }]);
   assert.deepEqual(ideasFor(planned(filled), filled).slice(0, 3).map((x) => x.label), ['Take a step back', 'Cart drives to the right', 'Put Canister down']);

@@ -2556,6 +2556,54 @@
      2.32
     ]
    }
+  },
+  "car-handle": {
+   "file": "car-handle.flac",
+   "what": "the handle inside a car door is pulled",
+   "kind": "hit",
+   "seconds": 0.24,
+   "hit": 0.08,
+   "from": {
+    "freesound": 154753,
+    "title": "Car Door Handle.wav",
+    "by": "jpkweli",
+    "cut": [
+     0.81,
+     1.05
+    ]
+   }
+  },
+  "car-door-open": {
+   "file": "car-door-open.flac",
+   "what": "a car door unlatches and swings open, heard from the seat",
+   "kind": "hit",
+   "seconds": 1.18,
+   "hit": 0.109,
+   "from": {
+    "freesound": 349846,
+    "title": "Car door open & close from inside",
+    "by": "simonjeffery13",
+    "cut": [
+     0.445,
+     1.62
+    ]
+   }
+  },
+  "car-door-stop": {
+   "file": "car-door-stop.flac",
+   "what": "a car door that opens clicks at its end",
+   "kind": "hit",
+   "seconds": 0.28,
+   "hit": 0.028,
+   "from": {
+    "freesound": 86229,
+    "title": "Car_Door-Open_bulky.aif",
+    "by": "nmscher",
+    "cut": [
+     0.845,
+     1.12
+    ]
+   }
   }
  }
 }

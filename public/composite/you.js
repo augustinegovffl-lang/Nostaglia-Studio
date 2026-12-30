@@ -1,9 +1,10 @@
 // You in a scene: what the viewer does there, one thing after the other, with a real body. Walk over to something, look down at it, pick it up, carry
 // it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
 //
-// scene.you: { does: [{ id, what, ... }], wait, stay, start, has }, and scene.camera.kind 'you'
+// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car }, and scene.camera.kind 'you'
 //   wait, stay: seconds before the first and after the last of it.  start, has: how the scene before has ended, see endsOf
-//   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say
+//   car: { side }, when the viewer sits in their own car in the beginning, at its right or left door. With out they have already left it, and it stands there
+//   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say, and out: they open the door of their car and get out
 //   what happens to a thing in between: starts, drives, looks, comes, goes
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
 //   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
@@ -14,6 +15,7 @@
 import { clamp, eyesAt, facingAt, focal, mix, RAD, seenAt, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
 import { pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
+import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
 import { findWay, within } from './ways.js';
 
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -21,10 +23,12 @@ const V = (list) => list.map(round);
 const gently = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
 // Everything that can be in the list, in the words of the page. things: it happens to a thing, and the viewer watches.
 export const DOES = {
-  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words',
+  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car',
   starts: 'Its engine starts', drives: 'It drives away', looks: 'It looks', comes: 'It appears', goes: 'It disappears',
 };
 export const TIMES = { grab: 1.15, take: 2.5, hang: 1.3, given: 1.3, give: 2.3, lifted: 0.95, tipped: 1.5, laid: 1.5, put: 2.9 }; // seconds after which something has happened
+const CLOSE = 1.5; // metres from where one stands after getting out, up to which the own car is shown
+const FEET = new Set(['walk', 'back', 'take', 'give', 'pour', 'put', 'touch']); // what nobody can do from a car
 const REACH = 0.86; // metres from the middle of the body to what a hand can take, bending over a little
 const ARM = 0.535; // from the shoulder to the wrist of an arm that is almost straight, see encounter/body.js
 const OUT = 0.5; // how far in front of the body a hand puts something into something
@@ -75,14 +79,15 @@ export function leansBack(where, eye, at, taken = 0) {
   const turn = to + shortest(at.turn - to) * taken; // what is in the hand is turned as the body is
   const ahead = (where.side - eye[0]) * Math.sin(turn) + (-where.far - eye[2]) * -Math.cos(turn);
   const down = clamp(Math.atan2(eye[1] - where.above - 0.5 * where.tall, Math.max(ahead, 0.02)) - 0.2, 0, 1.35);
-  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : 0, turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
+  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : -(where.faces ?? 0), turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
 }
 const shortest = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // A flat picture of somebody never shows its edge. Whoever comes to its side sees it turn along, as somebody does who keeps an eye on them, and its own
 // eyes do the rest of the way. In radians, as walk.turn.
-export function turnsTo({ side, far }, [x, , z]) {
-  const a = Math.atan2(x - side, z + far); // where the viewer is, 0 is right in front of it
-  return -a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
+// faces: the direction to which it shows its front by itself, see facesOf in along.js.
+export function turnsTo({ side, far, faces = 0 }, [x, , z]) {
+  const a = shortest(Math.atan2(x - side, z + far) - faces); // where the viewer is, 0 is right in front of it
+  return -faces - a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
 }
 export const isSomebody = (asset) => asset?.kind !== 'model' && asset?.from?.type === 'character' && widthOf(asset, 1) < 1.1;
 // Where a point of it is then: side and above from where it touches the ground.
@@ -135,20 +140,23 @@ function faceOf(thing, asset, where) {
 // plan: from planOf, before this has been worked in. Gives everything that is needed to show any moment, as plain data:
 //   size, tall, start, walks, turns, looks, back, hands, holds   for the body, see youOf
 //   does      [{ id, what, from, to, added }]  when each step happens. added: it was put in by itself
+//   car       where the viewer's own car stands, see parked in seat.js, and leaves: { at, seconds }, when they get out of it
 //   changes   { id of a thing: { keys, to, from, eyes, acts, engine } }  what happens to things
-//   sounds    [{ t, name, who, loud }]
+//   sounds    [{ t, name, who, loud }], or near and pan instead of who, for what is right beside the viewer
 //   problems  [{ id, text }]
 //   seconds   how long all of it takes, says: when the viewer's words begin
 export function tell(plan) {
   const { size, tall, start: usual_ } = bodyFor(plan.view);
   const begins = plan.you?.start;
-  const start = begins ? [begins.side, -begins.far] : usual_;
+  const ride = plan.you?.car ? { ...parked(plan.view, size, plan.you.car.side), ...(plan.you.car.out && { out: true }) } : null;
+  let seated = !!ride && !ride.out;
+  const start = seated ? [0, 0] : begins ? [begins.side, -begins.far] : usual_;
   const down = (centre(plan.view) / RAD);
   const things = new Map(plan.things.map((x) => [x.id, x]));
   const assetOf = (id) => plan.assets[things.get(id)?.asset];
-  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw }) }], back: [{ at: 0, crouch: 0, lean: 0 }], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [] };
-  const state = { at: start, facing: (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
-  if (begins?.turn) out.turns[0].to = round(state.facing);
+  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw }) }], back: [{ at: 0, crouch: 0, lean: 0 }], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [], ...(ride && { car: ride }) };
+  const state = { at: start, facing: seated ? 0 : (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
+  if (state.facing) out.turns[0].to = round(state.facing);
   if (begins?.since) out.since = begins.since;
   const watching = []; // who looks at the viewer, and from when to when
   const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
@@ -235,7 +243,8 @@ export function tell(plan) {
   };
   // What stands in the way to something, with the room that somebody needs beside it.
   const inTheWay = (at) => plan.things.filter((x) => !inHand(x.id) && !missing(x.id)).map((x) => ({ id: x.id, ...where(x.id, at) })).filter((x) => x.seen > 0.5 && x.above < 1.2 && x.tall > 0.12)
-    .map((x) => ({ id: x.id, x: x.side, z: -x.far, wide: wide(x.id, x) / 2, deep: deepOf(x.id, x) + 0.05, room: (small(x.id, x) ? 0.2 : 0.45) * size }));
+    .map((x) => ({ id: x.id, x: x.side, z: -x.far, wide: wide(x.id, x) / 2, deep: deepOf(x.id, x) + 0.05, room: (small(x.id, x) ? 0.2 : 0.45) * size }))
+    .concat(ride && !seated ? blocksOf(ride, OPEN) : []);
   const lookAt = (at, to, more = {}) => {
     const last = out.looks.at(-1);
     if (JSON.stringify(last.to) === JSON.stringify(to) && last.down === more.down) return;
@@ -250,6 +259,7 @@ export function tell(plan) {
   // Nobody looks far over the own shoulder for long: who stands turns the whole body along.
   const watch = (at, to) => {
     lookAt(at, to);
+    if (seated) return;
     const way = wayOf(to, at);
     const by = way === null ? 0 : shortest(way - state.facing);
     if (Math.abs(by) > 58 * RAD) turnTo(state.facing + by - Math.sign(by) * 16 * RAD, at + 0.12);
@@ -509,6 +519,30 @@ export function tell(plan) {
       note(a, t, t + long, { hand });
       t += long;
     },
+    out(a) {
+      if (!seated) return say(a, ride ? 'You have already got out of your car.' : 'You don\'t sit in a car in this scene.');
+      const k = clamp((a.seconds ?? LONG) / LONG, 0.7, 2);
+      const from = t;
+      const at = outside(ride);
+      for (const b of inTheWay(from + 2 * k)) {
+        const far = inTheDoor(ride, [b.x, b.z], Math.max(b.wide, b.deep));
+        if (far > 0.05) say(a, `${nameOf(things.get(b.id))} stands where the door of your car opens. Move it about ${Math.max(0.1, far).toFixed(1)} metres further away.`);
+      }
+      out.car.leaves = { at: round(from), seconds: round(LONG * k) };
+      for (const [name, u, loud] of HEARD) out.sounds.push({ t: round(from + u * k), name, near: true, loud, pan: ride.mirrored ? -0.4 : 0.4 });
+      seated = false;
+      state.at = at;
+      out.start = V(at);
+      // First to the handle, then to where the foot goes, and then to what one gets out for.
+      lookAt(from, V(leverAt(ride)));
+      lookAt(from + 1.55 * k, V([at[0], 0, at[1] - 0.7 * size]), { over: 0.9 * k });
+      const next = nextGoal();
+      const up = from + 3.25 * k;
+      if (next) lookAt(up, `thing:${next}`, { over: 1.2 * k }); else ahead(up, { over: 1.2 * k });
+      note(a, from, from + LONG * k);
+      t = from + (LONG - 0.3) * k;
+      return undefined;
+    },
     wait(a) { const long = a.seconds ?? 1; note(a, t, t + long); t += long; },
     say(a) { out.says ??= round(t); const long = a.seconds ?? 1.5; note(a, t, t + long); if (a.wait !== false) t += long; },
     // ---------- What the things do ----------
@@ -577,7 +611,13 @@ export function tell(plan) {
     out.holds.push({ thing: id, hand, reach: -9, from: -9, stood: only(at), ...(isSomebody(assetOf(id)) && { who: true }), ...(assetOf(id)?.kind !== 'model' && { flat: true }), spot: V([at.side + grip.side, at.above + grip.above, -at.far]), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, acts: [{ at: -9, over: 0.01, to: 'hang' }], ...(assetOf(id)?.kind === 'model' && { facing: round(hangsAt(assetOf(id), things.get(id).look?.facing ?? 0, state.facing)) }) });
   }
   let many = 0;
-  while (queue.length && many < 400) { many += 1; const a = queue.shift(); DO[a.what]?.(a); }
+  while (queue.length && many < 400) {
+    many += 1;
+    const a = queue.shift();
+    // Whoever wants to do something out there gets out first.
+    if (seated && FEET.has(a.what)) { queue.unshift({ what: 'out', id: a.id, added: true }, a); continue; }
+    DO[a.what]?.(a);
+  }
   delete out.gone;
   out.ends = { has: Object.fromEntries(Object.entries(state.hands).filter(([, v]) => v)), moved: state.moved };
   // What was put down or handed over stays where it is now. In the hand it is wherever the hand is, see youOf.
@@ -600,7 +640,7 @@ function keepWatching(out, plan, watching) {
     let last = eyes.keys.find((k) => Math.abs(k.t - from) < 0.01)?.x ?? 0;
     for (let t = from + 0.35; t < to - 0.2 && eyes.keys.length < 60; t += 0.35) {
       const w = walk.at(t);
-      const x = round(sideways({ ...thingAt({ ...thing, ...out.changes[id] }, t), who }, out.walks.length ? [w.x, w.z] : [out.start[0], out.start[2]]));
+      const x = round(sideways({ ...thingAt({ ...thing, ...out.changes[id] }, t), who }, out.car && !out.car.out && t < (out.car.leaves?.at ?? Infinity) + 3 ? [0, 0] : out.walks.length ? [w.x, w.z] : out.start));
       if (Math.abs(x - last) < 0.07) continue;
       eyes.keys.push({ t: round(t), x, y: 0, ...lid });
       last = x;
@@ -637,11 +677,12 @@ const finder = (plan, size, whereIs) => (to, t, w) => {
 // direction any more to what is right below the eyes, so there the body says where ahead is. And nobody has eyes at the back: what is behind the own
 // shoulder isn't followed any further.
 const LOWEST = 76 * RAD;
-const steady = ([x, y, z], [ex, ey, ez], turn) => {
+// close: what is right before somebody who sits, such as the handle of the door, is beside them all the same.
+const steady = ([x, y, z], [ex, ey, ez], turn, close) => {
   const [dx, dz] = [x - ex, z - ez];
   const flat = Math.hypot(dx, dz);
   const by = flat > 1e-6 ? shortest(Math.atan2(dx, -dz) - turn) : 0;
-  const a = turn + beforeOne(Math.abs(by)) * Math.sign(by) * gently((flat - 0.12) / 0.5);
+  const a = turn + beforeOne(Math.abs(by)) * Math.sign(by) * (close ? gently((flat - 0.04) / 0.16) : gently((flat - 0.12) / 0.5));
   const far = Math.max(flat, (ey - y) / Math.tan(LOWEST), 0.05);
   return [ex + Math.sin(a) * far, y, ez - Math.cos(a) * far];
 };
@@ -733,15 +774,19 @@ export function youOf(plan) {
   const start = you.walks.length ? [0, 0] : you.start; // without a way, the walk itself has no place
   const find = finder(plan, you.size, (id, t, w) => { const thing = plan.things.find((x) => x.id === id); return { ...placeOf(plan, thing, t), ...heldAt(you, id, t, w, plan.things) }; });
   let from = null; // for whom it is asked: where the eyes are, and how the body stands
-  const looks = planLooks(you.looks.map((l, i) => (Array.isArray(l.to) ? { ...l, to: `at:${i}`, is: l.to } : l)), (to, t) => steady(find(to.startsWith('at:') ? you.looks[Number(to.slice(3))].to : to, t, from.walk), from.eye, from.walk.turn));
-  const at0 = (t) => { const w = walk.at(t); return start[0] || start[1] ? { ...w, x: w.x + start[0], z: w.z + start[1], right: moved(w.right, start), left: moved(w.left, start) } : w; };
+  const looks = planLooks(you.looks.map((l, i) => (Array.isArray(l.to) ? { ...l, to: `at:${i}`, is: l.to } : l)), (to, t) => steady(find(to.startsWith('at:') ? you.looks[Number(to.slice(3))].to : to, t, from.walk), from.eye, from.walk.ahead ?? from.walk.turn, from.walk.sits));
+  const stands = (t) => { const w = walk.at(t); return start[0] || start[1] ? { ...w, x: w.x + start[0], z: w.z + start[1], right: moved(w.right, start), left: moved(w.left, start) } : w; };
   const middle = centre(plan.view) / RAD;
-  const bent = (t) => ['crouch', 'lean'].map((key) => tracked(you.back, t, key));
+  // In their own car they sit, until they have got out of it.
+  const { car } = you;
+  const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(0), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
+  const at0 = (t) => (ride && t < ride.until ? ride.at(t, stands(t)) : stands(t));
+  const bent = (t) => [tracked(you.back, t, 'crouch'), tracked(you.back, t, 'lean') + (ride?.lean(t) ?? 0)];
   // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
   const lookAt = (t) => {
     const [w, [crouch, lean]] = [at0(t), bent(t)];
     let [eye, look] = [[w.x, (BODY.eye - 0.5 * crouch) * you.size, w.z], null];
-    for (let i = 0; i < 3; i += 1) { from = { eye, walk: w }; look = looks(t, eye, w.turn); eye = postureOf({ walk: w, look, crouch, lean, size: you.size }).eye; }
+    for (let i = 0; i < 3; i += 1) { from = { eye, walk: w }; look = looks(t, eye, w.ahead ?? w.turn); eye = postureOf({ walk: w, look, crouch, lean, size: you.size }).eye; }
     return look;
   };
   const calm = calmLooks(lookAt, seconds);
@@ -749,7 +794,8 @@ export function youOf(plan) {
   const body = (t) => {
     if (last?.t === t) return last;
     const [crouch, lean] = bent(t);
-    return (last = { t, walk: at0(t), look: calm(t), crouch, lean });
+    const w = at0(t);
+    return (last = { t, walk: w, look: calm(t), crouch, lean, ...(ride && t < ride.until && { hands: ride.hands(t, w) }) });
   };
   const eyes = (t) => {
     const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...body(t), size: you.size });
@@ -764,7 +810,14 @@ export function youOf(plan) {
   };
   const holds = you.holds.map((h) => (!h.flat ? h : { ...h, ...(h.from >= 0 && { spot: handle(h, h.stood, h.from) }), ...(h.then && { acts: [...h.acts.slice(0, -1), { ...h.acts.at(-1), to: handle(h, h.then, h.to) }] }) }));
   const own = { ...you, holds };
-  const all = { you: own, walk, body, eyes, where: (id, t) => heldAt(own, id, t, body(t).walk, plan.things), steps: walk.landings.map(({ time, right }) => ({ t: round(time), right })) };
+  // Their car is built to be seen from its seat and from right beside it, so from further away only its shadow is there. near: whether they are that close.
+  const beside = car && outside(car);
+  const carOf = (t) => {
+    if (!car) return null;
+    const w = stands(t);
+    return { at: car.at, size: car.size, mirrored: car.mirrored, open: ride ? ride.open(t) : OPEN, pull: ride ? ride.pull(t) : 0, near: (!!ride && t < ride.until) || Math.hypot(w.x - beside[0], w.z - beside[1]) < CLOSE * car.size };
+  };
+  const all = { you: own, walk, body, eyes, where: (id, t) => heldAt(own, id, t, body(t).walk, plan.things), steps: [...(ride?.steps ?? []).map((x) => ({ ...x, t: round(x.t) })), ...walk.landings.map(({ time, right }) => ({ t: round(time), right }))], car: carOf };
   known.set(you, all);
   return all;
 }
@@ -773,13 +826,17 @@ const moved = (foot, [x, z]) => ({ ...foot, x: foot.x + x, z: foot.z + z });
 // How a scene ends, for the one that goes on from there: where the viewer stands and looks, what is in their hands, and what they have moved.
 export function endsOf(plan) {
   const { walk: w, look } = youOf(plan).body(plan.seconds);
-  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - w.turn) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends };
+  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - w.turn) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends, ...(plan.you.car && { car: { side: plan.you.car.mirrored ? 'left' : 'right', ...((plan.you.car.out || plan.you.car.leaves) && { out: true }) } }) };
 }
 
 // ---------- For everybody who asks ----------
 export const isYou = (plan) => plan?.camera?.kind === 'you' && !!plan.you?.looks;
+// Where the viewer's own car stands at a moment, how far its door is open and its handle pulled, in degrees: { at, size, mirrored, open, pull }.
+export const carAt = (plan, t) => (!plan?.you?.car ? null : isYou(plan) ? youOf(plan).car(t) : { open: 0, pull: 0, near: true, ...plan.you.car });
 // From where everything is seen, whatever kind of camera it is.
-export const eyesOf = (plan, t) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds));
+export const eyesOf = (plan, t, shown = null) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds, shown));
+// Whether the scene goes along with the camera of a film, see along.js.
+export const goesAlong = (plan) => plan?.camera?.kind === 'film' && !!plan.camera.eyes;
 // Where a thing is, also while the viewer has it.
 export function whereOf(plan, thing, t) {
   const where = placeOf(plan, thing, t);

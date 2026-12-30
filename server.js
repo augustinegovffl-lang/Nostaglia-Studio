@@ -48,7 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
-import { changeComposite, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
+import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
@@ -609,6 +609,7 @@ async function handle(req, res) {
           const made = await whatStandsInFront(b, url.searchParams.get('scene'), await readBytes(req, MAX_UPLOAD), { marks: url.searchParams.get('marks'), old: url.searchParams.get('old') });
           return send(res, 200, { ...made, url: `/files/${b}/media/${made.file}` });
         }
+        if (d === 'follow') return send(res, 200, await followNow(b, await readBody(req)));
         const { project, more } = changeComposite(b, d, await readBody(req));
         return send(res, 200, { ...view(project), ...more });
       }

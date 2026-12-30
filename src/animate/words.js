@@ -184,7 +184,7 @@ function handsIn(plan, name, from, to) {
 // video: { id, kit }. scene: a cleaned composite. from, to: the part of it that one clip shows, in seconds. described: see callers.
 export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds, described = {}, place = '' } = {}) {
   // What the viewer does to things is worked into them, so everything below reads it off the same way.
-  const plan = scene.camera?.kind === 'you' ? { ...planOf({ id, kit }, scene), list: scene.you?.does ?? [] } : scene;
+  const plan = ['you', 'film'].includes(scene.camera?.kind) ? { ...planOf({ id, kit }, scene), list: scene.you?.does ?? [] } : scene;
   const middle = (from + to) / 2;
   // In which hand of the viewer it is.
   const held = (thing, t) => (isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id && t >= h.from && t < (h.to ?? Infinity)) ? whereOf(plan, thing, t).held : null);
