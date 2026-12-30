@@ -712,7 +712,7 @@ export const AROUND_FRAGMENT = `
   // edges. Then where in the picture both are (one, two), and how that changes from one point of the screen to the next. For the ground: how much of it the
   // picture doesn't show (bare) and how far ahead it is there (ahead). For the sky: how high above the picture (over), how much softer it is (far), and
   // which of its smaller copies is right for that (copy_).
-  struct Seen { vec4 a; vec3 much, hills; vec2 w, own, one, oneX, oneY, two, twoX, twoY; float share, up, land, beyond, bare, ahead, over, far, copy_; };
+  struct Seen { vec4 a; vec3 much, hills; vec2 w, own, one, oneX, oneY, two, twoX, twoY; float share, up, land, beyond, bare, ahead, over, top, far, copy_; };
 
   // Where in the picture a spot of the ground is that is r metres away in one of its directions (s). u: the way from the viewer to the spot that is drawn.
   // The same step is taken there as here: as far away from the viewer, and as far across (px, py). up: how high it is in the picture.
@@ -733,7 +733,7 @@ export const AROUND_FRAGMENT = `
     vec2 u = g / r;
     bool outside = az < edge.x || az > edge.y;
     Seen s;
-    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = max(edge.x - az, az - edge.y); s.over = 0.; s.far = 0.; s.copy_ = 0.;
+    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = max(edge.x - az, az - edge.y); s.over = 0.; s.top = 0.; s.far = 0.; s.copy_ = 0.;
     if (outside) { elsewhere(az, s.a, s.much, s.hills, s.share); s.ahead = r * cos(az > 0. ? edge.y : edge.x); }
     // Nothing of the picture itself is seen where it begins further ahead. There, what is at its lower edge goes on straight: a path in the middle runs on
     // between the feet of the viewer, and behind them. The same where the picture ends before the horizon.
@@ -814,7 +814,7 @@ export const AROUND_FRAGMENT = `
     if (s.beyond > 0.) elsewhere(az, s.a, s.much, s.hills, s.share);
     // Above its upper edge the sky goes on with what is right below it, softer and softer.
     float high = s.beyond > 0. ? mix(highest(edge.x), highest(edge.y), s.share) : highest(az);
-    s.over = s.up - high;
+    s.over = s.up - high; s.top = high;
     if (s.over > 0.) {
       float band = .45 * max(.05, high);
       s.up = high - (band - abs(mod(s.over, 2. * band) - band));
@@ -833,8 +833,17 @@ export const AROUND_FRAGMENT = `
     s.oneX = s.oneY = s.twoX = s.twoY = vec2(0.);
     return s;
   }
+  // Above its upper edge the clouds run back as in a mirror, but not the light: otherwise a sky that gets darker towards the top would get brighter again
+  // from there on, with a dark line across it. Its calm colours stay as they are at the edge, and go on a little in the way in which they change below it.
+  vec3 higher(Seen s) {
+    vec2 high = s.beyond > 0. ? vec2(bent(s.a.x, s.top, s.hills), bent(s.a.z, s.top, s.hills)) : vec2(s.top);
+    vec3 now = calmAt(s.a.x, s.own.x), edge_ = calmAt(s.a.x, high.x), below = calmAt(s.a.x, high.x - .1);
+    if (s.beyond > 0.) { now = mix(now, calmAt(s.a.z, s.own.y), s.much.y); edge_ = mix(edge_, calmAt(s.a.z, high.y), s.much.y); below = mix(below, calmAt(s.a.z, high.y - .1), s.much.y); }
+    return edge_ / now * pow(clamp(edge_ / below, .75, 1.1), vec3(1.6 * (1. - exp(-s.over / .16))));
+  }
   vec3 distant(Seen s, vec3 one, vec3 two) {
     vec3 c = s.beyond > 0. ? joined(one, two, s.a, s.own, s.w, s.much.y, s.up, s.share, s.land, s.beyond) : one;
+    if (s.over > 0.) c *= higher(s);
     if (s.far <= 0.) return c;
     // Right above the viewer all directions meet, so there it has only one colour.
     vec3 top = (tones(vec2(.2, edge.z)) + tones(vec2(.5, edge.z)) + tones(vec2(.8, edge.z))) / 3.;
