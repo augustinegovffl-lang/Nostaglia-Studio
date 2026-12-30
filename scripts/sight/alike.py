@@ -62,7 +62,9 @@ class Given:
             seen = seen / np.maximum(alpha[..., None], 1e-3)
             usual = np.median(self.image[self.alpha > 128].astype(np.float32), axis=0)
             seen = np.clip(np.where(alpha[..., None] > 0.05, seen, usual), 0, 255).astype(np.float32)
-            solid = (alpha > 0.6).astype(np.float32)
+            # The outermost points of a picture that was cut out still show what was behind it, such as a bright rim, and in the video they mix with what is
+            # behind it there. So they say nothing about whoever it is.
+            solid = cv2.erode(np.pad((alpha > 0.6).astype(np.float32), 1), np.ones((3, 3), np.uint8))[1:-1, 1:-1]
             self.sizes[size] = (seen, solid, pieces(seen, solid > 0, size))
         return self.sizes[size]
 
@@ -211,11 +213,14 @@ def lay(given, picture, move, free=None):
                 continue
             mask = solid[y:y + ph, x:x + pw]
             own = image[y:y + ph, x:x + pw]
-            how, dx, dy = None, 0.0, 0.0
+            how, dx, dy, fits = None, 0.0, 0.0, None
             if spread >= FLAT:
                 around = view[y:y + ph + 2 * pad, x:x + pw + 2 * pad]
                 fits = cv2.matchTemplate(around, own, cv2.TM_CCOEFF_NORMED, mask=np.repeat(mask[..., None], 3, axis=2))
                 fits = np.where(np.isfinite(fits), fits, -1)
+                clear = there[y:y + ph + 2 * pad, x:x + pw + 2 * pad]
+                if clear.min() < 0.95:  # it is not looked for beyond the edge of the picture, or behind what stands in front
+                    fits = np.where(cv2.matchTemplate(clear, np.ones((ph, pw), np.float32), cv2.TM_CCORR) >= 0.95 * ph * pw, fits, -1)
                 # Of places that fit about as well, the nearest one is meant.
                 gy, gx = np.mgrid[0:fits.shape[0], 0:fits.shape[1]]
                 _, _, _, (bx, by) = cv2.minMaxLoc(fits - 0.06 * np.hypot(gx - pad, gy - pad) / max(1, pad))
@@ -224,7 +229,7 @@ def lay(given, picture, move, free=None):
             here = view[ay:ay + ph, ax:ax + pw]
             m = mask[:here.shape[0], :here.shape[1]] > 0
             found.append({
-                "x": (x + pw / 2) / work, "y": (y + ph / 2) / work, "how": how, "dx": dx / work, "dy": dy / work, "off": 0.0, "ways": ways, "lines": spread, "spot": spot,
+                "x": (x + pw / 2) / work, "y": (y + ph / 2) / work, "how": how, "dx": dx / work, "dy": dy / work, "off": 0.0, "ways": ways, "lines": spread, "spot": spot, "map": fits, "middle": pad, "points": work,
                 "here": [float(v) for v in np.mean(here[m], axis=0)] if m.any() else [0, 0, 0], "own": [float(v) for v in np.mean(own[mask > 0], axis=0)],
             })
         if len(found) < 6:
@@ -245,6 +250,26 @@ def lay(given, picture, move, free=None):
                 f["off"] = float(v)
             result["move"] = now @ better
     return result
+
+
+def fits_at(piece, dx, dy):
+    """How well a piece fits at another place, that far from where it was looked for, in parts of the longest side. None where it can't be seen."""
+    fits = piece["map"]
+    x = float(np.clip(piece["middle"] + dx * piece["points"], 0, fits.shape[1] - 1.001))
+    y = float(np.clip(piece["middle"] + dy * piece["points"], 0, fits.shape[0] - 1.001))
+    i, j = int(x), int(y)
+    if fits[j:j + 2, i:i + 2].min() <= -1:
+        return None
+    a, b = x - i, y - j
+    return float((1 - b) * ((1 - a) * fits[j, i] + a * fits[j, i + 1]) + b * ((1 - a) * fits[j + 1, i] + a * fits[j + 1, i + 1]))
+
+
+def surer(piece, dx, dy):
+    """How much surer it is that a piece lies where it was found than at that other place, 0 when it could as well be there. It compares how much of the
+    piece is not explained at either place. So a little more counts a lot for a piece that fits nearly perfectly, and hardly anything in the dark, where
+    nothing fits well anyway."""
+    best, there = min(piece["how"], 0.98), fits_at(piece, dx, dy)
+    return 0.0 if there is None else float(np.log((1 - np.clip(there, 0, best) ** 2) / (1 - best ** 2)))
 
 
 def finer(fits, x, y, axis):
@@ -288,6 +313,7 @@ def compare(given, picture, guesses=(), points=None, search=True, free=None):
 KEPT = 0.5  # how well a piece has to fit to be the same one
 SURE = 0.65  # how well it has to fit to say where it is
 STRAY = 0.012  # how far a piece may be from where the others say it is
+MOVED = 1.0  # how sure it has to be that a piece lies elsewhere, before it counts as moved, see surer()
 
 
 def aside(given, picture, laid):
@@ -341,7 +367,7 @@ def told(laid, given=None, picture=None, eyes=None):
     if len(use) >= 6:
         own, here = np.array([f["own"] for f in use]), np.array([f["here"] for f in use])
         gain = light(own, here)
-        lit = own * gain[0] + gain[1]
+        lit = np.clip(own * gain[0] + gain[1], 0, 255)
         a, b = lit / np.maximum(1, lit.sum(1, keepdims=True)), here / np.maximum(1, here.sum(1, keepdims=True))
         bright = np.minimum(lit.sum(1), here.sum(1)) > 45
         if bright.sum() >= 5:
@@ -401,10 +427,13 @@ def told_shape(move):
 
 
 def light(own, here, rounds=12):
-    """How bright each of the three colours is in the light of the place, and how much of the air lies over it: what most of the pieces agree on."""
+    """How bright each of the three colours is in the light of the place, and how much of the air lies over it: what most of the pieces agree on. Where a
+    colour is as bright as it can be, nobody knows how bright it would have been."""
     gain, air = np.ones(3), np.zeros(3)
     for c in range(3):
-        x, y = own[:, c], here[:, c]
+        known = here[:, c] < 248
+        known = known if known.sum() >= 4 else np.ones(len(here), bool)
+        x, y = own[known, c], here[known, c]
         trust = np.ones(len(x))
         g, o = float(np.sum(x * y) / max(1.0, np.sum(x * x))), 0.0
         for _ in range(rounds):
@@ -483,6 +512,10 @@ def next_to(laid, known, given):
         far = np.einsum("nki,i->nk", rows, got) - b
         off = np.sqrt(np.maximum(0, np.einsum("nk,nkl,nl->n", far, weigh, far)))
         trust = 1 / (1 + (off / max(0.006, 0.05 * 0.7 ** step)) ** 2)
+    # Whoever looks for a piece finds it somewhere. It has only moved when it is clear that it lies there and not where it belongs. In the dark, or when it
+    # is small and has hardly any lines, it could be in both places.
+    belongs = through(np.linalg.inv(np.linalg.inv(known) @ laid["was"]), np.einsum("nki,i->nk", rows, got))
+    off = off * np.clip(np.array([surer(f, *way) for f, way in zip(sure, belongs - a)]) / MOVED, 0, 1)
     order = np.argsort(off)
     share = np.cumsum(count[order]) / count.sum()
     far = [(float(np.average(off[near], weights=count[near])), float(a[near, 1].mean() / given.shape[1])) for near in around(a, count)]
@@ -513,10 +546,9 @@ def cornered(given, corners, wide, high):
 def taken(given, picture, move):
     """What is seen there now, as a given picture of its own: in the same light and from the same side as the moments that follow."""
     size = int(np.clip(sizeof(move), LEAST, SIZE))
-    _, solid, _ = given.at(size)
-    h, w = solid.shape
+    h, w = given.at(size)[1].shape
     view = cv2.warpPerspective(picture, move @ np.diag([1 / size, 1 / size, 1]), (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
-    alpha = (solid * 255).astype(np.uint8)
+    alpha = (cv2.resize(given.alpha.astype(np.float32) / 255, (w, h), interpolation=cv2.INTER_AREA if size < given.long else cv2.INTER_LINEAR) > 0.6).astype(np.uint8) * 255
     one = Given(np.dstack([view, alpha]))
     # Its pieces have to be where those of the given picture are, also when its edge is seen a little further in.
     one.image, one.alpha, one.long, one.shape, one.sizes, one.eyes = view, alpha, max(w, h), (w / max(w, h), h / max(w, h)), {}, given.eyes

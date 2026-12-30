@@ -12,8 +12,8 @@ export const LIMITS = {
   firm: 0.2, // how much of it has to be there without any doubt when the rest is not. Then something stands in front of it, or a part is another one
   same: 0.75, // how much of its lines is still there. Below it a part looks different, or something stands in front of it
   bent: (size) => 0.006 + 0.6 / size, // how far its parts have moved against each other, of its longest side, which is so many points long here
-  far: (size) => 0.0014 + 0.45 / Math.min(420, size), // how far the worst of them is from where the scene has it. The app draws a file as it is, so that is hardly anything
-  weak: 0.62, // how well the lines of its worst part have to fit, next to those of the rest. Another face on the same body is below
+  far: (size) => (size < 200 ? 0.6 : 0.5) / Math.min(420, size), // how far the worst of them is from where the scene has it: about half a point of what is looked at. The app draws a file as it is, so nothing is further away
+  weak: 0.58, // how well the lines of its worst part have to fit, next to those of the rest. Another face on the same body is below. Dark trousers in the evening are just above
   seen: 0.3, // how much of it has to be seen. What is outside of the picture or behind something else is left out
   colours: 0.12, // how much of it has another colour than the light of the place explains
   light: 3.5, // how much more of one colour that light may have. A red evening has twice as much, and a red can seems to have three times as much in it

@@ -10,6 +10,7 @@ import { add, all, edit, isThere, newId, now, one, setting } from '../autopilot/
 import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
 import { isForEyes, leftToSee } from '../eyes.js';
 import { writerModelDir } from '../local.js';
+import { takeTurn } from '../runs.js';
 import { hasTool } from '../sight/tools.js';
 import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
@@ -21,6 +22,7 @@ import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
 import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
+import { checkScene, scenesNow } from './scene.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
@@ -98,11 +100,20 @@ export function workOut(id) {
   edit('inspections', id, { report: { evidence, story, took, findings, score, ...(direction && { direction }) }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
   return inspectionOf(id);
 }
-// What is open or not right in a video as it is now: its direction rule by rule, and what the report of its newest film found, see openFindings().
+// What is open or not right in a video as it is now: its direction rule by rule, and what the report of its newest film found, see openFindings(). scenes: how
+// far every one of them is, see scenesNow(). looking: the scene that is being looked at right now, or null.
 export function directionNow(project) {
   const film = (project.exports ?? []).find((x) => x.film && !x.preview);
   const row = film && isThere() ? newestFor(project.id, film.file) : null;
-  return { direction: checkDirection(project, row?.report ?? null), open: openFindings(project, row?.report ?? null), film: film?.file ?? null, checked: row?.at ?? null };
+  return { direction: checkDirection(project, row?.report ?? null), open: openFindings(project, row?.report ?? null), film: film?.file ?? null, checked: row?.at ?? null, scenes: scenesNow(project), looking: looking.get(project.id) ?? null };
+}
+const looking = new Map();
+// Looks at one scene, for a page that asks again after a while. Nobody waits for it here, because something else may be made first.
+export function lookAtScene(projectId, sceneId) {
+  if (looking.has(projectId)) return;
+  looking.set(projectId, sceneId);
+  const work = (run) => checkScene(store.getProject(projectId), sceneId, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } });
+  takeTurn({ title: 'Comparing a scene with your pictures', alone: false }, work).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => looking.delete(projectId));
 }
 // After somebody said something about a video or a scene of it.
 export function workOutAgain(projectId) {

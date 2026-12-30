@@ -29,11 +29,13 @@ export const DIRECTIONS = {
     },
   },
 };
-export const directionOf = (project) => (isComposite(project?.options ?? {}) && Object.hasOwn(DIRECTIONS, project.direction?.id ?? '') ? project.direction : null);
+// Of a film whose scenes the video AI has taken over there are no scenes left in which somebody's files stand. What was planned in them came along, see takenOver().
+const isPlayed = (project) => isComposite(project?.options ?? {});
+export const directionOf = (project) => (Object.hasOwn(DIRECTIONS, project?.direction?.id ?? '') && (isPlayed(project) || project.direction.planned) ? project.direction : null);
 
 const STEP = 0.25; // seconds between two looks at a scene
 const times = (seconds) => Array.from({ length: Math.floor(seconds / STEP) + 1 }, (_, i) => Math.min(i * STEP, seconds - 0.01));
-const nameIn = (project, id) => project.kit?.[id]?.from?.name ?? project.kit?.[id]?.name ?? null;
+const nameIn = (project, id) => project.kit?.[id]?.from?.name ?? project.kit?.[id]?.name ?? project.direction?.names?.[id] ?? null;
 
 // The scenes of a video with where they begin in the whole film, and what is played in them. Somebody who has no file yet has an empty place, and nothing can
 // be said about them.
@@ -187,6 +189,13 @@ function asideIn(thing, seconds) {
   });
   return all;
 }
+// When the driver looks to the side in one scene, the way it is played: [{ from, to, back }] in seconds of that scene.
+export function glancesIn(project, scene) {
+  const direction = directionOf(project);
+  if (!direction?.driver || !scene.composite) return [];
+  const plan = planOf(project, cleanScene(scene.composite));
+  return plan.things.filter((x) => x.asset === direction.driver).flatMap((x) => asideIn(x, plan.seconds));
+}
 // What is not where it was when one scene goes over into the next: sentences.
 function apart(before, now) {
   const said = [];
@@ -242,15 +251,16 @@ function seenIn(project, direction, e, findings) {
   }
   const words = (e.moments ?? []).filter((m) => m.words.some((w) => w.letters >= 3 && w.w > 0.12));
   if (e.moments) answer('words', words.length > 1 ? [at(words[0].at, 'Words can be seen on the screen.')] : [], 'No words were found in the finished film.');
-  // Everybody next to the picture that they were given as.
-  const all = (e.alike ?? []).map((a) => ({ a, r: readAlike(a, { sure: !a.made, still: a.asset === direction.driver }) }));
+  // Everybody next to the picture that they were given as. Clips of the video AI were compared one by one, right after they were filmed.
+  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: x.a.asset === direction.driver }) }));
   if (all.length) {
     const wrong = all.filter(({ r }) => r.state === 'changed');
     const unsure = all.filter(({ r }) => r.state === 'unsure');
-    answers.alike = wrong.length ? { state: 'found', items: wrong.map(({ r }) => at(r.at ?? 0, r.text)), by: 'film' } : unsure.length ? { state: 'open', items: [], how: unsure.map(({ r }) => r.text).join(' '), by: 'film' } : { state: 'fine', items: [], how: all.map(({ r }) => r.text).join(' '), by: 'film' };
+    const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
+    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: (unsure.length ? unsure : all).map(text).join(' '), by: 'film' };
     // His eyes in the finished film.
-    const mine = all.find(({ a }) => a.asset === direction.driver);
-    const looks = mine && looksIn(mine.a);
+    const mine = all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
+    const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
     if (looks) answer('glance', looks.length === 1 ? [] : looks.length ? looks.slice(1).map((l) => at(l.from, `${who} looks to the side again.`)) : [{ text: `${who} never looks to the side in the finished film.`, scene: null, n: null, at: null }], looks.length === 1 ? `Seen in the finished film from ${once(looks[0].from)} to ${once(looks[0].to)} seconds.` : null);
   }
   // The words that can be heard, and how long nobody speaks.
@@ -266,13 +276,25 @@ function seenIn(project, direction, e, findings) {
   return answers;
 }
 
+// What goes along with a film when the video AI takes its scenes over: what was planned in them, and what everybody is called. direction: of the film as it is now.
+export function takenOver(project) {
+  const direction = directionOf(project);
+  if (!direction || !isPlayed(project)) return direction;
+  const all = [direction.driver, direction.vehicle, direction.fuel].filter(Boolean);
+  return { ...direction, names: Object.fromEntries(all.map((id) => [id, nameIn(project, id)])), planned: planned(project, direction, DIRECTIONS[direction.id].rules) };
+}
+// The app moves somebody's files exactly as planned. The video AI may do something else, so what was right in the plan is for a person to look at. The words
+// and the voice are still laid over it by the app itself.
+const LAID = new Set(['silent', 'words', 'lines', 'long']);
+const asPlanned = (answers) => Object.fromEntries(Object.entries(answers).map(([id, a]) => [id, a.state === 'fine' && !LAID.has(id) ? { state: 'open', items: [], how: 'It was so in the scenes that you put together. The video AI has filmed them since then, so look whether it still is.', by: 'plan' } : a]));
+
 // Everything about the direction of a video: { id, name, rules: [{ id, name, state, items, how, by }] }, or null when it has none.
 //   report   the newest report of its finished film, { evidence, findings }, when there is one that still fits
 export function checkDirection(project, report = null) {
   const direction = directionOf(project);
   if (!direction) return null;
   const { name, rules } = DIRECTIONS[direction.id];
-  const now = planned(project, direction, rules);
+  const now = isPlayed(project) ? planned(project, direction, rules) : asPlanned(direction.planned);
   const then = report ? seenIn(project, direction, report.evidence, report.findings) : {};
   return { id: direction.id, name, rules: Object.entries(rules).map(([id, text]) => {
     // What is wrong in the scenes is wrong, also when the film was made before that.

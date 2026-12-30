@@ -25,6 +25,7 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 // { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
 //   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
+//   always whether it is asked in every mode, because only a person can say it
 //   back   the step it goes back to after a no, or a function that says which: back(gave), with what the earlier steps gave
 //   skip   whether this job doesn't need the step
 const kinds = {};
@@ -227,7 +228,7 @@ async function doStep(me, step) {
   const before = stepOf(me.id, step.id);
   me.step = step.id;
   if (step.skip?.(handsOf(me, step))) return setStep(me.id, step.id, { state: 'done', gave: { left: true }, ended: now() });
-  if (step.asks && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
+  if (step.asks && !step.always && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
   setStep(me.id, step.id, { state: 'working', began: before?.began ?? now(), tries: before?.tries ?? 0, error: null });
   edit('jobs', me.id, { step: step.id, note: step.says ?? step.name });
   const hands = handsOf(me, step);
@@ -389,7 +390,7 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
     const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
     sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
   }
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
@@ -410,7 +411,7 @@ export function describeEngine() {
   const run = listRuns().find((r) => r.auto && ['running', 'queued'].includes(r.status));
   return { on: isOn(), emergency: emergency(), working: doing ? { id: doing.id, step: doing.step, stopping: !!doing.halt, run: run ? { step: run.step, done: run.done, total: run.total, secondsLeft: run.secondsLeft, projectId: run.projectId } : null } : null, waiting };
 }
-export const stepsOf = (kind) => (kinds[kind]?.steps ?? []).map(({ id, name, asks }) => ({ id, name, asks: !!asks }));
+export const stepsOf = (kind) => (kinds[kind]?.steps ?? []).map(({ id, name, asks, always }) => ({ id, name, asks: !!asks, always: !!always }));
 export const nameOfKind = (kind) => kinds[kind]?.name ?? kind;
 // For the tests: waits until nothing is being worked on.
 export async function quiet() { while (busy || doing) await new Promise((r) => { setTimeout(r, 5); }); }

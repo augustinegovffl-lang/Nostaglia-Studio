@@ -8,6 +8,7 @@ import { canPerform, elevenStatus } from '../elevenlabs.js';
 import { hintsIn } from '../eyes.js';
 import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
+import { scenesNow } from '../inspect/scene.js';
 import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
@@ -18,6 +19,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
+import { answeredElsewhere, describeFilm, nextJobOf, theFilm } from './directed.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
@@ -28,9 +30,17 @@ import { describePlayers, describeWays, isPut, whyNotOwn } from './own.js';
 import { sentBack, TEAM } from './team.js';
 
 // ---------- What it does next when nobody asked for anything ----------
-// First a video, and then it tries something out with it: one thing is changed in the part that was weakest, and both are laid next to each
+// The film that somebody has a direction for comes first, one scene after the other. As long as they want only that, everything else rests: no other kind of
+// video is thought up, and nothing is tried out.
+//
+// Otherwise first a video, and then it tries something out with it: one thing is changed in the part that was weakest, and both are laid next to each
 // other. In Copilot mode it starts no experiments, because there a person says what is made.
 export async function whatNext(now) {
+  answeredElsewhere();
+  const film = theFilm();
+  const next = film && nextJobOf(film);
+  if (next) return next;
+  if (now.only === 'film') return { lacks: whyItRests(film) };
   const last = one("SELECT kind FROM jobs WHERE origin = 'pilot' ORDER BY made DESC, place DESC LIMIT 1")?.kind;
   if (now.lab && now.mode === 'internal' && last === 'video') {
     const next = await nextExperiment();
@@ -44,6 +54,13 @@ export async function whatNext(now) {
   return makes.length ? nextVideo({ ...now, makes }) : { lacks };
 }
 engine.whenIdle(whatNext);
+const REST = 'It works only on your film, and everything else rests.';
+function whyItRests(film) {
+  if (!film) return `${REST} The film has no scenes yet. They begin with your yes to the opening picture.`;
+  const { why, scenes, whole } = describeFilm();
+  const at = scenes.find((s) => s.state !== 'kept');
+  return `${REST} ${why ?? (whole || !at ? 'Every scene has your yes.' : `Scene ${at.n} waits for you.`)}`;
+}
 
 // ---------- When the app starts and closes ----------
 // The app has to open, whatever is wrong with the memory of the Autopilot.
@@ -72,9 +89,9 @@ export function describeJob(job) {
   const rows = new Map(all('SELECT * FROM steps WHERE job = ?', job.id).map((s) => [s.name, s]));
   const copilot = settings().mode === 'copilot';
   const put = job.kind === 'video' && isPut(job.wants ?? {});
-  const steps = engine.stepsOf(job.kind).filter(({ id, asks }) => {
+  const steps = engine.stepsOf(job.kind).filter(({ id, asks, always }) => {
     const gave = rows.get(id)?.gave;
-    return !gave?.left && !(asks && (gave ? gave.by !== 'person' : !copilot && job.step !== id));
+    return !gave?.left && !(asks && !always && (gave ? gave.by !== 'person' : !copilot && job.step !== id));
   }).map(({ id, name, asks }) => ({ id, name: (put && PUT[id]) || name, asks, state: job.state === 'asking' && job.step === id ? 'asking' : rows.get(id)?.state ?? 'waiting', tries: rows.get(id)?.tries ?? 0 }));
   const at = steps.findIndex((s) => s.id === job.step);
   // What is left: the usual time of every step that is not done, without what the one that is running has used already.
@@ -97,6 +114,11 @@ export function describeJob(job) {
 // Everything that somebody needs to answer, so that they don't have to look for it.
 // What can be seen in a scene, for somebody who reads a story: what is there and what happens. All the words of the picture model are much longer.
 const seenIn = ({ plan, visual }) => (plan?.start ? [plan.start, plan.action].filter(Boolean).join(' ') : visual) ?? '';
+// The pictures that somebody gave of everybody and everything in one scene, each one once: [{ name, url }].
+function givenFor(project, id) {
+  const things = project.scenes.find((s) => s.id === id)?.composite?.things ?? [];
+  return [...new Set(things.map((t) => t.asset))].map((asset) => project.kit?.[asset]).filter((a) => a?.kind === 'picture').map((a) => ({ name: a.from?.name ?? a.name, url: `/files/${project.id}/kit/${a.id}/${a.shown ?? a.whole ?? a.original[0].file}` }));
+}
 function asksOf(job) {
   if (job.state !== 'asking') return null;
   const gave = (name) => one('SELECT gave FROM steps WHERE job = ? AND name = ?', job.id, name)?.gave ?? {};
@@ -109,6 +131,12 @@ function asksOf(job) {
     return { ...asks, idea, why, ideas: five.map(({ text }) => text), finished: five.filter((i) => i.finished).map(({ text }) => text), put };
   }
   if (!project) return asks;
+  // A scene of the film: its clip, everything that was measured in it, and the pictures that somebody gave of everybody in it.
+  if (job.step === 'scene-ok') {
+    const film = scenesNow(project);
+    const at = film.find((s) => s.scene === job.wants.scene);
+    return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), others: film.length - film.filter((s) => s.state === 'kept' || s.scene === at.scene).length } : asks;
+  }
   if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project), put };
   if (job.step === 'pictures-ok') {
     // Of files that are only moved there is nothing painted, so a picture of every scene was drawn for this question.
@@ -156,6 +184,7 @@ export function planVoice() {
 const lookOf = (id) => { const row = one('SELECT percent, band FROM inspections WHERE id = ?', id); return { percent: row?.percent ?? null, band: BANDS[row?.band]?.name ?? null }; };
 const LIVE = "('working', 'asking', 'waiting', 'paused', 'failed')";
 export async function describeAutopilot() {
+  if (canRemember()) answeredElsewhere();
   const modes = Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about, locked: m.locked === true }));
   if (!canRemember()) return { can: false, why: 'The Autopilot needs a newer version of Node. Paste the install line once more to get it.', modes };
   const there = isThere();
@@ -166,7 +195,7 @@ export async function describeAutopilot() {
   const eleven = elevenStatus();
   const biggest = there ? one('SELECT max(memory) AS memory FROM (SELECT memory FROM usage ORDER BY id DESC LIMIT 60)').memory : null;
   return {
-    can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
+    can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), film: describeFilm(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
     done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
     mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), ...(CAN_MAKE[id].own && { own: true }) })), own: { ways: describeWays().map((w) => ({ ...w, why: whyNotOwn({ ...now, way: w.id, star: null }) })), players: describePlayers(now) },

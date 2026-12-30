@@ -4,7 +4,7 @@ import { WAYS } from '../animate/index.js';
 import { TEST_SECONDS } from '../beginning.js';
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canPerform } from '../elevenlabs.js';
-import { canInspect, describeInspection, directionNow, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
+import { canInspect, describeInspection, directionNow, filmIn, inspectionOf, lookAtScene, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
 import { needProfile } from '../library.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
@@ -18,6 +18,7 @@ import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
+import { makeNext } from './directed.js';
 import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
@@ -62,6 +63,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
     addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${nameOf(mode)}`, wants: { mode, ...who, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
     return everything();
   }
+  // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
+  if (a === 'film' && m === 'POST') { const { scene } = await read(); makeNext({ scene: scene ? String(scene) : null }); return everything(); }
   if (a === 'jobs' && b && m === 'PUT') {
     const { what, yes, words, pick, read: seen, scenes } = await read();
     const about = Array.isArray(scenes) ? scenes.slice(0, 100).map(String) : [];
@@ -182,6 +185,13 @@ export async function projectRoute(m, project, what, query, read) {
   const { id, title } = project;
   if (what === 'inspect' && m === 'GET') return describeFor(project, query.get('file'));
   if (what === 'direction' && m === 'GET') return directionNow(project);
+  if (what === 'direction' && m === 'POST') {
+    const { scene: wanted } = await read();
+    const scene = project.scenes.find((s) => s.id === wanted);
+    if (!scene) throw fail('This scene is not there any more.', 404);
+    lookAtScene(id, scene.id);
+    return directionNow(project);
+  }
   const busy = () => { if (jobFor(id)) throw fail('The Autopilot is at work on this video already.', 409); };
   if (what === 'inspect' && m === 'POST') {
     const { file } = await read();
