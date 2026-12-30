@@ -6,7 +6,7 @@
 import { clamp, focal, RAD } from './moves.js';
 import { eyesOf, isYou } from './you.js';
 
-export const BRIGHTER = 0.9; // so much more light at most: 0.9 is nearly twice as much, which looks about a third brighter
+export const BRIGHTER = 2.2; // so much more light at most: 2.2 is three times as much, which looks about two thirds brighter
 const SKY = 0.32; // with so much sky in the picture, in parts of its height, the eyes stay used to that
 const TAKES = [0.5, 0.28]; // seconds until most of it is done: down into the dark, and back into the light, which is faster
 const EVERY = 0.1; // seconds from one moment that is worked out to the next

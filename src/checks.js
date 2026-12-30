@@ -136,15 +136,17 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false, t
   if (seen.seconds < seconds - 0.3) found.push({ what: 'short', is: seen.seconds, should: seconds });
   return found;
 }
+// When a video is meant to be dark, as [from, to] in seconds: a scene may come up out of the dark, or slowly go into it. scenes: { from, to, fade: { in, out } }.
+export const fadesOf = (scenes) => scenes.flatMap(({ from, to, fade }) => [...(fade?.in ? [[from, from + fade.in]] : []), ...(fade?.out ? [[to - fade.out, to]] : [])]);
 // The same for a finished video. cuts: when its scenes start. size and seconds: what it should be. speaks: whether somebody talks all the
 // time. alone: whether only the wind, the steps and the waves are heard, without a voice and without music. drawn: whether the page drew it.
-// There a photo is taken with one bright flash, and only a picture that flickers is wrong.
-export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false, drawn = false } = {}) {
+// There a photo is taken with one bright flash, and only a picture that flickers is wrong. faded: when it is meant to be dark, see fadesOf.
+export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false, drawn = false, faded = [] } = {}) {
   const { sound } = seen;
   const bright = seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15 && !seen.jumps.includes(c))); // at a planned cut the light may change
   const found = [
     // A video may come up out of the dark in a moment.
-    ...seen.dark.filter((p) => p.to > 0.4).map((p) => ({ what: 'dark', ...p })), ...seen.frozen.map((p) => ({ what: 'frozen', ...p })),
+    ...seen.dark.filter((p) => p.to > 0.4 && !faded.some(([from, to]) => p.from > from - 0.3 && p.to < to + 0.3)).map((p) => ({ what: 'dark', ...p })), ...seen.frozen.map((p) => ({ what: 'frozen', ...p })),
     ...noFlash(seen).map((at) => ({ what: 'jump', at })), ...(drawn ? flickers(bright) : bright).map((at) => ({ what: 'flash', at })),
   ];
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });

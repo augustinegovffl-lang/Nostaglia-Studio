@@ -39,7 +39,7 @@ import { addLooks, changeLooks, changeMotion, changePicture, changePlan, linesOn
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
 import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
-import { clipProblems, filmProblems, measure } from './checks.js';
+import { clipProblems, fadesOf, filmProblems, measure } from './checks.js';
 import { EARLIER, keepStory, takeEarlier } from './earlier.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { cutFilm } from './cutting.js';
@@ -2554,7 +2554,8 @@ async function join(run) {
   const unspoken = project.scenes.filter((s) => needsSpeech(project, s)).map((s) => s.id);
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
-  await addFilm(run, { file, target, seconds, warnings, plain, preview, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed: own && !heard?.file, voice: narrated ? null : speakerIn(project), unspoken });
+  const faded = own ? fadesOf(project.scenes.map((s, i) => ({ from: starts[i], to: starts[i + 1] ?? seconds, fade: (currentClip(project, s)?.settings ?? s.composite)?.fade }))) : [];
+  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed: own && !heard?.file, voice: narrated ? null : speakerIn(project), unspoken });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.
@@ -2592,13 +2593,13 @@ async function dress(run) {
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
 // What can be measured in the finished file, see src/checks.js. Nothing it finds keeps a video from being finished, and nothing it doesn't
 // find makes one good. cuts: when the picture is supposed to change, or null when nobody knows. painted: nothing in it is filmed yet, so
-// of course it stands still. hushed: somebody wants no sound in it.
-async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn, hushed = false }) {
+// of course it stands still. hushed: somebody wants no sound in it. faded: when it is meant to be dark, see fadesOf in src/checks.js.
+async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn, hushed = false, faded = [] }) {
   run.step = 'Checking the finished video';
   try {
     const seen = await measure(file, { cuts: cuts ?? [] });
     if (!cuts) seen.jumps = [];
-    return { problems: filmProblems(seen, { size, speaks, alone, drawn }).filter((p) => !(painted && p.what === 'frozen') && !(hushed && p.what === 'mute')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
+    return { problems: filmProblems(seen, { size, speaks, alone, drawn, faded }).filter((p) => !(painted && p.what === 'frozen') && !(hushed && p.what === 'mute')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
   } catch (err) {
     console.error(err);
     return undefined;
@@ -2607,9 +2608,9 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted,
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time. unspoken: the scenes whose words nobody
 // says, because the voice did not work.
-async function addFilm(run, { take, meeting, starts, begins, cuts, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+async function addFilm(run, { take, meeting, starts, begins, cuts, faded, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const drawn = isFilm(store.getProject(run.projectId).options);
-  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, painted: preview && !drawn });
+  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, faded, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
