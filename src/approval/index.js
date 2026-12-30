@@ -1,12 +1,13 @@
 // Nothing that somebody brought is drawn again, changed in its style or put into a film before they have seen it beside their originals and said yes.
 // This is the one place that knows what waits for such a yes, in every kind of video, and what goes into a scene.
 //
-// A question: { id, about, sort, name, scene, says, made, originals, result, words, pieces, checks, before, choices }.
+// A question: { id, about, sort, name, scene, why, says, made, originals, result, words, pieces, checks, before, choices }.
 //   about: 'way'    how a picture of theirs may be used at all, before anything is drawn from it. choices are the three ways, see ways.js
 //          'redraw' what was drawn from their picture, and every scene would copy from then on, see redraw.js
 //          'master' the same for somebody or some place that only comes from words
 //          'look'   the first picture of a scene, before it is filmed, see look.js for their own files and painted.js for what an AI paints
 //          'left'   something of theirs that can't be used in a scene, and why
+//   why: why somebody is asked once more after a yes, in one line.
 //   made: 'imported' the file as it is, 'composited' put into a scene, with light and shadow, or 'generated' newly painted. Null as long as nothing was made.
 //   originals: [{ name, url, file }], the pictures as they came.   result: { url, file, kind, at, more }.   words: what the picture AI was told.
 //   mine: whether it was made from their picture, and not only from words.   measured: [{ name, state, text }], what was measured beside it, see measured.js.
@@ -23,7 +24,7 @@ import { picturesAtOnce } from '../plan.js';
 import { mediaDir } from '../shot-files.js';
 import { isComposite } from '../storyboard.js';
 import { getsFor } from './gets.js';
-import { answerLook, currentLook, isVersion, oddIn, openLooks } from './look.js';
+import { answerLook, currentLook, isVersion, oddIn, openLooks, whyAgain } from './look.js';
 import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf, STAR } from './painted.js';
 import { keepMeasured, keepWithYes, measureAsks, measuredOf } from './measured.js';
 import { leftOfFiles, piecesOfFiles, wordsOfFilm } from './pieces.js';
@@ -41,8 +42,9 @@ function askAboutLook(project, scene) {
   const look = currentLook(project, scene);
   const pieces = piecesOfFiles(project, scene);
   const [first, ...more] = look.pictures;
+  const why = whyAgain(look);
   return {
-    id: `look-${scene.id}`, about: 'look', sort: 'scene', scene: scene.id, name: scene.title, made: 'composited',
+    id: `look-${scene.id}`, about: 'look', sort: 'scene', scene: scene.id, name: scene.title, made: 'composited', ...(why && { why }),
     says: pieces.some((p) => p.made === 'generated' && p.by !== 'app') ? 'Your files stand in it as they are. What was newly made is marked.' : 'It is put together from your own files. No AI has painted anything in it.',
     originals: pieces.flatMap((p) => p.originals.map(({ name, url, file }) => ({ name, url, file, made: p.made }))),
     result: { ...inMedia(project, first.file), kind: 'still', at: first.at, more: more.map((p) => ({ ...inMedia(project, p.file), at: p.at, shows: p.shows, ...(p.looks && { looks: p.looks }), ...(p.anew && { anew: true }) })) },

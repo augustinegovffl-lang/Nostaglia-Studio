@@ -9,7 +9,7 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, comfy, call, ok, painted, add } = await ownLibrary(test);
 const { asksOf, whatGoesIn } = await import('../src/approval/index.js');
-const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn } = await import('../src/approval/look.js');
+const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn, partsOf, whyAgain } = await import('../src/approval/look.js');
 const { piecesOfFiles } = await import('../src/approval/pieces.js');
 const { eyesAtTime, seedOf } = await import('../public/composite/eyes.js');
 const { planOf } = await import('../public/composite/plan.js');
@@ -282,6 +282,29 @@ test('a question is worked out once, and again as soon as anything in the scene 
   now.kit[one.composite.things[0].asset].eyes[0].x = 0;
   assert.equal(planNow(...scene()), plan);
   assert.deepEqual(plan, planOf(...scene().map((x, i) => (i ? x.composite : x))));
+});
+
+test('whoever is asked once more reads in one line what has changed since their yes', { skip: noBrowser }, async () => {
+  const scene = await sceneWith();
+  const agreed = partsOf(...scene());
+  const why = (edit) => whyAgain({ agreed, parts: partsOf(...scene(edit)) })?.replace('You said yes to this scene before', '');
+  const cases = {
+    '. Since then the size of Robin has changed.': (c, robin) => { robin.tall += 0.1; },
+    '. Since then the place of Robin has changed.': (c, robin) => { robin.keys[0].side += 1; },
+    '. Since then the picture of Robin has changed.': (c, robin, lamp, q) => { q.kit[robin.asset].shown = 'cut-another.png'; q.kit[robin.asset].eyes[0].x += 0.01; },
+    '. Since then the eyes of Robin have changed.': (c, robin, lamp, q) => { q.kit[robin.asset].eyes[0].x += 0.01; },
+    '. Since then the glance of Robin has changed.': (c, robin) => { robin.eyes = { keys: [{ t: 0.4, x: 1, y: 0 }] }; },
+    '. Since then the light has changed.': (c) => { c.light.warm = 0.9; },
+    '. Since then the view has changed.': (c) => { c.view.eye += 0.3; },
+    '. Since then the size of Robin, the place of Old lamp and the light have changed.': (c, robin, lamp) => { robin.tall += 0.1; lamp.keys[0].far += 1; c.light.warm = 0.9; },
+    '. Since then Second lamp is new in it.': (c, robin, lamp) => { c.things.push({ ...structuredClone(lamp), id: 'one-more', name: 'Second lamp' }); },
+    '. Since then the size of Robin has changed and Old lamp is not in it any more.': (c, robin) => { robin.tall += 0.1; c.things.pop(); },
+    // What moves later belongs to no yes, and what is as it was before is said as well.
+    ', and now it is as it was then.': (c, robin) => { robin.keys.push({ ...robin.keys[0], t: 1, side: robin.keys[0].side + 1 }); },
+  };
+  for (const [line, edit] of Object.entries(cases)) assert.equal(why(edit), line);
+  // Somebody who has not said yes yet reads nothing, and of a yes from an older version nobody knows any more what it was for.
+  assert.deepEqual([whyAgain({ parts: agreed }), whyAgain({ agreed: {}, parts: agreed })], [null, 'You said yes to this scene before, and something in it has changed since then.']);
 });
 
 test('a face whose eyes are to look elsewhere is shown beside the original, and a yes to the usual face is none to that', { skip: noBrowser }, async () => {

@@ -1,0 +1,71 @@
+// A page of the app in a real browser without a window, for what only a page can do, such as putting two pictures together on a canvas. It uses nothing but
+// Node: the browser is asked through a pipe, in its own language for tools (the Chrome DevTools Protocol).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+export const noPage = !BROWSER && 'there is no browser here that could open the page';
+
+// Gives { go, run, paint, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
+// use press() and until() from below, and import() takes the modules of the page. paint(points): a stroke with the mouse, along points of the window.
+export async function openPage(url) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-page-'));
+  const child = spawn(BROWSER, ['--headless=new', '--no-sandbox', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    '--disable-domain-reliability', '--disable-default-apps', '--no-pings', '--mute-audio', '--window-size=1280,1400', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-pipe', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const [to, from] = child.stdio.slice(3);
+  const open = new Map();
+  let [asked, rest] = [0, ''];
+  from.setEncoding('utf8');
+  from.on('data', (text) => {
+    const all = (rest + text).split('\0');
+    rest = all.pop();
+    for (const { id, result, error } of all.map((x) => JSON.parse(x))) { const one = open.get(id); open.delete(id); if (error) one?.reject(new Error(error.message)); else one?.resolve(result); }
+  });
+  for (const pipe of [to, from]) pipe.on('error', () => {});
+  child.once('exit', () => { for (const one of open.values()) one.reject(new Error('The browser has closed.')); open.clear(); });
+  const send = (method, params = {}, sessionId = undefined) => new Promise((resolve, reject) => { asked += 1; open.set(asked, { resolve, reject }); to.write(`${JSON.stringify({ id: asked, method, params, sessionId })}\0`); });
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const run = async (fn, ...args) => {
+    const { result, exceptionDetails: wrong } = await send('Runtime.evaluate', { expression: `(async () => { const until = ${until}; const press = ${press}; return (${fn})(...${JSON.stringify(args)}); })()`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
+    if (wrong) throw new Error(`In the page: ${wrong.exception?.description ?? wrong.text}`);
+    return result.value;
+  };
+  // From an empty page, because an address that only ends in another way would not open anything anew.
+  async function go(next = null) {
+    await send('Page.navigate', { url: 'about:blank' }, sessionId);
+    if (!next) return;
+    await send('Page.navigate', { url: next }, sessionId);
+    for (;;) { if (await run(() => document.readyState === 'complete' && location.href !== 'about:blank').catch(() => false)) return; await new Promise((r) => { setTimeout(r, 40); }); }
+  }
+  async function paint(points) {
+    const mouse = (type, [x, y]) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }, sessionId);
+    await mouse('mousePressed', points[0]);
+    for (const p of points.slice(1)) await mouse('mouseMoved', p);
+    await mouse('mouseReleased', points.at(-1));
+  }
+  await go(url);
+  return {
+    go, run, paint,
+    async close() {
+      await send('Browser.close').catch(() => {});
+      child.kill('SIGKILL');
+      fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
+// ---------- In the page ----------
+// Waits until something is there, at most half a minute. what: in words, for the message when it never comes.
+async function until(find, what) {
+  for (const began = Date.now(); Date.now() - began < 30000;) { const found = await find(); if (found) return found; await new Promise((r) => { setTimeout(r, 40); }); }
+  throw new Error(`${what} never came. The page says: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500)}`);
+}
+// Clicks on a button as soon as it is there and can be pressed. says: all of its words, or how they begin.
+async function press(says, { inside = 'body', begins = false } = {}) {
+  const words = (b) => (b.getAttribute('aria-label') ?? b.textContent).trim();
+  const button = await until(() => [...document.querySelectorAll(`${inside} button`)].find((b) => (begins ? words(b).startsWith(says) : words(b) === says) && !b.disabled && b.checkVisibility()), `The button "${says}"`);
+  button.click();
+}
