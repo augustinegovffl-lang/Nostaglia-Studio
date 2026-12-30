@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findEye } from '../../public/composite/find-eyes.js';
 import { findWheels } from '../../public/composite/find-wheels.js';
-import { onwardFrom } from '../../public/composite/onward.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { nextOfStory } from '../../public/composite/stories.js';
 import { waysHere } from '../drawer.js';
 import { probe } from '../film.js';
 import { canInspect } from '../inspect/gather.js';
@@ -20,29 +20,12 @@ const minutes = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${(s / 60).toFixe
 const projectOf = (id) => readJson(path.join(second.copyDir(), 'projects', id, 'project.json'), null);
 const fileOf = (id, file, folder = 'media') => path.join(second.copyDir(), 'projects', id, folder, path.basename(file));
 
-// What the viewer does in the scenes after the first one. who: the cart with its driver. can: what is brought to them.
-const AFTER = (who, can) => [
-  { title: 'Getting out', does: [{ what: 'out' }] },
-  { title: 'Walking over', does: [{ what: 'walk', to: who, near: 3.2 }] },
-  { title: 'The can', does: [{ what: 'look', to: can }, { what: 'take', thing: can }] },
-  { title: 'Filling it up', does: [{ what: 'pour', thing: can, to: who }] },
-  // A step back first: right before the car one looks at its hood, and whoever sits in it is not in the picture.
-  { title: 'The engine', does: [{ what: 'put', thing: can }, { what: 'back', near: 2.4 }, { what: 'look', to: who, seconds: 0.6 }, { what: 'starts', thing: who, seconds: 1 }, { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 }] },
-  { title: 'It drives away', does: [{ what: 'drives', thing: who, way: 'road', pace: 4.5 }, { what: 'wait', seconds: 5.2 }], fade: { out: 2 } },
-];
-// project: a first-person meeting with its opening. Gives all seven scenes, each one as long as what happens in it: [{ title, composite }].
+// project: a first-person meeting with its opening. Gives all seven scenes: [{ title, composite }]. What comes after the opening is the story that the app puts
+// together for everybody who makes such a film, one scene after the other. So this tests the very scenes that a person gets.
 export function scenesOf(project) {
   const [opening] = project.scenes;
-  const first = cleanScene(opening.composite);
-  const [who, can] = first.things.map((x) => x.id);
-  const long = (scene) => { scene.seconds = Math.ceil(planOf(project, scene).you.seconds * 10) / 10; return cleanScene(scene); };
-  first.things.find((x) => x.id === can).keys = [{ t: 0, side: 1.9, far: 6.2 }];
-  first.you.does[0].seconds = 3;
-  const scenes = [{ ...opening, title: 'Somebody out there', composite: long(first) }];
-  for (const { title, does, ...more } of AFTER(who, can)) {
-    const on = onwardFrom(project, scenes.at(-1).composite);
-    scenes.push({ title, composite: long(cleanScene({ ...on, seconds: 60, ...more, you: { ...on.you, wait: 0.2, does: does.map((d, i) => ({ id: `d${i}`, ...d })) } })) });
-  }
+  const scenes = [{ ...opening, composite: cleanScene(opening.composite) }];
+  for (let next = nextOfStory({ ...project, scenes }); next; next = nextOfStory({ ...project, scenes })) scenes.push({ title: next.title, composite: next.composite });
   return scenes;
 }
 
@@ -128,7 +111,7 @@ export async function firstPerson(t) {
 
   let file = null;
   await t.try('All scenes are joined to one film, and it keeps its direction', async () => {
-    await second.call('POST', '/api/autopilot/film', {});
+    await second.call('POST', '/api/autopilot/film', { join: true }); // with the add-on of the movement test on this Mac, the video AI could film them first
     let job = null;
     await t.until(async () => { const now = await live('joined'); goes(now); job = now.job ?? job; return job && !now.job; }, { minutes: 60, what: 'The film was not joined' });
     const project = projectOf(id);

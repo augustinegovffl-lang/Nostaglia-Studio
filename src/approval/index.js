@@ -27,7 +27,7 @@ import { getsFor } from './gets.js';
 import { answerLook, currentLook, isVersion, oddIn, openLooks, whyAgain } from './look.js';
 import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf, STAR } from './painted.js';
 import { keepMeasured, keepWithYes, measureAsks, measuredOf } from './measured.js';
-import { leftOfFiles, piecesOfFiles } from './pieces.js';
+import { leftOfFiles, piecesOfFiles, wordsOfFilm } from './pieces.js';
 import { answerRedraw, inMedia, openRedraws, orders, setStarWay } from './redraw.js';
 import { askAboutMoment, answerMoment, isMeeting, momentsGet, openMoments } from './moments.js';
 import { lookAtTheirs } from './profile.js';
@@ -154,7 +154,7 @@ export async function whatGoesIn(project, sceneId) {
   const asks = asksBefore(project, 'filmed', scene.id).map((a) => a.id);
   if (isComposite(project.options)) {
     const [clip, look] = [currentClip(project, scene), currentLook(project, scene)];
-    return { pieces: piecesOfFiles(project, scene), left: leftOfFiles(project, scene), words: null, result: clip ? { ...inMedia(project, clip.file), kind: 'clip' } : look ? { ...inMedia(project, look.pictures[0].file), kind: 'still' } : null, asks };
+    return { pieces: piecesOfFiles(project, scene), left: leftOfFiles(project, scene), words: wordsOfFilm(project, scene), result: clip ? { ...inMedia(project, clip.file), kind: 'clip' } : look ? { ...inMedia(project, look.pictures[0].file), kind: 'still' } : null, asks };
   }
   if (!isPainted(project)) return { pieces: [], left: [], words: null, result: null, asks };
   const [clip, picture] = [currentClip(project, scene), currentPicture(project, scene)];
@@ -169,9 +169,10 @@ export async function whatGoesIn(project, sceneId) {
   return { pieces, first: gets.first, sent: gets.sent, left: gets.left, words: gets.words, result: clip ? { ...inMedia(project, clip.file), kind: 'clip' } : picture ? { ...inMedia(project, picture.file), kind: 'picture' } : null, asks };
 }
 // The same for every scene, before anything is made: { limit, scenes: [{ id, title, first, sent, left, words, done }] }. done: its picture is painted already.
-// For scenes of somebody's own files { files: true, scenes: [{ id, title, pieces, left, done }] }, because no AI gets anything there. done: they said yes to it.
+// For scenes of somebody's own files { files: true, scenes: [{ id, title, pieces, left, words, done }] }, because no AI gets any of them. words: what the video AI
+// was told, when they have taken its film of the scene, or null. done: they said yes to it.
 export async function whatEveryoneGets(project) {
-  if (isComposite(project.options)) return { files: true, scenes: project.scenes.map((s, i) => ({ id: s.id, title: s.title || `Scene ${i + 1}`, pieces: piecesOfFiles(project, s), left: leftOfFiles(project, s), done: !openLooks(project).includes(s) && !!currentLook(project, s) })) };
+  if (isComposite(project.options)) return { files: true, scenes: project.scenes.map((s, i) => ({ id: s.id, title: s.title || `Scene ${i + 1}`, pieces: piecesOfFiles(project, s), left: leftOfFiles(project, s), words: wordsOfFilm(project, s), done: !openLooks(project).includes(s) && !!currentLook(project, s) })) };
   await lookAtTheirs(project, mediaDir(project.id));
   const limit = await picturesAtOnce();
   const scenes = [];

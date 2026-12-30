@@ -215,6 +215,10 @@ test('for every part of a clip the app knows who can be seen in it', () => {
   const mine = Object.fromEntries(whoIsIn({ kit: YOURS }, gives).map((w) => [w.name, w.seen]));
   assert.match(mine['Petrol can'], /^2.*[01]$/, 'it is gone in the end');
   assert.ok(mine.Wren.includes('2') && mine.Betsy.includes('2'));
+  // Whoever fills up a vehicle has its middle beside them or behind them, and what they see is still full of it.
+  const fills = does([{ what: 'take', thing: 't0' }, { what: 'pour', thing: 't0', to: 't1' }], BRINGS);
+  const { from: pours } = planOf({ id: '', kit: YOURS }, fills).you.does.find((d) => d.what === 'pour');
+  assert.match(whoIsIn({ kit: YOURS }, fills, { from: pours }).find((w) => w.name === 'Betsy').seen, /^2[12]+$/);
   // Out of the window of the own car, and while the door is in the way.
   const out = does([{ what: 'out' }], [{ asset: 'wren', tall: 1.7, keys: [at(0, 0.2, 5)] }], { you: { does: [{ id: 'a1', what: 'out' }], car: { side: 'right' }, wait: 1.5 }, seconds: 8 });
   const [{ seen: through }] = whoIsIn({ kit: YOURS }, out);

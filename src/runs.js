@@ -15,7 +15,8 @@ import { inTodaysWords, movedItself, movesInTheEdit, ranAway } from './productio
 import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
 import { allToRedraw, broughtInto, cleanPicture, cutNear, isDrawnHere, isInShot, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
-import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { filmAlong, framesAlong, piecesFor, whyNotAlong } from './animate/along.js';
+import { compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -90,7 +91,8 @@ class Waits extends Error {} // for somebody's answer, see src/approval
 // meeting: one step of a meeting that is seen through the viewer's own eyes, see src/encounter/film.js. The step comes as sceneId.
 // layers: a scene of somebody's own files as two films, everybody with transparency and the background alone, for another program.
 // redo: what somebody wanted to be different, or once more, after they had seen it beside their originals, see src/approval/redraw.js.
-const KINDS = ['redo', 'write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting', 'layers'];
+// along: a scene of somebody's own files, filmed by the video AI along its drawing, with their files laid over it, see src/animate/along.js.
+const KINDS = ['along', 'redo', 'write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting', 'layers'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -177,16 +179,17 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (kind === 'redo' && !orders(project).length) throw Object.assign(new Error('There is nothing left to draw again.'), { status: 409 });
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
-  if (['picture', 'clip', 'layers'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
+  if (['picture', 'clip', 'layers', 'along'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
   if (kind === 'take') checkTake(project, sceneId);
   if (kind === 'meeting') checkMeeting(project, sceneId);
   if (kind === 'look' && !leftToSee(project, { pictures: only === true }).size) throw Object.assign(new Error(canLook() || canMeasure() ? 'The app has looked at every scene already.' : 'The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
   if (isComposite(project.options)) {
-    if (!['pictures', 'video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
-    for (const s of project.scenes.filter((x) => !['clip', 'layers'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
+    if (!['pictures', 'video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers', 'along'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
+    for (const s of project.scenes.filter((x) => !['clip', 'layers', 'along'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s) ?? (kind === 'along' ? whyNotAlong(project, s) : null); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
   } else if (kind === 'layers') throw Object.assign(new Error('This video has no separate layers.'), { status: 409 });
+  else if (kind === 'along') throw Object.assign(new Error('This only works for a scene that you put together from your own files.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'star' && !(project.options.kind === 'star' && project.reference)) throw Object.assign(new Error('This video is not about a picture of yours, so there is nothing to draw first.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
@@ -1980,6 +1983,8 @@ function estimateMeeting(run, pieces) {
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }
+// How long it takes to film scenes along their drawings, in minutes, or null as long as nobody can know that on this Mac.
+export const alongMinutes = (project, scenes) => inMinutes(scenes.reduce((n, s) => n + framesAlong(project, s).all * usualFollow() + AFTER_MEETING, 0));
 // For the page, in minutes, or null as long as nobody can know.
 export const meetingMinutes = (project) => ({ paint: inMinutes(missingPictures(project) * usual('picture')), one: inMinutes(usual('picture')), film: inMinutes(SECONDS_8 * usualFollow() + AFTER_MEETING) });
 
@@ -2153,6 +2158,7 @@ async function drawShot(run, sceneId) {
 async function makeComposite(run) {
   if (run.kind === 'voice') { await speak(run); if (run.mute) throw new Error(run.unspoken || 'The voice did not work.'); return; }
   if (run.kind === 'layers') return makeLayers(run);
+  if (run.kind === 'along') return makeAlong(run);
   const only = run.kind === 'clip' ? run.sceneId : null;
   // Look again after every scene, so what somebody moves in the page along the way is picked up.
   while (run.kind !== 'join') {
@@ -2210,16 +2216,7 @@ async function composeScene(run, sceneId) {
   run.part = 0;
   if (!same) remember('composite', (Date.now() - started) / 1000 / seconds);
   facts ??= same?.measured ?? null;
-  if (same || soundKey(project, scene)) {
-    run.step = 'Putting the sound under it';
-    const [sound, whole] = [target.replace(/\.mp4$/, '.wav'), target.replace(/\.mp4$/, '-with-sound.mp4')];
-    try {
-      const heard = await layScenes(project, [scene], sound);
-      check(run)();
-      await putUnder(same ? path.join(mediaDir(project.id), same.file) : target, heard?.file, whole);
-      fs.renameSync(whole, target);
-    } finally { for (const f of [sound, whole]) fs.rmSync(f, { force: true }); }
-  }
+  if (same || soundKey(project, scene)) await soundUnder(run, project, scene, same ? path.join(mediaDir(project.id), same.file) : target, target);
   const seen = await watched(target);
   change(run, (p) => {
     const now = p.scenes.find((s) => s.id === sceneId);
@@ -2227,6 +2224,42 @@ async function composeScene(run, sceneId) {
     if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
+  // Somebody has chosen the film of the video AI for this scene, and only the sound is another one now. So that goes under the film too, and it stays chosen.
+  const film = same && project.media[sceneId].clips.find((v) => v.file === project.media[sceneId].clip && v.along?.of === key);
+  if (!film) return;
+  const [again, from] = [`clip-${shortId(sceneId)}-${Date.now()}.mp4`, path.join(mediaDir(project.id), film.file)];
+  await soundUnder(run, project, scene, from, path.join(mediaDir(project.id), again));
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'clip', { ...film, file: again, settings: structuredClone(scene.composite), key: compositeKey(p, scene), beside: undefined, createdAt: new Date().toISOString() }, neededFiles(p));
+    else fs.rmSync(path.join(mediaDir(p.id), again), { force: true });
+  });
+}
+// The sound of a scene under a clip of it. clip and target may be the same file.
+async function soundUnder(run, project, scene, clip, target) {
+  run.step = 'Putting the sound under it';
+  const [sound, whole] = [target.replace(/\.mp4$/, '.wav'), target.replace(/\.mp4$/, '-with-sound.mp4')];
+  try {
+    const heard = await layScenes(project, [scene], sound);
+    check(run)();
+    await putUnder(clip, heard?.file, whole);
+    fs.renameSync(whole, target);
+  } finally { for (const f of [sound, whole]) fs.rmSync(f, { force: true }); }
+}
+// The second clip of a scene to choose from: filmed by the video AI along the first one, see src/animate/along.js. That one stays as it is.
+async function makeAlong(run) {
+  if (await asksFirst(run, [{ id: run.sceneId }])) return;
+  const now = () => store.getProject(run.projectId) ?? (() => { throw new Stopped(); })();
+  const scene = now().scenes.find((s) => s.id === run.sceneId);
+  const pieces = piecesFor(framesAlong(now(), scene).all).length;
+  run.workingOn = { sceneId: run.sceneId, what: 'clip' };
+  run.total = pieces + 2;
+  estimateMeeting(run, pieces);
+  await filmAlong({
+    look: now, tell: (words) => { run.step = words; }, change: (edit) => change(run, edit), check: check(run), follow: follower(run), watch: watched,
+    part: (n) => { run.part = n; }, next: () => { run.done += 1; run.part = 0; estimateMeeting(run, Math.max(0, pieces + 1 - run.done)); },
+    child: (program) => { run.kill = () => program.kill('SIGKILL'); if (run.stopping) run.kill(); },
+  }, run.sceneId);
+  run.kill = null;
 }
 // A scene that goes along with the camera of its film has to know that way first. In the page that is there long before, and otherwise it is worked out now.
 async function alongItsFilm(run, sceneId) {
