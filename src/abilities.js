@@ -48,8 +48,8 @@ export async function abilities() {
         },
       },
       {
-        id: 'app', name: 'The app itself', role: 'Measures, checks and joins', installed: canRead(), can: {
-          reference: can('no', 'It makes no pictures.'), identity: can('partly', 'Your own files stay exactly as they are when it moves them, or lays them over a film. In what a model has painted it finds faces that change a lot. Small drifts need your eyes.'), face: can('no', 'It makes no pictures.'), eyes: can('no', 'It makes no pictures.'), body: can('no', 'It makes no pictures.'),
+        id: 'app', name: 'The app itself', role: 'Moves your own files, measures, checks and joins', installed: canRead(), can: {
+          reference: can('partly', 'Moves your own files in its scenes, without any AI. It paints nothing new.'), identity: can('partly', 'Your own files stay exactly as they are when it moves them, or lays them over a film. In what a model has painted it finds faces that change a lot. Small drifts need your eyes.'), face: can('partly', 'Only of a 3D file that brings feelings along. A flat picture keeps its face.'), eyes: can('partly', 'The eyes and lids of flat pictures, such as one glance to the side. The head only of 3D files.'), body: can('partly', '3D files with a skeleton, and your own hands and legs when you walk through a scene. Flat pictures keep their pose.'),
           guidance: can('yes', 'Reads the camera path, the pace, the pauses and the cuts out of a video. Not hands, bodies or faces.'), camera: can('yes', 'Adds a light sway afterwards, and draws the film that the add-ons follow.'), place: can('partly', 'Evens out the colours between scenes.'), ends: can('yes', 'Carries on from the last picture of the clip before.'),
           steady: can('yes', 'Draws the pictures in between, so slow movement does not jerk.'), check: can('partly', 'Notices jumps, flashes and clips that stand still, films them again, at most three times, and measures how well a movement was followed. Fingers and feelings need your eyes.'),
         },
