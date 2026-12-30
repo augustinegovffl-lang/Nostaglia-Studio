@@ -25,6 +25,7 @@ export const LIMITS = {
   part: 0.6, // how well its lines have to fit, next to those of the rest
   moved: 0.025, // how far it may have moved against the rest, of the longest side
   tint: 1.6, // how much more of one colour the light may have than in the beginning
+  most: 0.6, // and how much of it has to be seen for that. Of a small part with only one colour nobody can tell which light lies on it
   looks: 0.75, // eyes that fit less than this look somewhere else than in the picture
 };
 // How often that was right at a single moment, see the README. Counted on 30 December 2026 on 84 pictures out of 28 scenes and on 12 short films, twice a
@@ -101,6 +102,13 @@ const WORDS = {
   colours: (name) => `${name} has other colours than in your picture`,
   part: (name, v, high) => `${partOf(high)} of ${name} looks different from your picture, or something stands in front of it`,
 };
+// What the light of the place does to the colours of the picture, as in "darker and redder", or null when they are seen about as they are in it. A person sees that
+// at once, so nobody should read there that the colours are the same and nothing else.
+function lightOn(told) {
+  const usual = (what) => { const all = told.map((m) => m.now?.[what]).filter((v) => typeof v === 'number').sort((a, b) => a - b); return all.length ? all[Math.floor(all.length / 2)] : 1; };
+  const [bright, red] = [usual('bright'), usual('red')];
+  return [bright < 0.7 ? 'darker' : bright > 1.4 ? 'brighter' : null, red > 1.5 ? 'redder' : red < 0.67 ? 'bluer' : null].filter(Boolean).join(' and ') || null;
+}
 // one: what sumUp gives. sure: whether the scene knows where it should be, because the app put it there itself. Then a moment in which it can't be found is
 // a fault, and in a clip of the video AI (made) it may only have moved. still: whether nothing of it may move, not even a hand. single: whether it is one picture
 // and no clip, so that there are no seconds in it.
@@ -108,7 +116,7 @@ const WORDS = {
 export function readAlike(one, { sure = !one.made, still = false, single = false } = {}) {
   const { name, moments, parts = [] } = one;
   const Who = large(name);
-  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now, one.made), then }));
+  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now, one.made), now, then }));
   const told = all.filter((m) => m.wrong?.what !== 'unsure');
   const say = (what, at, ...more) => { const text = `${WORDS[what](name, ...more)}.`; return single ? large(text) : `At ${once(at)} seconds ${text}`; };
   const answer = (state, what, at, text) => ({ name, state, what, at, kept: told.filter((m) => !m.wrong).length, of: told.length, text });
@@ -123,7 +131,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
     return answer('unsure', what, wrong.at, single ? `Your picture of ${name} doesn't fit over this one. ${Who} is seen in another way here, or looks different.`
       : `From ${once(wrong.at)} seconds on your picture of ${name} doesn't fit over it any more. It has moved or turned, or it looks different.`);
   }
-  const light = lasting((m) => m.then?.tint > LIMITS.tint);
+  const light = lasting((m) => m.then?.tint > LIMITS.tint && m.now.seen >= LIMITS.most);
   if (light) return answer('changed', 'light', light.at, `The colour of ${name} changes at ${once(light.at)} seconds.`);
   // One part of it next to how it was in the beginning.
   const other = parts.map(([, , high, each]) => ({ high, bad: stretches(each, (i) => each[i] && (each[i][0] < LIMITS.part || each[i][1] > LIMITS.moved))[0] })).filter((p) => p.bad);
@@ -137,5 +145,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
   const part = lasting((m) => m.wrong?.what === 'part');
   if (part) return answer(still && !sure ? 'changed' : 'unsure', 'part', part.at, say('part', part.at, part.wrong.value, part.wrong.high));
   const right = told.filter((m) => !m.wrong).length;
-  return answer('same', null, null, `${Who} looks like your picture: the same lines, proportions and colours${single ? '' : ` at ${right === told.length ? (told.length === 1 ? 'the one moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that ${told.length === 1 ? 'was' : 'were'} compared`}.`);
+  const when = single ? '' : ` at ${right === told.length ? (told.length === 1 ? 'the one moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that ${told.length === 1 ? 'was' : 'were'} compared`;
+  const lit = lightOn(told);
+  return answer('same', null, null, `${Who} looks like your picture: the same lines${lit ? ' and proportions' : ', proportions and colours'}${when}${lit ? `, and the same colours in the light of this place, which makes them ${lit}` : ''}.`);
 }

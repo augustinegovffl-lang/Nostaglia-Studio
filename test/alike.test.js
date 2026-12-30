@@ -44,6 +44,10 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   const same = readAlike(seen([{}, {}, {}, {}]));
   assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);
   assert.match(same.text, /^Pip looks like your picture: the same lines, proportions and colours at all 4 moments/);
+  // In the light of an evening the colours are the same, and look quite different. Whoever reads that has to know it.
+  assert.equal(readAlike(seen([{ bright: 0.3, red: 1.9 }, { bright: 0.28, red: 1.8 }, { bright: 0.9, red: 1 }])).text, 'Pip looks like your picture: the same lines and proportions at all 3 moments that were compared, and the same colours in the light of this place, which makes them darker and redder.');
+  assert.match(readAlike(seen([{ bright: 1.6, red: 0.5 }])).text, /which makes them brighter and bluer\.$/);
+  assert.match(readAlike(seen([{ bright: 0.8, red: 1.3 }])).text, /the same lines, proportions and colours at the one moment that was compared\.$/);
   assert.equal(readAlike(seen([{}, wrong.other, {}, {}])).state, 'same', 'one moment alone may be anything');
   for (const [what, text] of [['other', /^At 0\.5 seconds Pip doesn't look like your picture\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^At 0\.5 seconds Pip is wider than in your picture\.$/], ['colours', /^At 0\.5 seconds Pip has other colours than in your picture\.$/]]) {
     const said = readAlike(seen([{}, wrong[what], wrong[what], {}]));
@@ -70,6 +74,9 @@ test('In a clip of the video AI somebody may move, so only what lasts and cannot
   const lit = clip([{}, {}, {}, {}]);
   lit.moments.forEach((m, i) => { m[2] = { ...good, tint: i > 1 ? 2 : 1.05 }; });
   assert.match(readAlike(lit).text, /^The colour of Pip changes at 1 seconds\.$/);
+  // Of something that is so close that hardly any of it is in the picture, nobody can tell which light lies on it.
+  lit.moments.forEach((m) => { m[1] = { ...m[1], seen: 0.35 }; });
+  assert.equal(readAlike(lit).state, 'same');
   // Only one part of it, such as an arm that goes up.
   const each = (bad) => [[0.95, 0.001], [0.97, 0.002], bad ? [0.4, 0.04] : [0.96, 0.001], bad ? [0.3, 0.05] : [0.95, 0.001]];
   const arm = clip([{}, {}, {}, {}], { parts: [[2, 1, 0.1, each(true)], [2, 2, 0.2, each(true)], [5, 9, 0.8, [[0.5, 0.03], [0.9, 0], [0.9, 0], [0.9, 0]]]] });
@@ -162,7 +169,7 @@ test('In another light and at another size it is still the same, and each change
   // For whoever shows a result beside the originals. Here nobody knows where they are in it.
   const originals = [{ name: 'Pip', sort: 'character', file: own }, { name: 'the other', file: path.join(dir, 'other.png') }];
   const [pip, other] = await besideOriginals({ file: clips[0].file, originals });
-  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines, proportions and colours.']);
+  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them redder.']);
   assert.equal(other.state, 'unsure');
   assert.doesNotMatch(other.text, /seconds/);
   const [shirt] = await besideOriginals({ file: clips.find((c) => c.id === 'another shirt').file, originals: originals.slice(0, 1) });

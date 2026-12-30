@@ -120,7 +120,7 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
-    ['drives', () => change(film(), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees in the last three seconds/],
+    ['drives', () => change(film(), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/],
     ['drives', () => { const p = film(); delete p.kit.rover.wheels; return p; }, /Its wheels don't turn, because the app doesn't know where they are/],
     ['drives', () => { const p = film(); p.kit.hill.road.line = p.kit.hill.road.line.map(([side, ...more]) => [1.2 - side, ...more]); return p; }, /It does not drive from the left to the right/, ['ending']],
     ['ending', () => change(film(), 2, (c) => { c.seconds -= 1.5; }), /the empty sunset stays for only 1\.\d seconds\. It should stay for three/],

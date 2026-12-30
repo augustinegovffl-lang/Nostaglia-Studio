@@ -11,7 +11,7 @@ import { noBrowser } from './own-library.js';
 const dir = sandbox();
 process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local'); // nothing of what is installed here is touched
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
-Object.assign(process.env, { NOSTALGIA_MACTEST_PACE: '5', NOSTALGIA_PILOT_MS: '60', NOSTALGIA_PILOT_MINUTE_MS: '300', NOSTALGIA_POLL_MS: '20', NOSTALGIA_SCENES: '270x480x24x1', NOSTALGIA_DRAWER: BROWSER ?? 'off', NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+Object.assign(process.env, { NOSTALGIA_MACTEST_PACE: '5', NOSTALGIA_PILOT_MS: '60', NOSTALGIA_PILOT_MINUTE_MS: '300', NOSTALGIA_POLL_MS: '20', NOSTALGIA_SCENES: '324x576x24x1', NOSTALGIA_DRAWER: BROWSER ?? 'off', NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 const { narratorPython } = await import('../src/local.js');
 const python = spawnSync('python3', ['-c', 'import cv2, numpy, sys; print(sys.executable)'], { encoding: 'utf8' });
 const noPython = python.status !== 0 && 'Python with OpenCV is not here';

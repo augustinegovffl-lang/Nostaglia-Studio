@@ -196,13 +196,14 @@ const turnsAlong = (s, thing) => isYou(s.plan) && isSomebody(s.plan.assets[thing
   && times(s.seconds).some((t, _, all) => { const [a, b] = [0, t].map((x) => { const e = eyesOf(s.plan, x); const w = whereOf(s.plan, thing, x); return Math.atan2(w.side - e.x, w.far - e.z); }); return all.length > 1 && Math.abs(a - b) > 0.35; });
 // What isn't calm about the look of the viewer while something drives away, from one second to another: sentences. Their head may turn after it once, and then the
 // picture stands still, until it is gone. Standing there and breathing moves it by less than half a degree.
+const RESTS = 2.5; // so many seconds at least
 function looksAfter(s, from, to) {
   const at = Array.from({ length: Math.floor((to - from) / 0.1) + 1 }, (_, i) => from + i * 0.1);
   let turned = 0;
   const yaws = at.map((t, i) => { const now = eyesOf(s.plan, t).yaw; if (i) turned += ((now - eyesOf(s.plan, at[i - 1]).yaw + 540) % 360) - 180; return turned; });
   const spread = (list) => (list.length ? Math.max(...list) - Math.min(...list) : 0);
-  const late = spread(yaws.filter((_, i) => at[i] >= to - 3));
-  if (late > 2) return [`Your head still turns by ${Math.round(late)} degrees in the last three seconds before it is gone. The picture should stand still then.`];
+  const late = spread(yaws.filter((_, i) => at[i] >= to - RESTS));
+  if (late > 2) return [`Your head still turns by ${Math.round(late)} degrees right before it is gone. The picture should stand still then.`];
   // Each time that it turns, and how far. Shorter rests than half a second belong to the same one.
   const turns = [];
   yaws.forEach((y, i) => { if (!i) return; const v = (y - yaws[i - 1]) / 0.1; if (Math.abs(v) < 1.5) return; const last = turns.at(-1); if (last && at[i] - last.to < 0.5 && Math.sign(last.far) === Math.sign(v)) { last.to = at[i]; last.far += v * 0.1; } else turns.push({ to: at[i], far: v * 0.1 }); });
