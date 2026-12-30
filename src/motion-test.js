@@ -18,6 +18,9 @@ import { canRead, compareWays, FPS, needMotion, readMotion } from './motions.js'
 import { keepWorked } from './motions-worked.js';
 import { createRoadside, depthFilm, firstPicture, lookOf, roughFilm, SLOTS } from './roadside.js';
 import { usualAsset } from './composite/film.js';
+import { openings } from '../public/composite/seen.js';
+import { kitDir } from './shelf.js';
+import { besideOriginals } from './sight/beside.js';
 import * as store from './storage.js';
 import { FFMPEG, run as execute } from './video.js';
 
@@ -115,7 +118,8 @@ export function describeMotionTest() {
       const made = t.versions[id];
       return {
         id, letter: v.letter, name: v.name, how: v.how, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
-        measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, limits: LIMITS[id], cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
+        measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
+        cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
       };
     }),
     saved: t.saved ?? null,
@@ -204,7 +208,7 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
       if (only !== id && has(load().versions[id]?.film)) continue;
       if (only === id && load().versions[id]?.film) change((t) => { const n = (t.versions[id].tries ?? 1) + 1; t.versions[id] = { tries: n }; });
       active.id = id;
-      await makeVersion(id, { generate, follows, check, tell, patience, cast });
+      await makeVersion(id, { generate, follows, check, tell, patience, cast, project });
     }
   } catch (err) {
     if (!err.stopped) change((t) => { t.failed = { id: active?.id ?? null, says: err.message }; });
@@ -213,7 +217,7 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
     active = null;
   }
 }
-async function makeVersion(id, { generate, follows, check, tell, patience, cast }) {
+async function makeVersion(id, { generate, follows, check, tell, patience, cast, project }) {
   const v = VERSIONS[id];
   const { start, guides: g } = load();
   const tries = load().versions[id]?.tries ?? 1;
@@ -270,10 +274,24 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast 
   fs.rmSync(raw, { force: true });
   tell(`Version ${v.letter}: measuring how it really moves`);
   const [motion, seen] = [await lookAt(id, at(film)), await measure(at(film)).catch(() => null)];
+  const alike = await likeOriginals(project, at(film));
   const all = Object.values(made);
   const memory = Math.max(...all.map((p) => p.memory ?? 0));
-  change((t) => Object.assign(t.versions[id], { film, motion, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
+  change((t) => Object.assign(t.versions[id], { film, motion, alike, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
   if (motion) keepWorked({ clip: film, motion: MOTION, way: { a: 'words', b: 'depth', c: 'real' }[id], score: motion.score, seed: seed(0) });
+}
+// Whether the flat pictures of the person still look like themselves in a film: a sentence for each. It is the same for all three ways, although the app
+// would know more about C. A 3D file can't be compared like this.
+async function likeOriginals(project, file) {
+  const { composite } = project.scenes[0];
+  const originals = composite.things.flatMap(({ asset, name }) => {
+    const kit = project.kit[asset];
+    const picture = kit?.kind === 'picture' && (kit.shown ?? kit.whole ?? kit.original[0].file);
+    return picture ? [{ asset, name, sort: kit.from?.type, file: path.join(kitDir(store.projectDir(project.id), kit.id), picture), eyes: openings(kit) }] : [];
+  });
+  if (!originals.length) return null;
+  const rows = await besideOriginals({ file, seconds: FRAMES / FPS, originals }).catch((err) => { console.error(err); return null; });
+  return rows && rows.map(({ name, state, text }) => ({ name, state, text }));
 }
 async function lookAt(id, file) {
   if (!canRead()) return null;

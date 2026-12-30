@@ -18,6 +18,8 @@ export const CHECKS = {
   stranger: { name: 'Somebody nobody planned', by: 'eyes', part: 'character', stops: true, mistake: 'twice', role: 'characters' },
   face: { name: 'The face changes', by: 'eyes', part: 'character', mistake: 'look', role: 'characters' },
   clothes: { name: 'The clothes change', by: 'eyes', part: 'character', mistake: 'look', role: 'characters' },
+  // Only in a video with somebody's own files, see src/sight/alike.js. Every other video has no such line.
+  alike: { name: 'Somebody or something does not look like your own picture', by: 'ruler', part: 'character', stops: true, mistake: 'look', role: 'characters' },
   proportions: { name: 'Wrong proportions', by: 'person', part: 'animation', mistake: 'look', role: 'characters' },
   hands: { name: 'Deformed hands', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
   fingers: { name: 'Too many fingers', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
@@ -49,7 +51,7 @@ export const CHECKS = {
 };
 
 // What the hints of Gemma and of the tools are called here, see hintsIn in src/eyes.js.
-export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone', changes: 'morph', feet: 'feet', walk: 'walking' };
+export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone', changes: 'morph', feet: 'feet', walk: 'walking', alike: 'alike' };
 // Which tool looks for what, and what its answers are called in src/sight/index.js. only: what an answer without a fault still doesn't tell, and
 // how sure it can be at most because of that.
 export const MEASURED = {
