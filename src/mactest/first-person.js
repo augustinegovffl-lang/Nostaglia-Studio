@@ -46,10 +46,11 @@ export function scenesOf(project) {
   return scenes;
 }
 
-// One wrong clip for each of the three things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
+// Wrong clips for each of the three things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
 const WRONG = [
   { n: 2, row: 'joins', name: 'a scene in which everything is suddenly a little nearer', how: ({ width, height }) => `scale=${Math.round((width * 1.05) / 2) * 2}:-2,crop=${width}:${height}` },
-  { n: 3, row: 'alike', name: 'a figure with melted lines', how: ({ width }) => `gblur=sigma=${(width / 60).toFixed(1)}` },
+  { n: 3, row: 'alike', name: 'a figure that is a little too wide', how: ({ width, height }) => `scale=${Math.round((width * 1.12) / 2) * 2}:${height},crop=${width}:${height}` },
+  { n: 3, row: 'alike', name: 'a figure in other colours', how: () => 'hue=h=70' },
   { n: 6, row: 'glance', name: 'a glance that never comes', how: ({ fps, looks }) => `select='not(between(t,${(looks.from - 0.1).toFixed(2)},${(looks.to + 1).toFixed(2)}))',fps=${fps}` },
 ];
 
@@ -122,7 +123,7 @@ export async function firstPerson(t) {
   for (const [name, what, right] of LOOKS) {
     const [all, fine, found] = [rows(what), rows(what).filter((r) => r.state === 'fine'), rows(what).filter((r) => r.state === 'found')];
     if (!can) t.left(name, 'What the app measures with is not installed.');
-    else t.note(name, !found.length && (what === 'alike' ? fine.length > 0 : fine.length > 0 && fine.length === all.length), found.length || !fine.length ? all.filter((r) => r.state !== 'fine').map(says).join(' ') || 'Nothing was compared.' : right(all.length, fine.length));
+    else t.note(name, !found.length && (what === 'alike' ? fine.length > 0 : fine.length > 0 && fine.length === all.length), found.length || !fine.length ? (found.length ? found : all).map(says).join(' ') || 'Nothing was compared.' : right(all.length, fine.length));
   }
 
   let file = null;

@@ -161,6 +161,10 @@ test('One scene after the other: made, laid next to their pictures and shown to 
   await until(async () => (await pilot()) && one('SELECT state FROM jobs WHERE id = ?', job.id).state === 'done', 'the yes was not taken over');
   ({ film } = await pilot());
   assert.deepEqual([film.scenes.map((s) => s.state), film.next], [['kept', 'kept', 'new'], { scene: getProject(id).scenes[2].id, n: 3, does: 'make' }]);
+  // The same rows stand in the report of the film, scene by scene, beside where every part of the scene comes from.
+  const [{ scenes }, gets] = await Promise.all([ok('GET', `/api/projects/${id}/seen`), ok('GET', `/api/projects/${id}/approval/gets`)]);
+  assert.deepEqual(scenes.map((s) => [s.url === film.scenes[s.n - 1].url, s.rows.length > 1]), [[true, true], [true, true], [false, false]]);
+  assert.deepEqual([gets.files, gets.scenes.map((s) => s.id)], [true, scenes.map((s) => s.id)]);
 });
 
 test('Switched on, it takes the next scene by itself and nothing else, and the whole film is joined after the last yes', { skip: noBrowser || noPython }, async () => {

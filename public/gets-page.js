@@ -47,6 +47,9 @@ function sceneOf(s, i, many) {
   ]);
 }
 
+// One scene, for the report of a video too, see scenes-part.js. files: whether it is put together out of somebody's own files.
+export const sceneGets = (s, i, many, files) => (files ? ofFiles : sceneOf)(s, i, many);
+
 // card: the folded part of the page. hooks: { project(), api, base(), shows() }. shows: 'pictures' where an AI paints, 'files' for scenes of own files, or null.
 export function getsPanel(card, box, hooks) {
   let shown = '';
