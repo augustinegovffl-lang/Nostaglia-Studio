@@ -21,6 +21,7 @@ import { leftOut } from './behind.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
+import { momentsOf } from './moments.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
@@ -1502,14 +1503,18 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     return into ?? sum;
   }
-  // passes: how many moments of one picture are averaged, for the soft edge of what moves. shutter: how long it is open, in parts of a picture.
+  // passes: how many moments of one picture are averaged, for the soft edge of what moves, and more of them while it moves quickly. shutter: how long it is
+  // open, in parts of a picture.
   // only: 'things' without the background, 'place' without the things, 'bare' without shadows. Or the whole scene in two layers, so that somebody else, such as
   // a video AI, can make the first one anew and the own files stay as they are. 'you': everything but the own files, exactly as it is with them, so the
   // place, the viewer's body and their car, and what stands in front. 'files': the own files alone, see-through, with their shadows, and with holes where
   // something of the first layer is in front of them. Laid over it as amounts of light, they are the whole scene again. A layer doesn't get dark at its end.
   function draw(t, { passes = 1, shutter = 0.5, fps = 24, only = 'all', seed = Math.round(t * fps) % 997 } = {}) {
     if (!plan) return;
-    const how = { passes, shutter, fps, seed };
+    // A quick picture is the average of more of them, see moments.js. A camera that goes along with a film is where that film is at the moment.
+    const film = backAt(t);
+    const eyes = film < 0 ? {} : { eyes: (at) => eyesOf(plan, at, film + (at - t) * fps) };
+    const how = { passes: momentsOf(plan, t, passes, shutter / fps, { aspect, ...eyes }), shutter, fps, seed };
     let last = showing;
     if (only === 'files') {
       last = cutting;

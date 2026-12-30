@@ -14,6 +14,7 @@
 //   parts: what is in it, see partsOf.   agreed: the parts of the one that they said yes to before this one, see whyAgain.
 import fs from 'node:fs';
 import path from 'node:path';
+import { whatIsNewer } from '../../public/composite/aboard.js';
 import { checkPlan } from '../../public/composite/check.js';
 import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { onwardFrom } from '../../public/composite/onward.js';
@@ -307,7 +308,7 @@ function besideLater(project, scene, plan) {
 // Whose cut-out was corrected in the library after it came into this video, see showKit in src/shelf.js. A scene never changes by that alone.
 function olderIn(project, plan) {
   const kit = showKit(project.kit ?? {});
-  return plan.things.filter((x) => kit[x.asset]?.touched).map((x) => ({ level: 'warn', text: `You have touched up ${listed(kit[x.asset].touched)} in your library since then, and this scene still has the older one. To take the newest version, click on ${x.name} in the scene.` }));
+  return plan.things.filter((x) => kit[x.asset]?.touched).map((x) => ({ level: 'warn', text: `${whatIsNewer(kit[x.asset])} This scene still has the older one. To take the newest version, click on ${x.name} in the scene.` }));
 }
 // What could go wrong in it, worked out from where everything stands. Only what is seen in the first picture, or never.
 export function oddIn(project, scene) {

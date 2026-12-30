@@ -1070,6 +1070,7 @@ async function goOn() {
   await wakeTest().catch(console.error);
   openLine();
   begin();
+  await shelf.mendColours().catch(console.error);
 }
 export function createServer() {
   const server = http.createServer((req, res) => {

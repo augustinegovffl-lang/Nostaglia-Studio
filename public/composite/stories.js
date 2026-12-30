@@ -16,13 +16,14 @@ import { endsOf, youOf } from './you.js';
 // next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js.
 const REST = 0.1; // seconds before the first step, and after the last one
 const USUAL_REST = 0.6; // what a scene has after its last step otherwise, see you.js
+const SLOW = 1; // metres in a second, for somebody who can hardly believe whom they see there
 const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
 const POURS = 2.4; // seconds that the can is held tipped, long enough to look up at who sits there
 const SAY = { what: 'say', wait: false };
 const STORIES = {
   stranded: [
     { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
-    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near }] },
+    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW }] },
     // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
     { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
     { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS }] },

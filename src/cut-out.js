@@ -74,10 +74,10 @@ async function whatStandsOut(file, dir) {
 }
 
 // ---------- Pictures and films ----------
-const fresh = (end) => `cut-${Date.now().toString(36)}${newId().slice(0, 3)}${end}`;
+export const cutName = (end) => `cut-${Date.now().toString(36)}${newId().slice(0, 3)}${end}`; // it says when it was made, see pictureIn in public/composite/aboard.js
 // file: an upright picture. inside, taken: see the script. Gives { file, way, ... } or null when somebody has to help by painting.
 export async function cutPicture(file, dir, { inside = null, taken = [] } = {}) {
-  const target = fresh('.png');
+  const target = cutName('.png');
   const job = { file, target: path.join(dir, target), inside, taken };
   let said = await ask({ ...job, ways: ['plain'] });
   if (!said.way) {
@@ -98,7 +98,7 @@ export async function cutPicture(file, dir, { inside = null, taken = [] } = {}) 
 }
 // keep, away: pictures (PNG, as bytes) of what somebody has painted over. old: the file that came out until now.
 export async function cutByMarks(file, dir, { old = null, keep = null, away = null }) {
-  const target = fresh('.png');
+  const target = cutName('.png');
   const marks = Object.entries({ keep, away }).filter(([, bytes]) => bytes?.length).map(([key, bytes]) => { const to = path.join(dir, `${target}-${key}.png`); fs.writeFileSync(to, bytes); return [key, to]; });
   if (!marks.length) throw fail('Paint over something first.');
   try {
@@ -111,7 +111,7 @@ export async function cutByMarks(file, dir, { old = null, keep = null, away = nu
 }
 // before: how FFmpeg opens the film. Only in front of a plain background, such as a green or a white wall.
 export async function cutFilm(before, dir, { inside = null, rate = 24 } = {}) {
-  const target = fresh('.mov');
+  const target = cutName('.mov');
   try {
     const said = await ask({ film: before, target: path.join(dir, target), inside, rate }, 40);
     if (said.way) return { file: target, ...said };

@@ -526,11 +526,11 @@ export function tell(plan) {
       if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
       // On a longer way one looks where one steps, and sees the own feet and hands. And whoever carries something looks at that.
       if (went.long > 2.2 && a.glance !== false) {
-        const at_ = went.from + 0.28 * (went.to - went.from);
+        const at_ = went.from + 0.22 * (went.to - went.from);
         const full = ['right', 'left'].find((h) => state.hands[h] && where(state.hands[h], t).tall > 0.2);
         out.looks.push({ at: round(at_), to: 'path', down: full ? -63 : -60, over: 0.65, ...(full && { turn: (full === 'right' ? 1 : -1) * CARRIES }) });
-        if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + 1.15), shows: 0, over: 0.9 });
-        if (goal) ahead(at_ + 1.2, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + 1.2), to: `thing:${to}`, over: 0.8 });
+        if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + 1.45), shows: 0, over: 0.9 });
+        if (goal) ahead(at_ + 1.5, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + 1.5), to: `thing:${to}`, over: 0.8 });
       }
       note(a, went.from, went.to);
       t = went.to;
@@ -578,7 +578,7 @@ export function tell(plan) {
       if (!hand) return say(a, 'Both of your hands are full. Put something down first.');
       const grip = gripOf(things.get(a.thing), assetOf(a.thing), at.tall);
       const spot = [at.side + grip.side, at.above + grip.above, -at.far];
-      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true, aside: (hand === 'right' ? 0.025 : -0.025) * size }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
+      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true, aside: (hand === 'right' ? 0.025 : -0.025) * size, glance: a.glance, pace: a.pace }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
       face(`thing:${a.thing}`);
       // Bending down one turns to it completely, otherwise the hand takes it at the edge of the picture.
       const askew = wayOf(`thing:${a.thing}`, t);
@@ -739,7 +739,7 @@ export function tell(plan) {
       const near = a.near ?? 0.52 * size;
       const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.12 * size * side : undefined;
       const { stand } = standFor(a.to, at, near, x);
-      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.25) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance }, { ...a, tried: true }); return undefined; }
+      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.25) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
       const usual = { x: 0.5, y: clamp(1 - (1.15 * size - at.above) / at.tall, 0.05, 0.95) };
       face(before(a.to, at, hand, 0.12 * size, a.spot, usual));
       const p = before(a.to, at, hand, 0.12 * size, a.spot, usual);
@@ -1002,9 +1002,10 @@ function heldAt(you, id, t, w, things) {
 const softened = (list, far) => list.map((_, i) => { const n = Math.min(far, i, list.length - 1 - i); let [sum, all] = [0, 0]; for (let k = -n; k <= n; k += 1) { const share = (1 + Math.cos((Math.PI * k) / (far + 1))) / 2; sum += list[i + k] * share; all += share; } return sum / all; });
 // Where somebody looks, without any jerk of the head: every moment is the middle of the third of a second around it, and where the head would fly
 // around it is the middle of more than a second. It is worked out once, 30 times a second, and what lies between is read from there.
-function calmLooks(lookAt, seconds) {
+function calmLooks(lookAt, seconds, ends) {
   const EVERY = 1 / 30;
-  const FAST = 150 * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
+  const FAST = 60 * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
+  const REST = 5 * RAD; // in a second
   const n = Math.ceil(seconds / EVERY) + 2;
   let lists = null;
   const work = () => {
@@ -1014,7 +1015,12 @@ function calmLooks(lookAt, seconds) {
     const fast = yaw.map((_, i) => (i ? gently((Math.hypot(near[0][i] - near[0][i - 1], near[1][i] - near[1][i - 1]) - FAST) / FAST) : 0));
     const much = softened(fast.map((_, i) => { let most = 0; for (let k = Math.max(0, i - 18); k <= Math.min(n - 1, i + 18); k += 1) most = Math.max(most, fast[k]); return most; }), 14);
     much[0] = 0;
-    return near.map((list, q) => list.map((v, i) => mix(v, wide[q][i], much[i])));
+    const both = (calm) => near.map((list, q) => list.map((v, i) => mix(v, calm[q][i], much[i])));
+    const all = both(wide);
+    // The next scene begins with the look in which this one ends. When its length was set before, and the head would still turn there, it is at rest by then.
+    const end = Math.min(n - 1, Math.round(ends / EVERY));
+    if (Math.hypot(...all.map((list) => list[end] - list[end - 1])) < REST * EVERY) return all;
+    return both([yaw, pitch].map((list) => [...softened(list.slice(0, end + 1), 20), ...list.slice(end + 1)]));
   };
   return (t) => {
     lists ??= work();
@@ -1055,7 +1061,7 @@ export function youOf(plan) {
     for (let i = 0; i < 3; i += 1) { from = { eye, walk: w }; look = looks(t, eye, w.ahead ?? w.turn); eye = postureOf({ walk: w, look, crouch, lean, size: you.size }).eye; }
     return look;
   };
-  const calm = calmLooks(lookAt, seconds);
+  const calm = calmLooks(lookAt, seconds, plan.seconds);
   let last = null;
   const body = (t) => {
     if (last?.t === t) return last;
