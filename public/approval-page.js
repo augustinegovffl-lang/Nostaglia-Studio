@@ -5,12 +5,14 @@ import { labelOf, sideBySide } from './side-by-side.js';
 
 // What stands above a question and on its buttons, by what it is about.
 const own = (project) => project.options.kind === 'composite';
+// The first picture of a video that follows a plan is its opening. After a yes to it nothing is filmed yet, see src/composite/steps.js.
+const opens = (ask, { direction, scenes }) => ask.about === 'look' && !!direction && scenes[0]?.id === ask.scene;
 const WORDS = {
   way: (ask) => ({ question: `How may the app use ${ask.id === 'way-star' ? 'your picture' : `your picture of ${ask.name}`}?` }),
   redraw: (ask) => ({ question: ask.id === 'master-star' ? 'Is this still the one from your picture?' : `Is this still ${ask.name}?`, yes: 'Yes, use this one', no: 'No, not from my picture', change: 'Change something', again: 'Draw it again', save: 'Draw it like that' }),
   master: (ask) => ({ question: `Should ${ask.name} look like this?`, yes: 'Yes, use this one', change: 'Change something', again: 'Draw another one', save: 'Draw it like that' }),
   left: () => ({ question: 'This can\'t be used here', yes: 'Go on without it', no: 'I change it myself' }),
-  look: (ask, project) => ({ question: 'Is this how it should look?', yes: own(project) || ask.moves ? 'Yes, film it' : 'Yes, use it', no: 'No', change: 'Change something', again: 'Paint it again', save: own(project) ? 'Save it' : 'Paint it like that' }),
+  look: (ask, project) => ({ question: opens(ask, project) ? 'Is this how the video should begin?' : 'Is this how it should look?', yes: opens(ask, project) ? 'Yes, this is the opening' : own(project) || ask.moves ? 'Yes, film it' : 'Yes, use it', no: 'No', change: 'Change something', again: 'Paint it again', save: own(project) ? 'Save it' : 'Paint it like that' }),
 };
 const NOTHING = { way: 'Nothing is drawn before you choose.', redraw: 'No scene uses it before your yes.', master: 'No scene uses it before your yes.', left: 'Nothing is painted before you answer.', look: 'Nothing is filmed before your yes.' };
 const many = (n, one, more) => (n === 1 ? one : `${n} ${more}`);
@@ -56,7 +58,7 @@ export function asksPanel(box, hooks) {
     const ask = asks.find((a) => a.id === open) ?? asks[0];
     const { question, ...names } = WORDS[ask.about](ask, project);
     const pictures = asks.filter((a) => a.result).length;
-    const scene = project.scenes.length > 1 && ask.scene ? `${ask.name}: ` : '';
+    const scene = ask.moment || (project.scenes.length > 1 && ask.scene && !opens(ask, project)) ? `${ask.name}: ` : '';
     return [
       ...(asks.length > 1 ? [el('div', { class: 'between' }, [
         el('div', {}, [el('p', { class: 'hint', textContent: `${asks.length} questions wait for you. This is ${ask === asks[0] ? 'the first of them' : 'one of them'}.` }), strip(asks, ask)]),
