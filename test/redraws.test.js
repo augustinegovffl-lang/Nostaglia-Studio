@@ -12,11 +12,10 @@ const dir = sandbox();
 const tools = fakeTools(dir, shotsAnswer(3));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { asksOf } = await import('../src/approval/index.js');
 const { currentClip, currentPicture, keyOfPicture } = await import('../src/media.js');
 const { getProject, saveProject } = await import('../src/storage.js');
-const { needProfile } = await import('../src/library.js');
-const { startRun } = await import('../src/runs.js');
+const { listRuns, stopRun } = await import('../src/runs.js');
+const { copyOf } = await import('../src/lab/copies.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -37,6 +36,19 @@ async function rests(id) {
 }
 const work = async (id, job) => { await ok('POST', `/api/projects/${id}/runs`, job); return rests(id); };
 const answer = async (id, ask, said) => { await ok('POST', `/api/projects/${id}/approval/${ask}`, said); return rests(id); };
+// They answer, and somebody presses Stop, or closes the app, while the picture is painted once more.
+const until = async (is) => { for (let i = 0; i < 600 && !is(); i += 1) await new Promise((r) => { setTimeout(r, 25); }); assert.ok(is()); };
+async function stopped(id, ask, said) {
+  const [from, usual] = [comfy.log.length, comfy.delay];
+  comfy.delay = 5000;
+  try {
+    await ok('POST', `/api/projects/${id}/approval/${ask}`, said);
+    await until(() => comfy.log.length > from);
+    stopRun(id);
+    await until(() => listRuns().find((r) => r.projectId === id)?.status === 'stopped');
+  } finally { comfy.delay = usual; }
+  return ok('GET', `/api/projects/${id}`);
+}
 const colour = (name, size = '300x400') => { const file = path.join(dir, `${name}-${size}.png`); if (!fs.existsSync(file)) assert.equal(spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=${name}:s=${size}`, '-frames:v', '1', file]).status, 0); return fs.readFileSync(file); };
 const told = (graph) => { const { inputs } = Object.values(graph).find((n) => n.inputs.prompt); return inputs; };
 const isClip = (graph) => /LTX|Video/i.test(JSON.stringify(Object.values(graph).map((n) => n.class_type)));
@@ -215,6 +227,42 @@ test('their own picture of a place is copied by the scenes, and another way for 
   assert.equal((await call('PUT', `/api/projects/${id}/approval/ways`, { all: { place: 'melt' } })).status, 400);
 });
 
+test('what they wanted to be different is still known after the work was stopped, and what they did not want is used by no scene', async () => {
+  const id = await planned();
+  const fern = await bring(id, 'Fern');
+  await work(id, { kind: 'pictures' });
+  let p = await answer(id, `way-${fern.id}`, { answer: 'adapt' });
+  const [{ id: ask, result }] = p.asks;
+  tools.setAnswer('Order: The dress is blue.\n{"looks": "a blue dress"}');
+  p = await stopped(id, ask, { answer: 'change', note: 'The dress is blue.' });
+  assert.deepEqual([p.asks, p.ordered, p.waiting?.kind], [[], 1, 'pictures'], 'the wish is not lost, and nothing is asked in the meantime');
+
+  // Whichever button they press then: it is drawn as they wanted it first, and the scenes wait for their yes to that.
+  let from = comfy.log.length;
+  p = await work(id, { kind: 'pictures' });
+  assert.deepEqual([asked(from).length, p.asks.map((a) => a.id), p.ordered], [1, [ask], 0]);
+  assert.deepEqual([p.asks[0].before.note, p.asks[0].result.url === result.url], ['The dress is blue.', false]);
+  assert.ok(p.scenes.every((s) => !currentPicture(getProject(id), s)));
+
+  // The same with the button that is there for it. When nothing is left to draw again, it says so.
+  p = await stopped(id, ask, { answer: 'again' });
+  assert.equal(p.ordered, 1);
+  from = comfy.log.length;
+  p = await work(id, { kind: 'redo' });
+  assert.deepEqual([asked(from).length, p.asks.map((a) => a.id), p.ordered], [1, [ask], 0]);
+  assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'redo' })).status, 409);
+
+  // The versions of an experiment begin with what they said yes to, and here something is still missing.
+  await stopped(id, ask, { answer: 'again' });
+  assert.equal(copyOf(getProject(id), { title: 'Another first line' }).approval.base, false);
+  // Whoever chooses that their own picture stays wants no other one any more.
+  await ok('PUT', `/api/projects/${id}/approval/ways`, { of: fern.id, way: 'preserve' });
+  from = comfy.log.length;
+  p = await work(id, { kind: 'pictures' });
+  assert.deepEqual([asked(from).length, p.ordered, p.asks.map((a) => a.about)], [3, 0, ['look', 'look']]);
+  assert.deepEqual(currentPicture(getProject(id), p.scenes[0]).made.from, [getProject(id).assets[0].file]);
+});
+
 test('a video about their picture asks what happens with it, and shows what was drawn from it', async () => {
   const start = async (look) => {
     const { id } = await ok('POST', '/api/projects', { idea: 'My friend becomes the king of the ducks', sceneCount: 3, options: { kind: 'star', look }, wait: true });
@@ -235,6 +283,10 @@ test('a video about their picture asks what happens with it, and shows what was 
   p = await answer(id, 'way-star', { answer: 'adapt' });
   assert.deepEqual([asked(from).length, p.asks.map((a) => a.id)], [1, ['master-star']], 'drawn once, and no shot yet');
   assert.match(told(asked(from)[0]).prompt, /^Turn the person in image 1 into an original made character/);
+  await stopped(id, 'master-star', { answer: 'again' });
+  from = comfy.log.length;
+  p = await work(id, { kind: 'video' });
+  assert.deepEqual([asked(from).length, p.asks.map((a) => a.id), p.ordered, p.waiting.kind], [1, ['master-star'], 0, 'video'], 'the shots still wait');
   const drawn = p.asks[0].result.url;
   from = comfy.log.length;
   p = await answer(id, 'master-star', { answer: 'change', note: 'His crown is made of gold.' });
@@ -287,6 +339,25 @@ test('a picture of the scene editor stands beside the ones from the library befo
   // A new picture is a new question.
   now = await work(id, { kind: 'picture', sceneId: p.scenes[0].id });
   assert.deepEqual([now.asks.length, now.waiting], [1, undefined]);
+  // They want something else in it, and that is stopped. The one they did not want doesn't move either, also when they press the button that films it.
+  const [{ id: ask, result }] = now.asks;
+  now = await stopped(id, ask, { answer: 'change', note: 'Moss wears a hat.' });
+  assert.deepEqual([now.asks, now.ordered], [[], 1]);
+  from = comfy.log.length;
+  now = await work(id, { kind: 'clip', sceneId: p.scenes[0].id });
+  assert.deepEqual([asked(from).length, asked(from).some(isClip), now.ordered, now.waiting], [1, false, 0, { kind: 'clip', sceneId: p.scenes[0].id, tries: 1, for: 'yes' }]);
+  assert.match(told(asked(from)[0]).prompt, /hat/);
+  assert.deepEqual([now.asks[0].before.note, now.asks[0].before.url, now.asks[0].result.url === result.url], ['Moss wears a hat.', result.url, false]);
+  // What they type at the picture itself afterwards takes the place of it. Painting it once more is all that the button for it does.
+  await stopped(id, ask, { answer: 'change', note: 'The bench is red.' });
+  from = comfy.log.length;
+  now = await work(id, { kind: 'picture', sceneId: p.scenes[0].id, instruction: 'The bench is blue.' });
+  assert.deepEqual([asked(from).length, now.ordered, now.asks.length], [1, 0, 1]);
+  assert.match(told(asked(from)[0]).prompt, /blue/);
+  await stopped(id, ask, { answer: 'again' });
+  from = comfy.log.length;
+  now = await work(id, { kind: 'picture', sceneId: p.scenes[0].id });
+  assert.deepEqual([asked(from).length, now.ordered, now.asks.length], [1, 0, 1]);
 });
 
 test('something of theirs that can not be used stops the scene and says why', async () => {

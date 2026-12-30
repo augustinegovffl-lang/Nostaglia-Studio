@@ -432,6 +432,7 @@ function toCompare({ projectId, sceneId }) {
 
 // Nothing goes on before somebody has answered. What is left to do then starts by itself after their last answer, see goesOn in src/approval.
 function pause(run) {
+  if (run.redoes) throw new Waits(); // what waited for them before still does
   const { projectId, then, count, ...job } = stillToDo(run) ?? {};
   const left = Object.fromEntries(Object.entries({ ...job, ...(['write', 'picture', 'clip'].includes(job.kind) && { then }), ...(job.kind === 'write' && { count }) }).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false && v !== 0));
   change(run, (p) => { p.waiting = { ...left, for: 'yes' }; });
@@ -454,13 +455,15 @@ async function drawnFirst(run, sceneId = null) {
   }
   if (waits(run, 'painted', sceneId)) pause(run);
 }
-// What somebody wanted to be different, or once more, after they had seen it. Afterwards they are asked about the new ones.
+// What somebody wanted to be different, or once more, after they had seen it. Afterwards they are asked about the new ones. Whoever the scenes copy comes
+// before the scenes.
 async function redo(run) {
-  run.redoes = true;
+  const { kind, sceneId, instruction } = run;
+  const itself = () => Object.assign(run, { kind, sceneId, instruction });
   for (;;) {
     letBy(run);
-    const project = change(run, (p) => { for (const o of [...orders(p)]) if (o.scene ? !p.scenes.some((s) => s.id === o.scene) : o.moment ? !isMeeting(p) : o.asset && !p.assets?.some((a) => a.id === o.asset)) orderDone(p, o); });
-    const [next] = orders(project);
+    const project = change(run, (p) => { for (const o of orders(p)) if (o.moment && !isMeeting(p)) orderDone(p, o); });
+    const next = orders(project).find((o) => o.star || o.asset) ?? orders(project)[0];
     run.total = run.done + orders(project).length;
     if (!next) return;
     const { note = '' } = next;
@@ -468,20 +471,35 @@ async function redo(run) {
     else if (next.asset) await redrawCharacter(run, needAsset(project, next.asset), { wish: note, anew: true });
     else if (next.moment) {
       Object.assign(run, { kind: 'meeting', sceneId: `again-${next.moment}` });
-      try { await meet(run); } finally { Object.assign(run, { kind: 'redo', sceneId: null }); }
+      try { await meet(run); } finally { itself(); }
     } else {
       const scene = project.scenes.find((s) => s.id === next.scene);
       if (note) corrected(project, scene.id, { files: filesNow(project, scene), field: 'visual', wish: note });
       Object.assign(run, { kind: 'picture', sceneId: scene.id, instruction: note });
-      try { await makePicture(run, scene.id, { ordered: true }); } finally { Object.assign(run, { kind: 'redo', sceneId: null, instruction: '' }); }
+      try { await makePicture(run, scene.id, { ordered: true }); } finally { itself(); }
     }
     change(run, (p) => orderDone(p, next));
     run.done += 1;
   }
 }
+// The same comes before everything that would copy, film or show the one they did not want. That is needed when the work on it was stopped, or the app was
+// closed, and they press another button afterwards. Gives true when nothing else is left to do for that button.
+const SHOWS = ['pictures', 'preview', 'video', 'picture', 'clip', 'join', 'take', 'fix', 'sizes', 'meeting'];
+async function orderedFirst(run) {
+  const { kind, sceneId } = run;
+  const look = () => orders(store.getProject(run.projectId));
+  const same = look().find((o) => (kind === 'star' ? o.star : kind === 'sheet' ? o.asset === sceneId : kind === 'picture' ? o.scene === sceneId : kind === 'meeting' && sceneId === `again-${o.moment}`));
+  // What they want now for that very picture takes the place of what they wanted before.
+  const newer = same && (run.instruction || run.spots || run.again || kind === 'meeting');
+  if (newer) change(run, (p) => orderDone(p, same));
+  if (!look().length || !(SHOWS.includes(kind) || (same && !newer)) || (kind === 'take' && ['join', 'finish', 'smooth'].includes(sceneId))) return false;
+  run.rest = stillToDo(run); // when the app is closed meanwhile, the whole job begins once more
+  try { await redo(run); } finally { Object.assign(run, { rest: undefined, done: 0, total: 0 }); }
+  return !!same && !newer && !run.ask && !run.compare && run.tries === 1;
+}
 
 async function work(run) {
-  if (run.kind === 'redo') return redo(run);
+  if (run.kind === 'redo') { run.redoes = true; return redo(run); }
   if (run.kind === 'own') return dress(run);
   if (run.kind === 'write') {
     const wrote = await write(run);
@@ -489,6 +507,7 @@ async function work(run) {
     run.kind = run.then;
     keepLine();
   }
+  if (await orderedFirst(run)) return;
   if (run.kind === 'fix') await fix(run);
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (isComposite(store.getProject(run.projectId).options)) return makeComposite(run);
