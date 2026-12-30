@@ -87,11 +87,30 @@ class Given:
         return self.sizes[size]
 
 
+def behind(who, vehicle, face, neck):
+    """Where nothing is shown of somebody who is turned towards the viewer, because they would come out behind their own seat, see seated() in
+    public/composite/engine.js: below their neck, where the picture itself doesn't show them, when a part of the vehicle is between that point and them, and
+    not right above their own shoulder. who, vehicle: how much of each is at every point, from 0 to 1. face, neck: how far to the right the middle of their
+    face is, and how far down their head goes, in parts of the picture."""
+    high, wide = who.shape
+    what = np.where(vehicle > 0.5, 1, np.where(who > 0.5, -1, 0)).astype(np.int8)  # 1 for the vehicle, -1 for them
+    aside, below = np.zeros_like(what), np.zeros_like(what)  # what comes first on the way to the middle of their face, and on the way down
+    middle = int(np.clip(round(face * wide), 0, wide - 1))
+    for step in (1, -1):
+        for x in range(middle + step, wide if step > 0 else -1, step):
+            aside[:, x] = np.where(what[:, x - step] != 0, what[:, x - step], aside[:, x - step])
+    for y in range(high - 2, -1, -1):
+        below[y] = np.where(what[y + 1] != 0, what[y + 1], below[y + 1])
+    out = (who < 0.5) & (aside > 0) & (below >= 0)
+    out[:int(np.clip(neck, 0, 1) * high)] = False
+    return out
+
+
 def alone(image, seated):
-    """Whoever sits in a vehicle, out of the picture of both of them: how much of them is seen at each of its points, and where the vehicle, or the line below
-    which nothing of them is seen, is in front of them, both from 0 to 255. seated: {"who", "in", "cut", "front"}, the files of the two and where they are in
-    the picture, see sitting() in src/sight/given.js. When one of the two files was changed since then, the picture isn't made of them any more, and then
-    nobody knows what belongs to whom."""
+    """Whoever sits in a vehicle, out of the picture of both of them: how much of them is seen at each of its points, and where they are hidden by the vehicle,
+    by the line below which nothing of them is seen, or by their own seat, see behind(), both from 0 to 255. seated: {"who", "in", "cut", "front", "face",
+    "neck"}, the files of the two and where they are in the picture, see sitting() in src/sight/given.js. When one of the two files was changed since then, the
+    picture isn't made of them any more, and then nobody knows what belongs to whom."""
     high, wide = image.shape[:2]
 
     def laid(one):
@@ -110,6 +129,8 @@ def alone(image, seated):
         raise ValueError("nothing is seen of whoever sits in it")
     if np.abs(image[sure][:, :3].astype(np.float32) - who[sure][:, :3]).mean() > SAME:
         raise ValueError("the picture isn't made of these two any more")
+    if not seated.get("front"):
+        hidden[behind(who[..., 3] / 255, vehicle[..., 3] / 255, seated["face"], seated["neck"])] = 1
     return seen.astype(np.uint8), (hidden * 255).astype(np.uint8)
 
 

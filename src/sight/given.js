@@ -82,13 +82,14 @@ function inFront(plan, thing, t, corners, { alone = false } = {}) {
 
 // Whoever sits in a vehicle is compared as a part of the picture of both of them, as long as that is seen and they are in it as it shows them. A viewer who stands
 // beside it sees them turned, see towards.js, or so large that most of the vehicle is outside of the picture. Then they are compared on their own.
-// Gives { who, in, cut, front, box }, all of it in parts of the picture of both, or null when nobody sits in it:
-//   who, in   their file and the one of the vehicle, each { file, rows }, and cut and front, see layersIn       box   the part in which they are seen
+// Gives { who, in, cut, front, face, neck, box }, all of it in parts of the picture of both, or null when nobody sits in it:
+//   who, in   their file and the one of the vehicle, each { file, rows }, and cut, front and neck, see layersIn       box   the part in which they are seen
+//   face      how far to the right the middle of their face is
 function sitting(project, asset) {
   const at = layersIn(asset);
   if (!at) return null;
   const [who, ride] = ['who', 'in'].map((part) => ({ file: path.join(kitDir(store.projectDir(project.id), asset.id), asset.layers[part].file), rows: at[part] }));
-  return { who, in: ride, cut: at.cut, front: at.front, box: at.box };
+  return { who, in: ride, cut: at.cut, front: at.front, face: at.face[0], neck: at.neck, box: at.box };
 }
 const outline = ([left, top, right, bottom]) => [[left, top], [right, top], [right, bottom], [left, bottom]];
 
