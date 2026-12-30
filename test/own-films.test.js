@@ -220,7 +220,7 @@ test('somebody whom the video AI brings in is noticed next to the picture that t
   tools.setEyes([right, twice], { by: { '1 first': right }, then: [[right, right]] });
   comfy.log.length = 0;
   const { job } = await ok('POST', `/api/projects/${own.id}/filmed`, { way: 'ai', madeUp: true });
-  const { project, report } = finished(await over(job));
+  const { project, report } = finished(await agreed(job)); // its first picture is shown beside the original, and nothing is filmed before a yes
   tools.setEyes(Array(8).fill({ ...right, things: ['yes'] }));
   assert.equal(project.scenes.length, 2);
   const repairs = all('SELECT * FROM repairs WHERE project = ?', project.id);
