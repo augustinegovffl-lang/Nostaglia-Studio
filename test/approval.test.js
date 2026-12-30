@@ -11,6 +11,7 @@ const { base, comfy, call, ok, painted, add } = await ownLibrary(test);
 const { asksOf, whatGoesIn } = await import('../src/approval/index.js');
 const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn } = await import('../src/approval/look.js');
 const { piecesOfFiles } = await import('../src/approval/pieces.js');
+const { eyesAtTime, seedOf } = await import('../public/composite/eyes.js');
 const { planOf } = await import('../public/composite/plan.js');
 const { drawnKey } = await import('../src/composite/film.js');
 const { needProfile } = await import('../src/library.js');
@@ -152,13 +153,17 @@ test('every scene is asked about once, all of them before the first is filmed, a
   one.composite.things[1].from = 0.6;
   p.scenes.push({ ...structuredClone(one), id: crypto.randomUUID(), title: 'Another one' });
   p.scenes[1].composite.things.pop();
+  p.scenes[1].composite.things[0].from = 0.5;
   saveProject(p);
   let now = await film(id);
   assert.deepEqual(now.asks.map((a) => a.scene), p.scenes.map((s) => s.id));
   // Fern is not in the first picture yet, so there is one more, from the moment at which she can be seen.
   const [first, second] = now.asks;
-  assert.deepEqual([first.result.more.map((m) => m.shows), second.result.more], [[['Fern']], []]);
+  assert.deepEqual([first.result.at, first.result.more.map((m) => m.shows)], [0, [['Fern']]]);
   assert.ok(first.result.more[0].at >= 0.6);
+  // The other scene begins with an empty hill. The large picture is the one with Elias in it, and the empty one stands beside it.
+  assert.ok(second.result.at >= 0.5, `${second.result.at} s`);
+  assert.deepEqual(second.result.more.map((m) => [m.at, m.shows]), [[0, []]]);
   await ok('POST', `/api/projects/${id}/approval/${first.id}`, { answer: 'yes' });
   now = await rests(id);
   assert.deepEqual([now.asks.length, now.exports.length, now.waiting?.for], [1, 0, 'yes'], 'the other one still waits');
@@ -274,6 +279,22 @@ test('a face whose eyes are to look elsewhere is shown beside the original, and 
   // Nobody can see it when the face is outside of the picture, and the question says so.
   const [far, one] = scene((c, robin) => { robin.eyes = { keys: [{ t: 0.3, x: 1, y: 0 }] }; robin.tall = 7; robin.keys[0].far = 1.6; });
   assert.match(oddIn(far, one).map((o) => o.text).join(' '), /The eyes of Robin look elsewhere in this scene, but they are outside of the picture then, so nobody sees it\./);
+
+  // No picture is taken while somebody blinks: not of a long look, and not of somebody else who is only seen later.
+  const closed = [];
+  for (let from = 0.5; from < 8; from += 0.2) {
+    const [q, one2] = scene((c, robin, lamp) => {
+      Object.assign(c, { seconds: 12, camera: { kind: 'you' }, you: does({ what: 'wait', seconds: 1 }) });
+      robin.eyes = { blinks: true, keys: [{ t: from, x: 1, y: 0 }] };
+      lamp.keys = [{ t: from, side: 9, far: 5 }, { t: from + 0.3, side: 0.8, far: 3 }, { t: from + 2.4, side: 0.8, far: 3 }, { t: from + 2.6, side: 9, far: 5 }];
+    });
+    const plan = planOf(q, one2.composite);
+    const at = momentsOf(plan).moments;
+    assert.deepEqual([at.flatMap((m) => m.shows), at.flatMap((m) => m.looks ?? [])], [['Robin', 'Old lamp'], ['Robin']]);
+    const [robin] = plan.things;
+    closed.push(...at.filter((m) => eyesAtTime(robin.eyes, plan.assets[robin.asset].eyes, m.at, { seed: seedOf(robin.id) })[0].lid > 0));
+  }
+  assert.deepEqual(closed, []);
 
   // Drawn for real, and what a yes is good for.
   const id = await video([who.robin]);

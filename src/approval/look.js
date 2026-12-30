@@ -25,7 +25,7 @@ import { stateOf } from '../review.js';
 import { mediaDir } from '../shot-files.js';
 import { dataDir, newId, readJson } from '../storage.js';
 import { fingerprint } from '../storyboard.js';
-import { eyesAway, looksAway, paintedHere, planNow } from './does.js';
+import { blinksThen, eyesAway, looksAway, paintedHere, planNow } from './does.js';
 
 const ASPECT = FILM.width / FILM.height;
 const MOST_MORE = 3; // pictures of later moments
@@ -101,9 +101,11 @@ const eyesIn = (plan, thing, t) => { const at = eyesSeen(plan, thing, t, ASPECT)
 // seconds of those. Null when they never do so, and undefined when they do while nobody can see them.
 function whenAway(plan, thing, shown) {
   const worth = (t) => Math.min(1.5, eyesAway(thing, plan.assets[thing.asset], t)) * eyesIn(plan, thing, t);
-  const all = Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.125)) }, (_, i) => i * 0.125).filter((t) => eyesAway(thing, plan.assets[thing.asset], t) > 0).map((t) => [t, worth(t)]);
+  const all = Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.125)) }, (_, i) => i * 0.125).filter((t) => eyesAway(thing, plan.assets[thing.asset], t) > 0);
   if (!all.length) return null;
-  const [at, best] = all.reduce((a, b) => (b[1] > a[1] + 1e-6 ? b : a));
+  const bestOf = (times) => times.map((t) => [t, worth(t)]).reduce((a, b) => (b[1] > a[1] + 1e-6 ? b : a), [0, 0]);
+  const open = bestOf(all.filter((t) => !blinksThen(plan, t)));
+  const [at, best] = open[1] > 0 ? open : bestOf(all);
   return best > 0 ? shown.find((t) => worth(t) > 0.5 * best) ?? at : undefined;
 }
 // When the eyes are closest to the spot from which the place was painted once more, see paintedHere in does.js.
@@ -152,8 +154,8 @@ function findMoments(plan) {
     (one.looks ??= []).push(x.name);
   }
   const most = MOST_MORE + moments.length - 1;
-  // The moment in which most of them are seen well, and of those the one that shows them best.
-  const worth = ({ now }) => left.filter(isWell(now)).length + left.reduce((n, x) => n + (now[x.id] ?? 0), 0) / 100;
+  // The moment in which most of them are seen well, and of those the one that shows them best. Only when there is no other, one in which somebody blinks.
+  const worth = ({ t, now }) => (left.filter(isWell(now)).length + left.reduce((n, x) => n + (now[x.id] ?? 0), 0) / 100) * (blinksThen(plan, t) ? 0.1 : 1);
   while (left.length && moments.length <= most) {
     const { t } = all.reduce((a, b) => (worth(b) > worth(a) + 1e-6 ? b : a));
     moments.push({ at: Math.round(t * 100) / 100, shows: shownAt(t) });
@@ -197,10 +199,12 @@ export function onlyGoesOn(project, scene) {
 export async function drawLook(project, scene, { check = () => {} } = {}) {
   const [key, eyes] = [lookKey(project, scene), eyesTold(project, scene)];
   const { moments } = momentsOf(planNow(project, scene));
+  // The first one is shown large. When a scene begins with an empty view, that is the moment in which somebody comes into it.
+  const large = moments.find((m) => m.shows.length) ?? moments[0];
   const name = `look-${scene.id.slice(0, 8)}-${newId().slice(0, 8)}`;
   const pictures = [];
   try {
-    for (const [i, { at, shows, looks, anew }] of moments.entries()) {
+    for (const [i, { at, shows, looks, anew }] of [large, ...moments.filter((m) => m !== large)].entries()) {
       check();
       const file = `${name}-${i + 1}.png`;
       pictures.push({ at, file, shows, ...(looks && { looks }), ...(anew && { anew }) });

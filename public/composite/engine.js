@@ -7,7 +7,7 @@
 // put into comes out exactly as it went in.
 import * as THREE from 'three';
 import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, kindsAre, smaller, surroundings, TURNS } from './surroundings.js';
-import { EYES, eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
+import { EYES, eyesAtTime, eyesWithin, MOST_EYES, piecesOf, seedOf } from './eyes.js';
 import { levelAt } from './along.js';
 import { driveOf, dustOf, shownFrom } from './drive.js';
 import { dustIn } from './dust.js';
@@ -1312,7 +1312,6 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.eyeMore.value[i].set(piece.span, thick * THREE.MathUtils.smoothstep(e.lid, 0, 0.12), 0.35 * e.lid * thick);
     }
   }
-  const seedOf = (id) => [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 97;
 
   // How much more light the eyes of the viewer let in right now, see dark.js.
   function usedNow(t) {
