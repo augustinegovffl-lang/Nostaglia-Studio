@@ -11,6 +11,7 @@ const { base, comfy, call, ok, painted, add } = await ownLibrary(test);
 const { asksOf, whatGoesIn } = await import('../src/approval/index.js');
 const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn } = await import('../src/approval/look.js');
 const { piecesOfFiles } = await import('../src/approval/pieces.js');
+const { eyesAtTime, seedOf } = await import('../public/composite/eyes.js');
 const { planOf } = await import('../public/composite/plan.js');
 const { drawnKey } = await import('../src/composite/film.js');
 const { needProfile } = await import('../src/library.js');
@@ -152,13 +153,17 @@ test('every scene is asked about once, all of them before the first is filmed, a
   one.composite.things[1].from = 0.6;
   p.scenes.push({ ...structuredClone(one), id: crypto.randomUUID(), title: 'Another one' });
   p.scenes[1].composite.things.pop();
+  p.scenes[1].composite.things[0].from = 0.5;
   saveProject(p);
   let now = await film(id);
   assert.deepEqual(now.asks.map((a) => a.scene), p.scenes.map((s) => s.id));
   // Fern is not in the first picture yet, so there is one more, from the moment at which she can be seen.
   const [first, second] = now.asks;
-  assert.deepEqual([first.result.more.map((m) => m.shows), second.result.more], [[['Fern']], []]);
+  assert.deepEqual([first.result.at, first.result.more.map((m) => m.shows)], [0, [['Fern']]]);
   assert.ok(first.result.more[0].at >= 0.6);
+  // The other scene begins with an empty hill. The large picture is the one with Elias in it, and the empty one stands beside it.
+  assert.ok(second.result.at >= 0.5, `${second.result.at} s`);
+  assert.deepEqual(second.result.more.map((m) => [m.at, m.shows]), [[0, []]]);
   await ok('POST', `/api/projects/${id}/approval/${first.id}`, { answer: 'yes' });
   now = await rests(id);
   assert.deepEqual([now.asks.length, now.exports.length, now.waiting?.for], [1, 0, 'yes'], 'the other one still waits');
@@ -182,6 +187,11 @@ test('whoever can hardly be seen is named, and what the picture leaves out is no
   const { moments, never } = momentsOf(plan([thing('Elias', 0), thing('Fern', -9, { keys: [{ t: 0, side: -9, far: 5 }, { t: 3, side: -0.5, far: 5 }] }), thing('Robin', 30)]));
   assert.deepEqual([moments.map((m) => m.shows), never], [[['Elias'], ['Fern']], ['Robin']]);
   assert.ok(moments[1].at > 1.5, `${moments[1].at} s`);
+  // Whoever is only a small spot in the first picture and comes close later is shown there as well, once.
+  const comes = momentsOf(plan([thing('Elias', 0), thing('Fern', 1, { keys: [{ t: 0, side: 1, far: 24 }, { t: 3, side: 0.6, far: 3 }] })])).moments;
+  assert.deepEqual(comes.map((m) => m.shows), [['Elias', 'Fern'], ['Fern']]);
+  assert.ok(comes[1].at >= 2.5, `${comes[1].at} s`);
+  assert.equal(momentsOf(plan([thing('Elias', 0), thing('Fern', 1, { keys: [{ t: 0, side: 1, far: 24 }] })])).moments.length, 1, 'who stays far away is not seen better in another picture');
   // Who stands so close that they reach out of the picture on all sides fills it, and nobody would say that they can't be seen.
   assert.deepEqual(momentsOf(plan([thing('Elias', 0, { tall: 4, keys: [{ t: 0, side: 0, far: 1.2 }] })])).never, []);
 });
@@ -230,6 +240,32 @@ test('what is said about a picture is what the scene does with it, also when the
   for (const words of ['It is tilted by 8.5°, because the ground rises there.', 'It is turned in depth by 20°, so it looks narrower than in your file.', 'It leans 5° back and 3° to the left.', 'It is a little softer than in your file.', 'The ground hides its lowest 5 cm.', 'It is mirrored in the wet ground.']) assert.ok(stands.includes(words), `${words} is missing in: ${stands}`);
 });
 
+test('a question is worked out once, and again as soon as anything in the scene or about its files is another', { skip: noBrowser }, async () => {
+  const { planNow } = await import('../src/approval/does.js');
+  const { viewKey } = await import('../public/composite/nearer.js');
+  const scene = await sceneWith();
+  const [now, one] = scene();
+  const plan = planNow(now, one);
+  assert.deepEqual(plan, planOf(now, one.composite));
+  assert.equal(planNow(...scene()), plan, 'the same scene, loaded once more');
+  const edits = {
+    'a size': (c, robin) => { robin.tall += 0.1; },
+    'the name of a file': (c, robin, lamp, q) => { q.kit[lamp.asset].name = 'Another lamp'; },
+    'marked eyes': (c, robin, lamp, q) => { q.kit[robin.asset].eyes[0].x += 0.01; },
+    'more pictures of the place': (c, robin, lamp, q) => { q.kit[c.background.asset].nearer = [{ file: 'nearer-1.webp', x: 0, y: 0, z: 2, yaw: 0, pitch: -10, fov: 84, of: viewKey(c) }]; },
+    'the same video as a copy': (c, robin, lamp, q) => { q.id = crypto.randomUUID(); },
+  };
+  for (const [what, edit] of Object.entries(edits)) {
+    const [q, other] = scene(edit);
+    assert.notDeepEqual(planNow(q, other), plan, what);
+    assert.deepEqual(planNow(q, other), planOf(q, other.composite), what);
+  }
+  // Whoever changes the video afterwards doesn't change what was worked out for the one before.
+  now.kit[one.composite.things[0].asset].eyes[0].x = 0;
+  assert.equal(planNow(...scene()), plan);
+  assert.deepEqual(plan, planOf(...scene().map((x, i) => (i ? x.composite : x))));
+});
+
 test('a face whose eyes are to look elsewhere is shown beside the original, and a yes to the usual face is none to that', { skip: noBrowser }, async () => {
   const scene = await sceneWith();
   const glance = (seconds, at = 'left', wait = 1) => (c, robin) => { c.camera = { kind: 'you' }; c.seconds = 6; c.you = does({ what: 'wait', seconds: wait }, { what: 'looks', thing: robin.id, at, seconds }, { what: 'looks', thing: robin.id, at: 'ahead', seconds: 0.5 }); };
@@ -243,6 +279,22 @@ test('a face whose eyes are to look elsewhere is shown beside the original, and 
   // Nobody can see it when the face is outside of the picture, and the question says so.
   const [far, one] = scene((c, robin) => { robin.eyes = { keys: [{ t: 0.3, x: 1, y: 0 }] }; robin.tall = 7; robin.keys[0].far = 1.6; });
   assert.match(oddIn(far, one).map((o) => o.text).join(' '), /The eyes of Robin look elsewhere in this scene, but they are outside of the picture then, so nobody sees it\./);
+
+  // No picture is taken while somebody blinks: not of a long look, and not of somebody else who is only seen later.
+  const closed = [];
+  for (let from = 0.5; from < 8; from += 0.2) {
+    const [q, one2] = scene((c, robin, lamp) => {
+      Object.assign(c, { seconds: 12, camera: { kind: 'you' }, you: does({ what: 'wait', seconds: 1 }) });
+      robin.eyes = { blinks: true, keys: [{ t: from, x: 1, y: 0 }] };
+      lamp.keys = [{ t: from, side: 9, far: 5 }, { t: from + 0.3, side: 0.8, far: 3 }, { t: from + 2.4, side: 0.8, far: 3 }, { t: from + 2.6, side: 9, far: 5 }];
+    });
+    const plan = planOf(q, one2.composite);
+    const at = momentsOf(plan).moments;
+    assert.deepEqual([at.flatMap((m) => m.shows), at.flatMap((m) => m.looks ?? [])], [['Robin', 'Old lamp'], ['Robin']]);
+    const [robin] = plan.things;
+    closed.push(...at.filter((m) => eyesAtTime(robin.eyes, plan.assets[robin.asset].eyes, m.at, { seed: seedOf(robin.id) })[0].lid > 0));
+  }
+  assert.deepEqual(closed, []);
 
   // Drawn for real, and what a yes is good for.
   const id = await video([who.robin]);
@@ -263,6 +315,70 @@ test('a face whose eyes are to look elsewhere is shown beside the original, and 
   p = await edit((c) => { c.you = does({ what: 'wait', seconds: 2 }); });
   assert.ok(hasYes(p, p.scenes[0]), 'and the face as it is in the file was seen as well');
   assert.equal(currentLook(p, p.scenes[0]), null, 'but its pictures show something that is not in the scene any more');
+});
+
+test('in a film with a plan, a scene that only goes on from one with a yes isn\'t asked about beforehand, and what is seen for the first time is', { skip: noBrowser }, async () => {
+  const { onwardFrom } = await import('../public/composite/onward.js');
+  const { compositeKey } = await import('../src/composite/film.js');
+  const { say } = await import('../src/review.js');
+  const { addVersion, mediaDir } = await import('../src/shot-files.js');
+  const id = await video([who.robin, who.lamp]);
+  const p = getProject(id);
+  const [robin, lamp] = p.scenes[0].composite.things;
+  p.direction = { id: 'stranded', driver: robin.asset };
+  // The lamp stands far out at the side. It is there from the beginning, but nobody sees it before they turn their head.
+  lamp.keys = [{ t: 0, side: 9, far: 5 }];
+  const plays = (scene, ...all) => Object.assign(scene.composite, { seconds: 4, camera: { kind: 'you' }, you: { ...scene.composite.you, ...does(...all) } });
+  plays(p.scenes[0], { what: 'wait', seconds: 1 });
+  const next = (...all) => { const last = p.scenes.at(-1); const scene = { ...structuredClone(last), id: crypto.randomUUID(), title: `Scene ${p.scenes.length + 1}`, composite: onwardFrom(p, last.composite) }; plays(scene, ...all); p.scenes.push(scene); };
+  // Somebody has seen a finished scene and says yes to it. In here that is a file with nothing in it.
+  const kept = (n) => {
+    const scene = p.scenes[n - 1];
+    const file = `clip-${n}.mp4`;
+    fs.mkdirSync(mediaDir(id), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir(id), file), 'made');
+    addVersion(p, scene.id, 'clip', { key: compositeKey(p, scene), drawn: drawnKey(p, scene), file, seconds: 4 });
+    say(p, scene, { state: 'kept' });
+  };
+  const asks = (n, edit = () => {}) => { const q = structuredClone(p); const scene = q.scenes[n - 1]; edit(scene.composite.things, scene, q); return !hasYes(q, scene); };
+  next({ what: 'wait', seconds: 1 });
+  assert.deepEqual([asks(1), asks(2)], [true, true], 'nobody has seen the scene before it yet');
+  kept(1);
+  assert.equal(asks(2), false, 'it begins with the picture on which that one ended, and everybody in it was seen there');
+  assert.equal(asks(2, (things, scene, q) => { delete q.direction; }), true, 'without a plan nobody looks at every scene, so each one is asked about');
+  assert.equal(asks(2, (things, scene, q) => { q.review[q.scenes[0].id].state = 'wrong'; }), true, 'the yes to the one before was taken back');
+  assert.equal(asks(2, ([x]) => { x.tall *= 1.1; }), true, 'somebody is larger all at once');
+  assert.equal(asks(2, (things, scene) => { scene.composite.light = { ...scene.composite.light, much: 0.2 }; }), true, 'the light is another one');
+  assert.equal(asks(2, (things, scene, q) => { q.kit[robin.asset].made = { file: 'in-another-style.png' }; }), true, 'the drawing itself is another one, in the scene before too');
+  const aside = ([x]) => { x.eyes = { keys: [{ t: 1, x: 1, y: 0 }, { t: 2 }] }; };
+  assert.equal(asks(2, aside), true, 'the eyes have not looked elsewhere before');
+  assert.equal(asks(2, (things, scene) => plays(scene, { what: 'look', to: lamp.id, seconds: 2 })), true, 'the lamp is seen for the first time');
+  // What was seen in a scene with a yes is known from then on, a look to the side too.
+  aside(p.scenes[1].composite.things);
+  kept(2);
+  next({ what: 'wait', seconds: 1 });
+  assert.deepEqual([asks(3), asks(3, aside)], [false, false]);
+  plays(p.scenes[2], { what: 'look', to: lamp.id, seconds: 2 });
+  assert.equal(asks(3), true);
+  kept(3);
+  next({ what: 'wait', seconds: 1 });
+  assert.equal(asks(4), false);
+  // Somebody who was only a small spot far away has not really been seen yet.
+  const [first] = p.scenes;
+  const all = p.scenes.splice(1);
+  first.composite.things[1].keys = [{ t: 0, side: 0.6, far: 9 }];
+  kept(1);
+  next({ what: 'wait', seconds: 1 });
+  assert.equal(asks(2), false, 'it stays as far away as it was');
+  plays(p.scenes[1], { what: 'walk', to: lamp.id }).seconds = 9;
+  assert.equal(asks(2), true, 'here one gets close to it');
+  assert.deepEqual(momentsOf(planOf(p, p.scenes[1].composite)).moments.at(-1).shows, ['Old lamp'], 'and that is what the question shows');
+  Object.assign(first.composite.things[1], all[0].composite.things[1], { keys: [{ t: 0, side: 9, far: 5 }] });
+  p.scenes.splice(1, 1, ...all);
+  kept(1);
+  saveProject(p);
+  await runFor(id, { kind: 'pictures' });
+  assert.deepEqual([asksOf(getProject(id)).length, looksIn(id), getProject(id).waiting ?? null], [0, 0, null], 'so nothing is drawn for a question, and nothing waits');
 });
 
 test('a place that an AI has painted once more from another spot belongs to the yes, and so does where the eyes begin', { skip: noBrowser }, async () => {

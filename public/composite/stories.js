@@ -11,17 +11,28 @@ import { endsOf } from './you.js';
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
 // A scene that needs something which isn't there gives none. Nobody dawdles in it: each of these scenes is over as soon as everything in it has happened, and
 // the next one begins from there, so all of them together are one single movement.
+//
+// say: here the words of the viewer have their place, if there are any in this scene. As long as somebody has written none, it takes no time.
 const REST = 0.1; // seconds before the first step, and after the last one
+const USUAL_REST = 0.6; // what a scene has after its last step otherwise, see you.js
 const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
+const POURS = 2.4; // seconds that the can is held tipped, long enough to look up at who sits there
+const SAY = { what: 'say', wait: false };
 const STORIES = {
   stranded: [
     { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
-    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [{ what: 'walk', to: who, near }] },
-    { name: 'The can', key: 'take', does: ({ can }) => can && [{ what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
-    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'pour', thing: can, to: who, pace: BRISK }] },
+    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near }] },
+    { name: 'The can', key: 'take', does: ({ can }) => can && [{ what: 'look', to: can, seconds: 0.8 }, SAY, { what: 'take', thing: can }] },
+    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS }] },
     // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
     // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
-    { name: 'The engine', key: 'starts', does: ({ who, back }) => who && [{ what: 'back', to: back, thing: who, pace: 1.15 }, { what: 'starts', thing: who, seconds: 1.1, early: 0.6 }, { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 }] },
+    {
+      name: 'The engine', key: 'starts',
+      does: ({ who, back }) => who && [
+        { what: 'back', to: back, thing: who, pace: 1.15 }, { what: 'starts', thing: who, seconds: 1.1, early: 0.6 },
+        { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 },
+      ],
+    },
     // Up the hill and over its top, then three seconds of the empty place, and two in which it gets dark.
     { name: 'It drives away', key: 'drives', does: ({ who, road }) => who && [{ what: 'drives', thing: who, ...(road ? { way: 'road', pace: 4.5 } : { way: 'right' }) }, { what: 'wait', seconds: 5.2 }], fade: { out: 2 } },
   ],
@@ -50,11 +61,12 @@ export function nextOfStory(project) {
   if (!next) return null;
   const { does, fade } = STORIES[project.direction.id][next.at];
   const from = onwardFrom(project, project.scenes.at(-1).composite);
-  const made = (more) => cleanScene({ ...from, seconds: 60, ...(fade && { fade }), camera: { ...from.camera, kind: 'you' }, you: { ...from.you, wait: REST, does: does({ ...partsOf(project), ...more }).map((d, i) => ({ id: `s${next.n}-${i + 1}`, ...d })) } });
+  const made = (more) => cleanScene({ ...from, seconds: 60, ...(fade && { fade }), camera: { ...from.camera, kind: 'you' }, you: { ...from.you, wait: REST, stay: (fade ? 0 : REST) - USUAL_REST, does: does({ ...partsOf(project), ...more }).map((d, i) => ({ id: `s${next.n}-${i + 1}`, ...d })) } });
   const near = STORIES[project.direction.id][next.at].key === 'walk' ? stopsAt(project, made) : undefined;
   const composite = made({ near, back: awayFrom(project, from) });
-  composite.seconds = Math.ceil((Math.max(...planOf(project, composite).you.does.map((d) => d.to)) + (fade ? 0 : REST)) * 20) / 20;
-  return { title: next.name, composite: cleanScene(composite) };
+  const { seconds, says } = planOf(project, composite).you;
+  composite.seconds = Math.ceil(seconds * 20) / 20;
+  return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
 }
 // ---------- When an earlier scene was changed afterwards ----------
 const apart = (a, b, keys, most) => keys.some((k) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) > most);

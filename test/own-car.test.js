@@ -61,7 +61,9 @@ test('the first moment is seen from the seat exactly as the background was, at e
 });
 
 test('the left door is the right one in a mirror', () => {
-  const [a, b] = ['right', 'left'].map((side) => planned(OUT, { side }));
+  // Whoever is met stands on the other side then, because the eyes go to them as soon as one is out of the car.
+  const other = [CAN, CART].map((x) => ({ ...x, keys: x.keys.map((k) => ({ ...k, side: -k.side })) }));
+  const [a, b] = [planned(OUT, { side: 'right' }), planned(OUT, { side: 'left', things: other })];
   for (let t = 1.2; t < a.you.seconds; t += 0.31) {
     const [p, q] = [eyesOf(a, t), eyesOf(b, t)];
     // Only the life in the movement, such as the breath, isn't mirrored.

@@ -1,13 +1,15 @@
 // Where scenes are put together from somebody's own files: a background, and characters, vehicles and objects in front of it. What is on screen is
 // the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
-import { aboardWindow, putAboard } from './aboard-window.js';
+import { aboardWindow, markEyesAboard, putAboard } from './aboard-window.js';
 import { brushWindow } from './brush.js';
 import { horizonIn, levelAt, movesItself, stayBehind, takeOf, tipFor } from './composite/along.js';
+import { guessCap } from './composite/cap.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
 import { CAMERAS, clamp, focal, RAD, seenAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } from './composite/moves.js';
 import { cleanScene, farOf, joinFilm, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
+import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { goesOn, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
@@ -104,8 +106,10 @@ export function composerPage(box, hooks) {
     keep(s, after);
   }
   function keep(s, composite) {
+    const was = s.composite;
     s.composite = composite;
     s.durationSec = composite.seconds;
+    alikeEverywhere(was);
     const { you: told } = planNow();
     if (told?.says !== undefined) s.sayAt = two(told.says + 0.1);
     const lasts = strip.querySelector(`[data-scene="${s.id}"] .hint`);
@@ -126,6 +130,24 @@ export function composerPage(box, hooks) {
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite)); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
+  // The cap on the tank of a vehicle, and how whoever sits in it is seen from beside it, are the same in all scenes, so that nothing changes where one goes on
+  // from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
+  function alikeEverywhere(was) {
+    for (const x of c().things) {
+      const before = was.things.find((y) => y.id === x.id);
+      const other = before ? ['cap', 'flat'].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(x[k])) : [];
+      for (const s of other.length ? project().scenes : []) {
+        const same = s === scene() ? null : s.composite?.things.find((y) => y.id === x.id && y.asset === x.asset);
+        const seen = same ? other.filter((k) => k !== 'flat' || isTurned(planOf(project(), s.composite), same)) : [];
+        const also = (d) => { const y = d.things.find((z) => z.id === x.id); for (const k of y ? seen : []) y[k] = x[k]; return d; };
+        if (!seen.length) continue;
+        also(s.composite);
+        // A step back in that scene doesn't bring the old one back.
+        const steps = past.get(s.id);
+        if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => JSON.stringify(also(JSON.parse(text))));
+      }
+    }
+  }
   function step(back) {
     const s = scene();
     const steps = past.get(s.id);
@@ -582,7 +604,7 @@ export function composerPage(box, hooks) {
       ...[settling() ? null : you.buttonsWith(x.id)].filter(Boolean),
       ...(x.by ? [el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${nameOf(x.by.who)} has had it in the hand since the scene before, and takes it along.` }), button('Put it on the ground', () => { editThing(takeAway); fresh(); draw(); }, { class: 'quiet' })])] : []),
       el('div', { class: 'row' }, [
-        a.joined ? button('Change how they sit in it', safely(() => seatAnew(x, a)), { class: 'primary' }) : null,
+        a.joined ? button('Change how they sit in it', safely(() => seatAnew(x, a))) : null,
         button('Use another file of it', () => chooseFrom(`Another file for ${x.name}`, 'Use this one', a.from?.type ?? null, async ({ profile, asset }) => { await ask('swap', { thing: x.id, profile, asset }); draw(); })),
         a.newer ? button('Take the newest version', safely(async () => { await ask('fresh', { asset: a.id }); draw(); }), { title: 'You have changed this file in the library since it came into this video' }) : null,
       ].filter(Boolean)),
@@ -627,6 +649,7 @@ export function composerPage(box, hooks) {
         el('p', { class: 'hint', textContent: 'One single picture can\'t move its arms or legs. For that it needs several pictures (a sprite sheet or numbered pictures), a film with transparency, or a 3D file. Add one to it in your library, then press "Use another file of it".' }),
       ].filter(Boolean))]),
       ...(a.kind === 'picture' && a.from && a.from.type !== 'place' ? [fold('eyes', 'Its eyes', eyesInShort(x, a), () => eyeParts(x, a))] : []),
+      ...(a.kind === 'picture' && (x.cap || a.from?.type === 'vehicle') ? [fold('cap', 'Its fuel cap', x.cap ? 'A small black one, laid over it' : 'None', () => you.capParts(x.id))] : []),
     );
   }
   // ---------- Size, place, perspective, light, shadow and depth of whoever is selected ----------
@@ -665,7 +688,8 @@ export function composerPage(box, hooks) {
           slider('Turned in depth', x.yaw ?? 0, [-60, 60, 1], set('yaw', 0), { as: (v) => (!v ? 'Straight to you' : `Its ${v > 0 ? 'right' : 'left'} side ${degrees(v)} further away`) }),
           slider('It leans back or forward', x.tip ?? 0, [-30, 30, 0.5], set('tip', 0), { as: (v) => (!v ? 'Upright' : `${degrees(v)} ${v > 0 ? 'back' : 'towards you'}`) }),
           slider('It leans to the side', x.lean ?? 0, [-45, 45, 0.5], set('lean', 0), { as: (v) => (!v ? 'Not at all' : `${degrees(v)} to the ${v > 0 ? 'right' : 'left'}`) }),
-          el('div', { class: 'row' }, [button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing((y) => { y.turn = !y.turn; }); fresh(); })]),
+          a.layers ? tick('Whoever sits in it keeps the shape of their face, also when you stand beside it', !x.flat, (on) => editThing((y) => { y.flat = on ? undefined : true; })) : null,
+          el('div', { class: 'row' }, [button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing(turnAround(a)); fresh(); })]),
         ]),
         elsewhere('How high your eyes are, how wide you see, and where the ground ends.', 'The whole picture', 'place'),
       ],
@@ -699,6 +723,8 @@ export function composerPage(box, hooks) {
     };
   }
 
+  // Mirrored, its other wheel is the rear one. A cap that somebody has put somewhere themselves stays there.
+  const turnAround = (a) => (y) => { const usual = JSON.stringify(y.cap) === JSON.stringify(guessCap(a, y.turn)); y.turn = !y.turn; if (usual) y.cap = guessCap(a, y.turn); };
   // Somebody in the seat of a vehicle: the two files behind the picture are put together anew, in all scenes where it stands.
   async function seatAnew(x, a) {
     const library = await api('/api/library');
@@ -747,11 +773,11 @@ export function composerPage(box, hooks) {
     return `${x === undefined && y === undefined ? 'As in the picture' : way ? `Looks ${way}` : 'Looks straight ahead'}${lid > 0.04 ? `, ${lidsInWords(lid).toLowerCase()}` : ''}`;
   }
   const eyesInShort = (x, a) => (!a.eyes?.length ? 'They stay as in the picture' : x.eyes?.keys?.length > 1 ? `${x.eyes.keys.length} looks, one after another` : x.eyes?.keys?.length ? lookInWords(x.eyes.keys[0]) : x.eyes?.blinks ? 'As in the picture, and it blinks' : 'As in the picture');
-  const findItsEyes = (x, a) => safely(async () => {
-    if (!await markEyes(api, a.from.id, a.id, x.name)) return;
+  const findItsEyes = (x, a, { opens = true } = {}) => safely(async () => {
+    if (!((a.joined ? await markEyesAboard(api, a) : null) ?? await markEyes(api, a.from.id, a.id, x.name))) return;
     await ask('fresh', { asset: a.id });
-    openPart = 'eyes';
-    if (kit(a.id)?.eyes?.length && !thing()?.eyes) editThing((y) => { y.eyes = { blinks: true }; });
+    if (opens) openPart = 'eyes';
+    if (kit(a.id)?.eyes?.length && !thing()?.eyes && !thing()?.ignores) editThing((y) => { y.eyes = { blinks: true }; });
     draw();
   });
   // An eye whose pupil can be dragged to where it should look.
@@ -1104,14 +1130,31 @@ export function composerPage(box, hooks) {
   // The first picture of a video that follows a plan: somebody sees it beside their originals and says yes to it, before anything else is made.
   function theOpening(busy, empty) {
     const open = (project().asks ?? []).some((a) => a.scene === scene().id);
+    // You look into their eyes when you see them, and at the end they glance at you. So the app has to know where the eyes are before the first yes.
+    const [who, both] = [c().things.find((x) => x.asset === project().direction?.driver), kit(project().direction?.driver)];
+    const eyes = !open && who && both?.kind === 'picture' && !both.eyes?.length;
     return [
-      el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.' : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
+      el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.'
+        : eyes ? 'First show the app where the eyes are, with one click on each pupil. You look into them, and at the end they glance at you once. The picture stays as it is.'
+          : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
+      ...(eyes ? [] : capToSee()),
       ...wishFor(project(), scene().id),
       el('div', { class: 'row' }, [
-        button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: 'big primary', disabled: busy || empty || !hooks.canMake() }),
+        eyes ? button('Mark the eyes', findItsEyes(who, both, { opens: false }), { class: 'big primary', disabled: busy }) : null,
+        button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: `big${eyes ? '' : ' primary'}`, disabled: busy || empty || !hooks.canMake() }),
         button('See it large', safely(seeLarge), { class: 'big', disabled: !engine }),
-      ]),
+      ].filter(Boolean)),
     ];
+  }
+  // The one thing that the app lays over a file of theirs. It is there from the first picture on, so they see it before their yes.
+  function capToSee() {
+    const x = c().things.find((y) => y.asset === project().direction?.vehicle);
+    if (!project().direction?.fuel || !x || kit(x.asset)?.kind !== 'picture') return [];
+    const show = () => { chosen = x.id; openPart = 'cap'; draw(); about.querySelector('[data-part=cap]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    return [el('div', { class: 'row' }, [
+      el('span', { class: 'hint', textContent: x.cap ? 'Later you open its fuel cap. The app has laid a small black one over the picture for that, and your file stays as it is.' : 'Nobody opens a fuel cap in this film, because the vehicle has none yet.' }),
+      button(x.cap ? 'Move it or take it away' : 'Give it one', show, { class: 'quiet' }),
+    ])];
   }
   const theMovement = (busy) => [
     el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, made in three ways on this Mac, and you keep the best one. It costs nothing.' }),
@@ -1139,6 +1182,8 @@ export function composerPage(box, hooks) {
     const look = (primary) => button('Look at it beside my originals', toPilot({ scene: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy });
     const goTo = (s) => button(`Go to scene ${all.indexOf(s) + 1}`, () => { setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); }, { class: 'big primary' });
     const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean))];
+    // Before a scene is filmed its first picture stands above, with the question.
+    if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));

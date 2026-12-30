@@ -5,6 +5,7 @@
 import { boxOf } from './eyes.js';
 import { RAD, toPicture, toPictureFrom } from './moves.js';
 import { shownFrom } from './drive.js';
+import { layersIn, staysTurned, towards } from './towards.js';
 import { eyesOf, goesAlong, isSomebody, isYou, leansAt, tiltAt, whereOf, youOf } from './you.js';
 
 const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axis through the middle
@@ -13,10 +14,9 @@ const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axi
   return [x * cos + (b * z - c * y) * sin + a * k, y * cos + (c * x - a * z) * sin + b * k, z * cos + (a * y - b * x) * sin + c * k];
 };
 
-// Points of its file, each as [x, y] from 0 to 1 of the whole file. plan: from planOf. Gives [{ x, y, away }] with where each of them is in the picture, from 0 to
-// 1 and beyond where that is outside of it, and how many metres away, or null for all of it when it can't be seen at that moment, or is a 3D file. A point
-// behind the viewer is null.
-export function pointsAt(plan, thing, t, points, aspect = 9 / 16) {
+// Where a flat picture is at a moment: { eyes, put([x, y]), show(place) }, or null when it can't be seen then, or is a 3D file. eyes: where those of the viewer
+// are, and put: where a point of its file is, both as [to the right, up, towards the viewer] in metres. show: where in the finished picture such a place is seen.
+function standsAt(plan, thing, t, aspect) {
   const asset = plan.assets[thing.asset];
   if (!asset || asset.kind === 'model') return null;
   const where = whereOf(plan, thing, t);
@@ -39,18 +39,61 @@ export function pointsAt(plan, thing, t, points, aspect = 9 / 16) {
   const round = turn - (where.body ? shownFrom(where, [e.x, plan.view.eye + e.y, -e.z]) : thing.yaw ?? 0) * RAD;
   const back = (thing.tip ?? 0) * RAD;
   const tilt = where.hold ? tiltAt(where.hold, t) * RAD : 0; // tipped while something is poured out of it
-  return points.map(([x, y]) => {
+  const put = ([x, y]) => {
     const [qx, qy] = [(x - foot.x) * W * metre * flip, (foot.y - y) * H * metre];
     const [px, py] = [Math.cos(own) * qx - Math.sin(own) * qy, Math.sin(own) * qx + Math.cos(own) * qy];
     let d = [where.side + over * px - rise * (py + where.above) - hold[0], ground + rise * px + over * (py + where.above) - hold[1], spot[2] - hold[2]];
     d = [Math.cos(round) * d[0] - Math.sin(round) * d[2], d[1], Math.sin(round) * d[0] + Math.cos(round) * d[2]];
     if (tilt) d = about(d, [-Math.sin(turn), 0, Math.cos(turn)], -tilt);
     if (lean || back) d = about(d, [Math.cos(round), 0, Math.sin(round)], -lean - back);
-    const at = { side: hold[0] + d[0], above: hold[1] + d[1], far: -(hold[2] + d[2]) };
+    return hold.map((v, i) => v + d[i]);
+  };
+  const show = ([side, above, z]) => {
+    const at = { side, above, far: -z };
     const seen = !walk && !Object.values(e).some(Boolean) ? toPicture(plan.view, at, aspect) : toPictureFrom(plan.view, e, at, aspect);
     return at.far - (e.z ?? 0) < 0.05 && !walk ? null : seen;
-  });
+  };
+  return { eyes: [e.x, plan.view.eye + e.y, -e.z], put, show };
 }
+// Somebody who sits in it, when they are turned towards a viewer who stands beside it, see towards.js: { by, layers, put } with how many degrees that is, what
+// layersIn says about them, and where a point of them is then. Or null as long as they are as they are in the picture.
+function sitsAt(plan, thing, t, { eyes, put }) {
+  const asset = plan.assets[thing.asset];
+  const layers = thing.flat ? null : layersIn(asset);
+  if (!layers) return null;
+  const STEP = 1e-3;
+  const [x, y] = layers.face;
+  const spot = put(layers.face);
+  const [across, down] = [put([x + STEP, y]), put([x, y + STEP])].map((p) => p.map((v, i) => (v - spot[i]) / STEP)); // metres of the whole file
+  const [wide, high] = [Math.hypot(...across), Math.hypot(...down)];
+  const [right, up] = [across.map((v) => v / wide), down.map((v) => -v / high)];
+  const out = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]];
+  const now = towards({ right, up, out }, eyes.map((v, i) => v - spot[i]), staysTurned(thing, t));
+  if (!now.by) return null;
+  return { by: now.by, layers, put: ([p, q]) => spot.map((v, i) => v + now.right[i] * (p - x) * wide - now.up[i] * (q - y) * high) };
+}
+// Points of its file, each as [x, y] from 0 to 1 of the whole file. plan: from planOf. Gives [{ x, y, away }] with where each of them is in the picture, from 0 to
+// 1 and beyond where that is outside of it, and how many metres away, or null for all of it when it can't be seen at that moment, or is a 3D file. A point
+// behind the viewer is null. seated: these are points of whoever sits in it, and not of the vehicle.
+export function pointsAt(plan, thing, t, points, aspect = 9 / 16, { seated = false } = {}) {
+  const at = standsAt(plan, thing, t, aspect);
+  if (!at) return null;
+  const put = (seated && sitsAt(plan, thing, t, at)?.put) || at.put;
+  return points.map((p) => at.show(put(p)));
+}
+// The part of the picture in which whoever sits in it is turned towards the viewer at that moment, so that it isn't as in the file there: the corners of all that
+// they cover, as [[x, y], ...], or null while nobody is turned by more than so many degrees.
+export function turnedPart(plan, thing, t, { least = 1, aspect = 9 / 16 } = {}) {
+  const at = standsAt(plan, thing, t, aspect);
+  const sits = at && sitsAt(plan, thing, t, at);
+  if (!sits || sits.by < least) return null;
+  const [left, top, right, bottom] = sits.layers.box;
+  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+  const all = [...corners.map(sits.put), ...corners.map(at.put)].map(at.show);
+  return all.every(Boolean) ? all.map((p) => [p.x, p.y]) : null;
+}
+// Whether whoever sits in it is seen like that at some moment of the scene, or would be if they were not kept flat.
+export const isTurned = (plan, thing) => Array.from({ length: Math.floor(plan.seconds * 5) + 1 }, (_, i) => i / 5).some((t) => turnedPart(plan, { ...thing, flat: undefined }, t));
 // The four corners of what is seen of the file: [[x, y] for the top left, the top right, the bottom right and the bottom left], or null like above. A picture that
 // is turned around has its left corners on the right.
 export function cornersAt(plan, thing, t, aspect = 9 / 16) {
@@ -82,7 +125,7 @@ export function eyesSeen(plan, thing, t, aspect = 9 / 16) {
   const all = openings(asset);
   if (!all.length) return null;
   const wide = all.map(([x, y, half]) => {
-    const [left, right] = pointsAt(plan, thing, t, [[x - half, y], [x + half, y]], aspect) ?? [];
+    const [left, right] = pointsAt(plan, thing, t, [[x - half, y], [x + half, y]], aspect, { seated: true }) ?? [];
     if (!left || !right || Math.min(left.away ?? 1, right.away ?? 1) < 0.05) return 0;
     return [left, right].every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1) ? Math.abs(right.x - left.x) : 0;
   });

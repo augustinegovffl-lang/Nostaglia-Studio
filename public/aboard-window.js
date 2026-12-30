@@ -6,7 +6,7 @@ import { cleanEyes } from './composite/eyes.js';
 import { findWheels } from './composite/find-wheels.js';
 import { clamp } from './composite/moves.js';
 import { el } from './dom.js';
-import { bringFiles } from './shelf-page.js';
+import { bringFiles, markEyes } from './shelf-page.js';
 
 const canvasOf = (width, height) => Object.assign(el('canvas'), { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
 const pixelsOf = (canvas) => canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
@@ -63,6 +63,7 @@ export async function putAboard(api, { vehicle, rider, place, both = null, befor
   const how = (j) => { const { high, ...rest } = cleanJoined(j) ?? {}; return JSON.stringify(rest); };
   const there = (await api('/api/library')).find((p) => p.id === vehicle.profile.id);
   const had = there?.assets?.find((a) => a.joined && how(a.joined) === how(now));
+  if (had && rider.asset.eyes?.length && !had.eyes?.length) await withTheirEyes(api, { vehicle, rider }, had);
   if (had) return done(had.id, had.away ? await api(`${files}/${had.id}/back`, { method: 'POST', body: {} }) : there);
 
   const made = await joinedOf(pictures, now, { wheels: wheelsOf(vehicle.asset, pictures.vehicle), eyes: rider.asset.eyes });
@@ -71,6 +72,24 @@ export async function putAboard(api, { vehicle, rider, place, both = null, befor
   if (!added.length) throw new Error(problems[0]?.why ?? 'The picture could not be kept.');
   const { asset } = added[0];
   return done(asset, await api(`${files}/${asset}`, { method: 'PUT', body: { name, joined: cleanJoined({ ...now, high: made.high }), wheels: made.wheels, eyes: made.eyes } }));
+}
+
+// What was marked in the own picture of whoever sits in it comes into the one of both. both: that one, as the library or a video has it.
+const withTheirEyes = (api, { vehicle, rider }, both) => {
+  const [v, r] = [vehicle.asset, rider.asset];
+  const eyes = eyesAboard(r.eyes, pointsAboard(both.joined, v, r), both.joined, v.width / v.height, r.width / r.height);
+  return api(`/api/library/${vehicle.profile.id}/files/${both.id}`, { method: 'PUT', body: { eyes: cleanEyes(eyes) } });
+};
+// The eyes of whoever sits in a vehicle are marked in their own picture. That one is larger, and so they are known however somebody is put into the seat later.
+// Gives whether anything was marked, or null when one of the two files is not in the library any more.
+export async function markEyesAboard(api, both) {
+  const library = await api('/api/library');
+  const file = ({ profile, asset }) => { const p = library.find((x) => x.id === profile); return { profile: p, asset: p?.assets?.find((a) => a.id === asset) }; };
+  const [vehicle, rider] = [file(both.joined.in), file(both.joined.who)];
+  if (!vehicle.asset || !rider.asset) return null;
+  const saved = await markEyes(api, rider.profile.id, rider.asset.id, rider.profile.name);
+  if (saved) await withTheirEyes(api, { vehicle, rider: { profile: saved, asset: saved.assets.find((a) => a.id === rider.asset.id) } }, both);
+  return !!saved;
 }
 
 // The window. place: how it is put together so far, or null for a guess. use: does what follows, and the window stays open until it is done.

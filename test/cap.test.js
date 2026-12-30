@@ -11,7 +11,7 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { BACK, CAP, capAt, capOn, CLOCK, GRIP, guessCap, HAND, handOnCap, mirrored, TAKE, TURNS } = await import('../public/composite/cap.js');
+const { BACK, CAP, capAgain, capAt, capOn, CLOCK, GRIP, guessCap, HAND, handOnCap, mirrored, TAKE, TURNS } = await import('../public/composite/cap.js');
 const { pointOf, RAD, sidesOf, spotOf } = await import('../public/composite/moves.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
@@ -214,6 +214,36 @@ test('it is heard as it is seen: the cap, the gasoline that runs, and the cap ag
   for (const name of ['cap-off', 'pour', 'cap-on']) assert.ok([...hits, ...moving].some((s) => s.name === name), `${name} is in the sound of the scene`);
 });
 
+test('while it runs for a while one looks up at whoever is there, and what is said meanwhile makes it run as long as the words', () => {
+  const driver = { ...CART, eyes: undefined };
+  const kinds = { cap: driver, none: { ...driver, cap: undefined } };
+  for (const [name, thing] of Object.entries(kinds)) {
+    const film = (words, pour = {}) => planned([{ what: 'take', thing: 't1' }, { what: 'say', runs: true, ...words }, { what: 'pour', thing: 't1', to: 't2', ...pour }], [CAN, thing]).you;
+    const runs = (you) => { const [first] = you.sounds.filter((x) => x.name === 'pour'); return you.caps?.[0].run ?? { at: first.t, to: you.does.find((d) => d.what === 'pour').to - 0.3 - 1.3 + 0.2 }; };
+    const looksUp = (you) => { const { at, to } = runs(you); return you.looks.filter((l) => l.at > at && l.at < to && l.to === 'thing:t2'); };
+    // Without any words the scene is as long as without that step, and the eyes stay on what one does.
+    const bare = planned(FILL, [CAN, thing]).you;
+    assert.equal(film({}).seconds, bare.seconds, name);
+    assert.deepEqual([looksUp(film({})).length, looksUp(bare).length], [0, 0], `${name}: there is no time for it`);
+    assert.equal(looksUp(film({}, { seconds: 2.4 })).length, 1, `${name}: now there is`);
+    // Words of three seconds begin when it runs, and it still runs when they are over.
+    const spoken = film({ seconds: 3 });
+    const [says, run] = [spoken.does.find((d) => d.what === 'say'), runs(spoken)];
+    near(says.from, run.at + 0.5, 0.02, name); near(spoken.says, says.from, 0.02, name);
+    assert.ok(says.to < run.to && says.to > run.to - 0.8, `${name}: said until ${says.to}, and it runs until ${run.to}`);
+    const [up] = looksUp(spoken);
+    assert.ok(up && up.at < says.from + 0.15, `${name}: the eyes are on them from the first word on`);
+    if (thing.cap) assert.ok(spoken.looks.some((l) => l.at > says.to - 0.2 && l.at < run.to && Array.isArray(l.to)), 'and back on the opening before the can is tipped back');
+    assert.deepEqual(spoken.problems, []);
+  }
+  // When nothing is filled up after all, the words are still said.
+  const alone = planned([{ what: 'say', runs: true, seconds: 2 }, { what: 'wait', seconds: 1 }]).you;
+  near(alone.says, 0.6, 0.01); assert.deepEqual(alone.does.map((d) => d.what), ['say', 'wait']);
+  const without = planned([{ what: 'say', runs: true, seconds: 2 }, { what: 'pour', thing: 'gone', to: 't2' }]).you;
+  assert.ok(without.says > 0 && without.problems.length === 1);
+  assert.equal(cleanScene({ you: { does: [{ id: 'a', what: 'walk', runs: true }, { id: 'b', what: 'say', runs: true }] } }).you.does.map((d) => d.runs).join(), ',true');
+});
+
 test('a cap belongs to the thing in the scene: it is saved, cleaned, and there in the next scene too', () => {
   const capOf = (cap) => sceneOf(FILL, [CAN, { ...CART, cap }]).things[1].cap;
   assert.deepEqual(capOf({ x: 0.13, y: 0.45, more: 1 }), { x: 0.13, y: 0.45 });
@@ -226,6 +256,18 @@ test('a cap belongs to the thing in the scene: it is saved, cleaned, and there i
   near(guess.x, 0.22, 0.03);
   assert.ok(guess.y > 0.35 && guess.y < 0.6);
   assert.deepEqual(guessCap(kit.box), { x: 0.2, y: 0.5 });
+  // A file that looks to the left is mirrored in the scene, and its rear wheel is the one on the right.
+  near(guessCap(kit.cart, true).x, 0.78, 0.03);
+  assert.equal(guessCap(kit.cart, true).y, guess.y);
+  // In another picture of the same vehicle it is at the same spot of it: in a larger one, and in one with more room around it.
+  const [cap, small] = [{ x: 0.3, y: 0.4 }, { kind: 'picture', width: 600, height: 300, box: [0.1, 0.2, 0.8, 0.7], wheels: [{ x: 0.25, y: 0.75, r: 0.12 }, { x: 0.8, y: 0.75, r: 0.12 }] }];
+  const larger = { ...small, width: 2400, height: 1200 };
+  const roomy = { ...larger, width: 3000, height: 1800, box: [0.15, 0.3, 0.7, 0.6], wheels: small.wheels.map((w) => ({ x: (w.x * 2400 + 300) / 3000, y: (w.y * 1200 + 500) / 1800, r: (w.r * 1200) / 1800 })) };
+  assert.deepEqual([capAgain(cap, small, small), capAgain(cap, small, larger)], [cap, cap]);
+  const inFile = ({ box: [x, y, w, h], width, height }, c) => [(x + c.x * w) * width, (y + c.y * h) * height];
+  const [was, now] = [inFile(larger, cap), inFile(roomy, capAgain(cap, small, roomy))];
+  near(now[0], was[0] + 300, 3); near(now[1], was[1] + 500, 3);
+  assert.deepEqual([capAgain(cap, small, { ...roomy, wheels: [] }), capAgain(cap, small, { kind: 'model' }), capAgain(undefined, small, roomy)], [cap, undefined, undefined]);
 });
 
 test('the spout of a can is found in its picture', () => {

@@ -1,8 +1,27 @@
 // What a scene of somebody's own files makes of each of them: how it stands there, and what changes in the drawing while the scene goes on, such as its
 // eyes. No AI has any part in it, so everything can be said exactly. It is read off the plan, in which all that the list of the viewer brings about is worked
 // in already, see planOf in public/composite/plan.js. So nobody is told that wheels turn on something that stands still, and no look to the side is left out.
-import { eyesAtTime } from '../../public/composite/eyes.js';
+import { eyesAtTime, seedOf } from '../../public/composite/eyes.js';
+import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesOf, goesAlong, isYou, turnsAlong, whereOf } from '../../public/composite/you.js';
+import { fingerprint } from '../storyboard.js';
+
+// The plan of a scene as it is now. The page asks again and again while somebody looks at a question, and working it out takes a moment. So it is kept for
+// as long as nothing that it is made of is another one: the scene itself, and all that is known about its files, such as the way of a camera, which is only
+// measured later.
+const plans = new Map();
+export function planNow(project, scene) {
+  const c = cleanScene(scene.composite);
+  const kit = Object.fromEntries([c.background.asset, ...c.things.map((t) => t.asset)].filter((id) => project.kit?.[id]).map((id) => [id, project.kit[id]]));
+  const key = fingerprint(project.id, c, kit);
+  if (!plans.has(key)) plans.set(key, planOf(structuredClone({ id: project.id, kit }), c));
+  if (plans.size > 40) plans.delete(plans.keys().next().value);
+  return plans.get(key);
+}
+
+// The pictures of the place that an AI has painted once more for this video, each from another spot, see public/composite/nearer.js. The ones that came with a
+// place of the app are left out: nothing of somebody's own is in them, and they belong to it like its first picture.
+export const paintedHere = (plan) => (plan.background?.nearer ?? []).filter((n) => n.url.includes('/media/'));
 
 const metres = (v) => (v < 0.95 ? `${Math.round(v * 100)} cm` : `${Math.round(v * 10) / 10} m`);
 const degrees = (v) => `${Math.round(Math.abs(v) * 10) / 10}°`;
@@ -18,6 +37,13 @@ export function eyesAway(thing, asset, t) {
   const now = eyesAtTime({ keys }, asset.eyes, t, { aspect: (asset.width || 1) / (asset.height || 1) });
   return Math.max(...now.map((e, i) => Math.max(e.on > 0.1 ? Math.hypot(e.x, e.y) / asset.eyes[i].rx : 0, e.lid > 0.05 ? e.lid : 0)));
 }
+// Whether somebody blinks right then. In a picture of such a moment nobody would see how they look.
+export const blinksThen = (plan, t) => plan.things.some((x) => {
+  const { kind, eyes } = plan.assets[x.asset] ?? {};
+  if (kind !== 'picture' || !eyes?.length || !x.eyes?.blinks) return false;
+  const lid = (acts, at) => eyesAtTime(acts, eyes, at, { seed: seedOf(x.id) })[0].lid;
+  return [t - 0.05, t, t + 0.05].some((at) => lid(x.eyes, at) > lid({ keys: x.eyes.keys }, at) + 0.02);
+});
 // Whether they look elsewhere at any moment, without working out when: thing as it is saved in the scene, and what the list of the viewer says.
 export function looksAway({ camera, you }, thing, asset) {
   if (asset?.kind !== 'picture' || !asset.eyes?.length) return false;

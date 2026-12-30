@@ -358,10 +358,10 @@ MOVED = 1.0  # how sure it has to be that a piece lies elsewhere, before it coun
 PLAIN = 8  # so many pieces with lines it has to have
 
 
-def aside(given, picture, laid):
+def aside(given, picture, laid, free=None):
     """Eyes that look elsewhere than in the picture are told on their own, so that they don't count as another face, and nothing is laid by where the
     pupils are. Gives (what lay() gave, without them in that case, and how well the eyes fit, see eyed())."""
-    eyes = eyed(given, picture, laid) if given.eyes else None
+    eyes = eyed(given, picture, laid, free) if given.eyes else None
     if eyes is None or eyes >= LOOKS:
         return laid, eyes
     found = [{**f, "off": 0.0} for f in laid["found"] if not by_eyes(given, f["x"], f["y"])]
@@ -374,7 +374,7 @@ def aside(given, picture, laid):
     for f, v in zip(good, off):
         f["off"] = float(v)
     without = {**laid, "found": found, "move": laid["was"] @ better}
-    return without, max(eyes, eyed(given, picture, without) or -1.0)
+    return without, max(eyes, eyed(given, picture, without, free) or -1.0)
 
 
 def told(laid, given=None, picture=None, eyes=None):
@@ -433,9 +433,9 @@ LOOKS = 0.72  # eyes that fit less than this look elsewhere
 SEEN = 5  # how many points an eye has to be wide, from its middle on
 
 
-def eyed(given, picture, laid):
-    """How well its eyes fit, from -1 to 1: the same look, or another one. None when they are too small or not in the picture. The iris is a dark spot on
-    something bright, so a glance to the side changes this at once, and the light of the place doesn't."""
+def eyed(given, picture, laid, free=None):
+    """How well its eyes fit, from -1 to 1: the same look, or another one. None when they are too small or not in the picture, or when something stands in front
+    of them, see freed(). The iris is a dark spot on something bright, so a glance to the side changes this at once, and the light of the place doesn't."""
     fit = []
     size = laid["size"]
     for x, y, rx, ry in given.eyes:
@@ -447,7 +447,8 @@ def eyed(given, picture, laid):
         reach = max(1, round(0.12 * rx * size * by))
         into = laid["move"] @ np.array([[1 / (size * by), 0, x - (w + reach) / (size * by)], [0, 1 / (size * by), y - (h + reach) / (size * by)], [0, 0, 1]])
         full = (2 * (w + reach) + 1, 2 * (h + reach) + 1)
-        if cv2.warpPerspective(np.ones(picture.shape[:2], np.float32), into, full, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP).mean() < 0.97:
+        seen = np.ones(picture.shape[:2], np.float32) if free is None else free
+        if cv2.warpPerspective(seen, into, full, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP).mean() < 0.97:
             return None
         here = cv2.warpPerspective(picture, into, full, flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP).astype(np.float32)
         got = cv2.matchTemplate(here, own, cv2.TM_CCOEFF_NORMED)
@@ -522,7 +523,7 @@ def look(ffmpeg, clip, pictures):
             if laid is None:
                 e["moments"].append([second, None, None])
                 continue
-            laid, eyes = aside(e["given"], picture, laid)
+            laid, eyes = aside(e["given"], picture, laid, free)
             numbers, then = told(laid, e["given"], picture, eyes), None
             if known is not None:
                 numbers.update(next_to(laid, known, e["given"]))
@@ -530,7 +531,7 @@ def look(ffmpeg, clip, pictures):
                 e["last"] = laid["move"]
                 if e["first"] is not None:
                     now = lay(e["first"], picture, laid["move"], free)
-                    now, eyes = aside(e["first"], picture, now) if now else (None, None)
+                    now, eyes = aside(e["first"], picture, now, free) if now else (None, None)
                     then = now and told(now, e["first"], picture, eyes)
                 elif laid["seen"] > 0.9 and laid["size"] >= LEAST * 1.5:
                     e["first"] = taken(e["given"], picture, laid["move"])
