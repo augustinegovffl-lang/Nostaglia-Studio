@@ -6,6 +6,7 @@ import { sandbox } from './helpers.js';
 
 sandbox();
 const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('../src/inspect/direction.js');
+const { compositeKey } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
@@ -94,7 +95,14 @@ test('What is still open or not right, for the page of the scenes', () => {
   const project = film();
   project.scenes = project.scenes.slice(0, 1);
   const first = openFindings(project);
-  assert.ok(first.every((f) => f.state === 'open' && f.from === 'direction' && f.text), JSON.stringify(first));
+  assert.ok(first.every((f) => f.state === 'open' && f.text), JSON.stringify(first));
+  assert.deepEqual(first.filter((f) => f.from !== 'direction').map((f) => [f.id, f.from, f.text]), [['old', 'scenes', 'Scene 1 is not filmed yet.']]);
+  const [one] = project.scenes;
+  project.media[one.id] = { pictures: [], clips: [{ file: 'one.mp4', key: compositeKey(project, one), settings: one.composite }], picture: null, clip: 'one.mp4' };
+  assert.ok(!openFindings(project).some((f) => f.id === 'old'));
+  const changed = structuredClone(project);
+  changed.scenes[0].composite.seconds = 9;
+  assert.match(openFindings(changed).find((f) => f.id === 'old').text, /^Scene 1 was changed after it was filmed\./);
   assert.deepEqual(first.map((f) => f.id).filter((id) => ['glance', 'can', 'joins', 'drives', 'ending', 'alike'].includes(id)), ['glance', 'can', 'joins', 'drives', 'ending', 'alike']);
   // A finished film that jumps, in which the can has another colour. What the direction says itself isn't said twice.
   const evidence = { seen: { seconds: 31, dark: [{ from: 29.2, to: 31 }] }, scenes: [{ id: project.scenes[0].id, n: 1, from: 0, to: 31 }], words: [{ start: 1, end: 1.6 }, { start: 6, end: 7 }], moments: [], alike: [
@@ -102,7 +110,7 @@ test('What is still open or not right, for the page of the scenes', () => {
   const findings = { jump: { id: 'jump', name: 'Jumps', state: 'found', items: [{ text: 'The picture suddenly changes at 9 seconds.', at: 9 }] }, frozen: { id: 'frozen', name: 'It stands still', state: 'found', items: [{ text: 'It stands completely still.', at: 3, n: 1 }] } };
   const then = openFindings(project, { evidence, findings });
   assert.deepEqual(then.filter((f) => f.state === 'found').map((f) => [f.id, f.from]).sort(), [['alike', 'direction'], ['cuts', 'direction'], ['frozen', 'report']]);
-  assert.match(then.find((f) => f.id === 'alike').text, /Fuel can has other colours than in your picture at 0 seconds/);
+  assert.match(then.find((f) => f.id === 'alike').text, /^At 0 seconds Fuel can has other colours than in your picture\.$/);
   assert.equal(rulesOf(project, { evidence, findings }).ending.state, 'fine');
   assert.equal(rulesOf(project, { evidence, findings }).silence.state, 'fine');
 });

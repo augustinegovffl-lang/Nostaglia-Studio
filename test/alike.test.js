@@ -12,8 +12,10 @@ process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare someth
 const { measure, readNumbers } = await import('../src/sight/index.js');
 const { looksIn, readAlike, wrongIn } = await import('../src/sight/alike.js');
 const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
+const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
+const { stillAt } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { narratorPython } = await import('../src/local.js');
 const { getProject, saveProject } = await import('../src/storage.js');
@@ -38,7 +40,7 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);
   assert.match(same.text, /^Pip looks like your picture: the same lines, proportions and colours at all 4 moments/);
   assert.equal(readAlike(seen([{}, wrong.other, {}, {}])).state, 'same', 'one moment alone may be anything');
-  for (const [what, text] of [['other', /^Pip doesn't look like your picture at 0\.5 seconds\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^Pip is wider than in your picture at 0\.5/], ['colours', /^Pip has other colours than in your picture at 0\.5/]]) {
+  for (const [what, text] of [['other', /^At 0\.5 seconds Pip doesn't look like your picture\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^At 0\.5 seconds Pip is wider than in your picture\.$/], ['colours', /^At 0\.5 seconds Pip has other colours than in your picture\.$/]]) {
     const said = readAlike(seen([{}, wrong[what], wrong[what], {}]));
     assert.deepEqual([said.state, said.what, said.at], ['changed', what, 0.5]);
     assert.match(said.text, text);
@@ -152,6 +154,15 @@ test('In another light and at another size it is still the same, and each change
   assert.deepEqual([told('somebody else').state, told('somebody else').what], ['changed', 'other']);
   assert.equal(told('found by itself').state, 'same');
   assert.ok(numbers.get('the same').alike[0].moments[0][1].away < 0.002, 'it is where the scene has it');
+  // For whoever shows a result beside the originals. Here nobody knows where they are in it.
+  const originals = [{ name: 'Pip', sort: 'character', file: own }, { name: 'the other', file: path.join(dir, 'other.png') }];
+  const [pip, other] = await besideOriginals({ file: clips[0].file, originals });
+  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines, proportions and colours.']);
+  assert.equal(other.state, 'unsure');
+  assert.doesNotMatch(other.text, /seconds/);
+  const [shirt] = await besideOriginals({ file: clips.find((c) => c.id === 'another shirt').file, originals: originals.slice(0, 1) });
+  assert.deepEqual([shirt.state, shirt.text], ['changed', 'Pip has other colours than in your picture.']);
+  assert.equal(await besideOriginals({ file: clips[0].file, originals: [] }), null);
 });
 
 test('A glance to the side is seen, and a clip in which somebody gets another shirt is not taken for a good one', { skip: noPython }, async () => {
@@ -232,6 +243,8 @@ test('A finished film out of own files is compared with these files, and the rep
   const [s] = start.scenes;
   Object.assign(s.composite.things[0], { keys: [{ t: 0, side: 0, far: 3.4 }], tall: 1.7, eyes: { keys: [{ t: 1.9, x: -0.9, y: 0 }, { t: 3.4 }] } });
   s.composite = cleanScene({ ...s.composite, camera: { kind: 'still' } });
+  // Somebody has decided a few things about this film. Only one place in it is taken so far.
+  start.direction = { id: 'stranded', driver: s.composite.things[0].asset, vehicle: null, fuel: null };
   saveProject(start);
   await ok('POST', `/api/projects/${made.id}/runs`, { kind: 'video' });
   for (let i = 0; i < 1200; i += 1) { const mine = (await ok('GET', '/api/status')).runs.find((x) => x.projectId === made.id); if (!mine || !['queued', 'running'].includes(mine.status)) { assert.ok(!mine?.error, mine?.error); break; } await new Promise((r) => { setTimeout(r, 50); }); }
@@ -246,11 +259,24 @@ test('A finished film out of own files is compared with these files, and the rep
   const looks = looksIn(one);
   assert.equal(looks.length, 1, JSON.stringify(looks));
   assert.ok(looks[0].from >= 1.5 && looks[0].from <= 2.5 && looks[0].to >= 2.5 && looks[0].to <= 3.5, JSON.stringify(looks));
+  // One picture of the scene next to the originals, before anything is filmed.
+  const still = path.join(dir, 'still.png');
+  await stillAt(p, 0.5, still, { width: 540, height: 960 });
+  const beside = await besideScene(p, s, still, 0.5);
+  assert.deepEqual(beside.map((r) => [r.name, r.state, r.text]), [['Wren', 'same', 'Wren looks like your picture: the same lines, proportions and colours.']]);
+  assert.deepEqual(await besideScene(p, { composite: null }, still), []);
   const report = async () => { const { job } = await ok('POST', `/api/projects/${made.id}/inspect`, {}); const { state, error, result } = await over(job.id); assert.equal(state, 'done', error); return inspectionOf(result.inspection); };
   const first = await report();
   assert.equal(first.report.findings.alike.state, 'fine');
   assert.match(first.report.findings.alike.how, /^Wren looks like your picture: the same lines, proportions and colours at all \d+ moments that were compared\.$/);
   assert.ok(first.report.score.parts.find((x) => x.id === 'character').points > 0, 'there are points for it');
+  // The report says rule by rule what became of the direction, and the page of the scenes gets what is left to do.
+  const rules = Object.fromEntries(first.report.direction.rules.map((r) => [r.id, r]));
+  assert.deepEqual(['alike', 'still', 'silent', 'cuts', 'zoom', 'can', 'drives'].map((id) => `${id} ${rules[id].state}`), ['alike fine', 'still fine', 'silent fine', 'cuts fine', 'zoom fine', 'can open', 'drives open']);
+  assert.match(rules.alike.how, /^Wren looks like your picture/);
+  const now = await ok('GET', `/api/projects/${made.id}/direction`);
+  assert.deepEqual([now.film, now.direction.rules.map((r) => r.state)], [film.file, first.report.direction.rules.map((r) => r.state)]);
+  assert.ok(now.open.length && now.open.every((f) => f.text && f.state !== 'fine') && !now.open.some((f) => f.id === 'old' || f.id === 'alike'), JSON.stringify(now.open));
   // The same film, when the picture in the library is another one than the one that was filmed.
   const file = givenIn(p, [{ scene: { composite: p.media[s.id].clips[0].settings }, from: 0, to: 5 }]).all[0].file;
   const kept = fs.readFileSync(file);
@@ -264,7 +290,7 @@ test('A finished film out of own files is compared with these files, and the rep
     assert.deepEqual([readAlike(then).state, readAlike(then).what], ['changed', 'colours'], readAlike(then).text);
     const { report: { findings }, critical } = await report();
     assert.deepEqual([findings.alike.state, findings.alike.counted, findings.alike.stops], ['found', 'alike', true]);
-    assert.match(findings.alike.items[0].text, /^Wren has other colours than in your picture/);
+    assert.match(findings.alike.items[0].text, /^At 0 seconds Wren has other colours than in your picture\.$/);
     assert.ok(critical, 'with that it does not pass, whatever its points are');
   } finally { fs.writeFileSync(file, kept); }
 });

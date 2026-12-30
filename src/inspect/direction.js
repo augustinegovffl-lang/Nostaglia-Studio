@@ -9,6 +9,7 @@
 // the vehicle never moves, except for one glance to the side, and drives off.
 import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
+import { currentClip } from '../media.js';
 import { looksIn, readAlike } from '../sight/alike.js';
 import { isComposite } from '../storyboard.js';
 
@@ -282,7 +283,8 @@ export function checkDirection(project, report = null) {
 }
 
 // Everything of a video that is still open or not right, for the page of its scenes: [{ id, name, state: 'found' | 'open', text, scene, n, at, from }]. from:
-// 'direction' for its own rules, 'report' for what the report of its newest film found. An empty list: nothing is left.
+// 'direction' for its own rules, 'report' for what the report of its newest film found, 'scenes' for a scene that isn't filmed yet, or not the way it is now.
+// An empty list: nothing is left.
 //   report   the newest one of its finished film, { evidence, findings }, or null
 export function openFindings(project, report = null) {
   const direction = checkDirection(project, report);
@@ -290,5 +292,8 @@ export function openFindings(project, report = null) {
   // What the direction says itself isn't said a second time.
   const TOLD = { jump: 'cuts', zoom: 'zoom', alike: 'alike' };
   const found = Object.values(report?.findings ?? {}).filter((f) => f.state === 'found' && !(direction && TOLD[f.id])).flatMap((f) => f.items.slice(0, 5).map((i) => ({ id: f.id, name: f.name, state: 'found', text: i.text, scene: i.scene ?? null, n: i.n ?? null, at: i.at ?? null, from: 'report' })));
-  return [...rules, ...found].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
+  const old = isComposite(project.options ?? {}) ? project.scenes.flatMap((s, i) => (!s.composite || currentClip(project, s) ? [] : [{
+    id: 'old', name: 'Filmed the way it is now', state: 'open', text: project.media?.[s.id]?.clips?.length ? `Scene ${i + 1} was changed after it was filmed. Film it again, and then check it again.` : `Scene ${i + 1} is not filmed yet.`, scene: s.id, n: i + 1, at: null, from: 'scenes',
+  }])) : [];
+  return [...rules, ...found, ...old].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
 }

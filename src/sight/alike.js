@@ -88,34 +88,36 @@ export function looksIn({ moments }) {
 const HIGH = ['the upper part', 'the middle', 'the lower part'];
 const partOf = (high) => (typeof high === 'number' ? HIGH[Math.max(0, Math.min(2, Math.floor(high * 3)))] : 'a part');
 const WORDS = {
-  other: (Who, at) => `${Who} doesn't look like your picture at ${at} seconds.`,
-  bent: (Who, at, v, high) => `At ${at} seconds the proportions of ${Who} are not those of your picture${high === null ? '' : `, most of all in ${partOf(high)}`}.`,
-  wide: (Who, at, v) => `${Who} is ${v > 1 ? 'wider' : 'narrower'} than in your picture at ${at} seconds.`,
-  colours: (Who, at) => `${Who} has other colours than in your picture at ${at} seconds.`,
-  part: (Who, at, v, high) => `At ${at} seconds ${partOf(high)} of ${Who} looks different from your picture, or something stands in front of it.`,
-  light: (Who, at) => `The colour of ${Who} changes at ${at} seconds.`,
+  other: (name) => `${name} doesn't look like your picture`,
+  bent: (name, v, high) => `the proportions of ${name} are not those of your picture${high === null ? '' : `, most of all in ${partOf(high)}`}`,
+  wide: (name, v) => `${name} is ${v > 1 ? 'wider' : 'narrower'} than in your picture`,
+  colours: (name) => `${name} has other colours than in your picture`,
+  part: (name, v, high) => `${partOf(high)} of ${name} looks different from your picture, or something stands in front of it`,
 };
 // one: what sumUp gives. sure: whether the scene knows where it should be, because the app put it there itself. Then a moment in which it can't be found is
-// a fault, and in a clip of the video AI (made) it may only have moved. still: whether nothing of it may move, not even a hand.
+// a fault, and in a clip of the video AI (made) it may only have moved. still: whether nothing of it may move, not even a hand. single: whether it is one picture
+// and no clip, so that there are no seconds in it.
 // Gives { name, state: 'same' | 'changed' | 'unsure', what, at, kept, of, text }. kept of so many moments it looked like the picture.
-export function readAlike(one, { sure = !one.made, still = false } = {}) {
+export function readAlike(one, { sure = !one.made, still = false, single = false } = {}) {
   const { name, moments, parts = [] } = one;
   const Who = large(name);
   const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now), then }));
   const told = all.filter((m) => m.wrong?.what !== 'unsure');
+  const say = (what, at, ...more) => { const text = `${WORDS[what](name, ...more)}.`; return single ? large(text) : `At ${once(at)} seconds ${text}`; };
   const answer = (state, what, at, text) => ({ name, state, what, at, kept: told.filter((m) => !m.wrong).length, of: told.length, text });
   if (!told.length) return answer('unsure', null, null, `${Who} is seen too small, too little or too dark to compare it with your picture.`);
   const lasting = (is) => { const [first] = stretches(told, (i) => is(told[i])); return first ? told[first[0]] : null; };
   // What is wrong at one moment only may be a hand that passes in front of it. Whoever has changed stays that way for longer.
   const wrong = lasting((m) => m.wrong && m.wrong.what !== 'part');
   if (wrong) {
-    const [{ what, value, high }, at] = [wrong.wrong, once(wrong.at)];
+    const { what, value, high } = wrong.wrong;
     // Whoever walks, turns or bends down in a clip has other lines and other proportions than in the picture, and that is no fault.
-    if (sure || still || what === 'colours') return answer('changed', what, wrong.at, WORDS[what](Who, at, value, high));
-    return answer('unsure', what, wrong.at, `From ${at} seconds on your picture of ${name} doesn't fit over it any more. It has moved or turned, or it looks different.`);
+    if (sure || still || what === 'colours') return answer('changed', what, wrong.at, say(what, wrong.at, value, high));
+    return answer('unsure', what, wrong.at, single ? `Your picture of ${name} doesn't fit over this one. ${Who} is seen in another way here, or looks different.`
+      : `From ${once(wrong.at)} seconds on your picture of ${name} doesn't fit over it any more. It has moved or turned, or it looks different.`);
   }
   const light = lasting((m) => m.then?.tint > LIMITS.tint);
-  if (light) return answer('changed', 'light', light.at, WORDS.light(Who, once(light.at)));
+  if (light) return answer('changed', 'light', light.at, `The colour of ${name} changes at ${once(light.at)} seconds.`);
   // One part of it next to how it was in the beginning.
   const other = parts.map(([, , high, each]) => ({ high, bad: stretches(each, (i) => each[i] && (each[i][0] < LIMITS.part || each[i][1] > LIMITS.moved))[0] })).filter((p) => p.bad);
   if (other.length > 1) {
@@ -126,7 +128,7 @@ export function readAlike(one, { sure = !one.made, still = false } = {}) {
   // The app knows what stands in front of it, and leaves that out. Only a hand of the viewer it doesn't know to a hair, so a person looks at it, unless
   // nothing of it may change at all.
   const part = lasting((m) => m.wrong?.what === 'part');
-  if (part) return answer(still && !sure ? 'changed' : 'unsure', 'part', part.at, WORDS.part(Who, once(part.at), part.wrong.value, part.wrong.high));
+  if (part) return answer(still && !sure ? 'changed' : 'unsure', 'part', part.at, say('part', part.at, part.wrong.value, part.wrong.high));
   const right = told.filter((m) => !m.wrong).length;
-  return answer('same', null, null, `${Who} looks like your picture: the same lines, proportions and colours at ${right === told.length ? (told.length === 1 ? 'the moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that were compared.`);
+  return answer('same', null, null, `${Who} looks like your picture: the same lines, proportions and colours${single ? '' : ` at ${right === told.length ? (told.length === 1 ? 'the one moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that ${told.length === 1 ? 'was' : 'were'} compared`}.`);
 }

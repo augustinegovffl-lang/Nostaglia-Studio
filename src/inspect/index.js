@@ -6,7 +6,7 @@
 // Everything that the report is made from is kept with it. So it is worked out again when somebody says what they think of the video, and
 // nothing has to be measured twice.
 import path from 'node:path';
-import { add, all, edit, newId, now, one, setting } from '../autopilot/db.js';
+import { add, all, edit, isThere, newId, now, one, setting } from '../autopilot/db.js';
 import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
 import { isForEyes, leftToSee } from '../eyes.js';
 import { writerModelDir } from '../local.js';
@@ -15,6 +15,7 @@ import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
+import { checkDirection, openFindings } from './direction.js';
 import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
@@ -92,8 +93,16 @@ export function workOut(id) {
   const e = { ...evidence, opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
-  edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
+  // What somebody has decided about this film, rule by rule, see direction.js.
+  const direction = project && checkDirection(project, { evidence: e, findings });
+  edit('inspections', id, { report: { evidence, story, took, findings, score, ...(direction && { direction }) }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
   return inspectionOf(id);
+}
+// What is open or not right in a video as it is now: its direction rule by rule, and what the report of its newest film found, see openFindings().
+export function directionNow(project) {
+  const film = (project.exports ?? []).find((x) => x.film && !x.preview);
+  const row = film && isThere() ? newestFor(project.id, film.file) : null;
+  return { direction: checkDirection(project, row?.report ?? null), open: openFindings(project, row?.report ?? null), film: film?.file ?? null, checked: row?.at ?? null };
 }
 // After somebody said something about a video or a scene of it.
 export function workOutAgain(projectId) {
@@ -119,7 +128,7 @@ export function describeInspection(row, { whole = true } = {}) {
     groups: Object.entries(GROUPS).map(([by, name]) => ({
       by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = (f.counted || f.by === 'eyes') && countedFor(f.id, { by: f.counted ?? null, like: f.like }); return { ...KEEP(f), ...(f.like && !c && { like: true }), tool: f.tool && !hasTool(f.tool) ? f.tool : null, counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
     })),
-    heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
+    direction: row.report.direction ?? null, heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
   };
 }
 function urlOf(row) {
