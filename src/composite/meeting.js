@@ -3,7 +3,8 @@
 // and nothing is thought up for it. The place is one that came with the app, see public/composite/places.
 //
 // project.direction says what the whole video is about: { id: 'stranded', driver, vehicle, fuel }, each the id of a file in its kit, or null. Somebody who was
-// put into the seat, see public/composite/aboard.js, is one picture with the vehicle, so both have the same id then.
+// put into the seat, see public/composite/aboard.js, is one picture with the vehicle, so both have the same id then. So have they when a file of somebody shows
+// both from the start, and the app knows that as soon as their eyes are marked in it.
 import fs from 'node:fs';
 import { needProfile } from '../library.js';
 import { getProject, listProjects, projectDir, saveProject } from '../storage.js';
@@ -17,6 +18,9 @@ const LONG = 3.4; // metres that an ordinary small car with an open top is long
 const CAN = 0.42; // metres that a fuel can is tall, with its handle
 // Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
 const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
+
+// Whether somebody sits in the picture of a vehicle: they were put into its seat, or somebody has shown the app their eyes in it, because they are drawn there.
+export const someoneIn = (asset) => !!(asset?.joined || asset?.eyes?.length);
 
 // How tall the whole picture is when the vehicle in it is so long. asset: as it is in the kit.
 export function tallFor(asset, long) {
@@ -57,7 +61,7 @@ async function fillIn(project, { vehicle, fuel, place }) {
   const { seconds, says } = planOf(project, opening).you;
   opening.seconds = Math.ceil(seconds * 10) / 10;
   project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening, sayAt: Math.round((says + 0.1) * 100) / 100 }]);
-  project.direction = { id: 'stranded', driver: car.asset.joined ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
+  project.direction = { id: 'stranded', driver: someoneIn(car.asset) ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
   return saveProject(project);
 }
 

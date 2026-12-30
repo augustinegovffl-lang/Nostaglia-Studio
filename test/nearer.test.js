@@ -15,7 +15,7 @@ const { drawnKey, stillAt } = await import('../src/composite/film.js');
 const { sameLight } = await import('../src/composite/same-light.js');
 const { getProject } = await import('../src/storage.js');
 const { toGroundFrom, turned } = await import('../public/composite/moves.js');
-const { lensOf, MOST_NEARER, spotsFor, turnOf, viewKey } = await import('../public/composite/nearer.js');
+const { lensOf, mirrorOf, MOST_NEARER, spotsFor, turnOf, viewKey } = await import('../public/composite/nearer.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
@@ -46,6 +46,9 @@ test('a scene keeps the further pictures of its place, and leaves them out while
   assert.deepEqual(kept.background.nearer, [one]);
   assert.deepEqual(cleanScene(kept), kept, 'cleaning it once more changes nothing');
   assert.equal(cleanScene({ ...scene, background: { ...scene.background, nearer: Array(20).fill(one) } }).background.nearer.length, MOST_NEARER);
+  // One that goes on beyond its edge says on which side.
+  const sides = cleanScene({ ...scene, background: { ...scene.background, nearer: ['right', 'left', 'up', 1].map((on) => ({ ...one, on })) } }).background.nearer;
+  assert.deepEqual(sides, [{ ...one, on: 'right' }, { ...one, on: 'left' }, one, one]);
   const wild = cleanScene({ ...scene, background: { ...scene.background, nearer: [{ file: 'nearer-a1.png', x: 1e9, yaw: 'x', fov: 0 }] } }).background.nearer[0];
   assert.ok(wild.x <= 60 && wild.yaw === 0 && wild.fov >= 12 && wild.of === '');
   assert.equal(scene.background.nearer, undefined);
@@ -183,6 +186,26 @@ test('every painting lies where it belongs, and one goes over into the other', {
   for (let y = 80; y < 560; y += 1) for (let x = 60; x < 300; x += 1) { const i = (y * 360 + x) * 3; for (const e of [0, 1]) off += Math.abs(itself[i + e] - was[i + e]) / 2; blue += itself[i + 2]; n += 1; }
   assert.ok(off / n < 1, `it is off by ${off / n}`);
   assert.ok(blue / n > 188, `and hardly anything of the first one is seen there: ${blue / n}`);
+  // The outermost one can go on beyond its edge as in an upright mirror, where nothing else was painted. On its other side it ends as before.
+  const outermost = { ...nearer[0], on: 'right' };
+  scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [outermost] } });
+  const broad = await draw('broad', 0.5, { seen: spot }, [spot.width * 2, spot.height]);
+  const [over, back] = mirrorOf(outermost);
+  const [behind, left] = [{ off: 0, blue: 0, n: 0 }, { blue: 0, n: 0 }];
+  for (let y = 80; y < 600; y += 4) for (let x = 6; x < 714; x += 4) {
+    const g = toGroundFrom({ horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, { ...spot, roll: 0 }, (x + 0.5) / 720, (y + 0.5) / 640, 720 / 640);
+    if (!g || Math.hypot(g.side - spot.x, g.far - spot.z) > 6) continue;
+    const at = (y * 720 + x) * 3;
+    const past = (g.side - spot.x) * over - (g.far - spot.z) * back; // metres behind the mirror
+    if (past > 0.05 && past < 1) {
+      const want = ground({ side: g.side - 2 * past * over, far: g.far + 2 * past * back }, 0);
+      behind.off += (Math.abs(broad[at] - want[0]) + Math.abs(broad[at + 1] - want[1])) / 2; behind.blue += broad[at + 2]; behind.n += 1;
+    }
+    if (x < 165) { left.blue += broad[at + 2]; left.n += 1; }
+  }
+  assert.ok(behind.n > 300 && behind.off / behind.n < 4, `behind the mirror it is off by ${behind.off / behind.n} at ${behind.n} points`);
+  assert.ok(behind.blue / behind.n > 180, `there only ${behind.blue / behind.n} of it is seen`);
+  assert.ok(left.n > 300 && left.blue / left.n < 60, `to the left there is ${left.blue / left.n} of it`);
   // For another view of the place it isn't used.
   scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [{ ...nearer[0], of: 'something else' }] } });
   assert.deepEqual(await draw('other', 5.5), alone.there);

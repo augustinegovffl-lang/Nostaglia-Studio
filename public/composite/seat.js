@@ -21,13 +21,14 @@ const CLICK = 1.1; // when the lock lets go of the door
 const LANDS = { right: 3.34, left: 4.26 }; // when the feet are on the ground
 export const HEARD = [['car-handle', 0.96, 0.32], ['car-door-open', 1.13, 0.6], ['car-door-stop', 2.98, 0.24]]; // [recording, when, how loud]
 
-// Where the car stands. Its window is right in front of the eyes, so close and so high that its lower edge is at the lower edge of the picture and its
-// upper one just above it. size: how tall the viewer is, compared with BODY. The car is as much larger or smaller.
+// Where the car stands. Its window is right in front of the eyes, so close and so high that the upper edge of the door is at the lower edge of the picture
+// and the upper edge of the window just above it. size: how tall the viewer is, compared with BODY. The car is as much larger or smaller.
+const EDGE = 0.0215; // how far the outer edge of the door is from the plane of the window, seen from the eyes
 export function parked(view, size, side = 'right') {
   const tall = 1 / focal(view); // how high the picture is at one metre
-  const [low, high] = [(0.97 - view.horizon) * tall, view.horizon * tall + 0.01];
-  const deep = clamp((0.592 - 0.0165 * low - 0.042 * high) / Math.max(0.2, low + high), 0.4, 0.56);
-  const above = clamp(0.003 + low * (deep + 0.0165), 0.2, 0.34);
+  const [low, high] = [(0.9245 - view.horizon) * tall, view.horizon * tall + 0.01];
+  const deep = clamp((0.592 - EDGE * low - 0.042 * high) / Math.max(0.2, low + high), 0.4, 0.56);
+  const above = clamp(low * (deep + EDGE), 0.2, 0.34);
   return { at: [0, view.eye - above * size, -deep * size], size, mirrored: side === 'left' };
 }
 

@@ -7,12 +7,27 @@
 // point with the number right) and back below. lid: its colour, only when somebody has chosen another one than the skin above.
 //
 // Only numbers in and out, no page, so tests can look at it. pixels: { data, width, height }, four numbers from 0 to 255 for every point.
+import { edgeOf, inside as inward, wholeIris } from './whole-iris.js';
+
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const mix = (a, b, w) => a + (b - a) * w;
 export const middle = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
-const soft = (v) => { const t = clamp(v); return t * t * (3 - 2 * t); };
+export const soft = (v) => { const t = clamp(v); return t * t * (3 - 2 * t); };
 const RGB = [0, 1, 2];
 export const MOST_EYES = 4;
+// Some equations at once: A times what is looked for is b.
+export function solve(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let i = 0; i < n; i += 1) {
+    let k = i;
+    for (let j = i + 1; j < n; j += 1) if (Math.abs(M[j][i]) > Math.abs(M[k][i])) k = j;
+    [M[i], M[k]] = [M[k], M[i]];
+    if (Math.abs(M[i][i]) < 1e-12) continue;
+    for (let j = 0; j < n; j += 1) if (j !== i) { const f = M[j][i] / M[i][i]; for (let c = i; c <= n; c += 1) M[j][c] -= f * M[i][c]; }
+  }
+  return M.map((row, i) => (Math.abs(row[i]) < 1e-12 ? 0 : row[n] / row[i]));
+}
 
 // What somebody has marked, in the form that is saved.
 export function cleanEyes(list) {
@@ -47,8 +62,15 @@ function one({ size, list }, x, y) {
 }
 
 // ---------- How somebody can look ----------
-// Whether the head leans to the side: both eyes lie on one line. In radians.
+// Whether the head leans to the side: both eyes lie on one line. One eye by itself, as in a face that is seen from the side, looks along its own opening, from
+// corner to corner. In radians.
 export function leanOf(eyes, aspect) {
+  if (eyes.length === 1) {
+    const { edge, right } = eyes[0];
+    const lean = Math.atan2(edge[right][1] - edge[0][1], edge[right][0] - edge[0][0]);
+    const [xs, ys] = [0, 1].map((i) => edge.map((p) => inHead(p, lean)[i]));
+    return Math.abs(lean) < 0.75 && Math.max(...xs) - Math.min(...xs) > 1.25 * (Math.max(...ys) - Math.min(...ys)) ? lean : 0;
+  }
   if (eyes.length !== 2) return 0;
   const [a, b] = [...eyes].sort((p, q) => p.x - q.x);
   const lean = Math.atan2(b.y - a.y, (b.x - a.x) * aspect);
@@ -231,10 +253,11 @@ const PAD = 8; // empty points around every piece, so that smaller copies of the
 const REACH = 1.45; // so much more than the iris is on its piece, because it doesn't have to be round
 // Cuts the eyes of a picture into what they are put together from again. For every eye one row of four square pieces, with four numbers from 0 to 1 for
 // each point (colours as they are shown, not amounts of light):
-//   0 the white as it goes on behind the iris, and how much a point belongs to the opening
+//   0 the white as it goes on behind the iris, up to the lids and the outline, and how much a point belongs to the opening
 //   1 the closed lid, and where a point is between the upper lid (0) and the lower one (1)
 //   2 the iris, also what a lid hides of it, and its shape, which can be a square just as well
-//   3 how far the lids are apart there, compared with where they are furthest apart
+//   3 how far the lids are apart there, compared with where they are furthest apart; how much of the place is taken up by the iris as it was drawn; how much of
+//     an iris there would be seen of it, because right at a lid or an outline it goes over into that; and where the eye may change at all
 // Gives { size, data, eyes: [{ box, reach, span, line, thick, soft }] }, lengths in heights of the picture, seen from the middle of the iris.
 export function piecesOf(pixels, eyes) {
   const H = pixels.height;
@@ -247,8 +270,7 @@ export function piecesOf(pixels, eyes) {
   const all = eyes.map((eye, row) => {
     const { white, lid, iris, numbers, ...rest } = cut(pixels, eye, lean, size, own);
     const put = (tile, rgb, a) => { for (let j = 0; j < size; j += 1) for (let i = 0; i < size; i += 1) { const [k, o] = [j * size + i, ((row * size + j) * size * 4 + tile * size + i) * 4]; for (const q of RGB) data[o + q] = rgb ? rgb[k * 3 + q] / 255 : 0; data[o + 3] = a ? a[k] : 1; } };
-    put(0, white, numbers.open); put(1, lid, numbers.between); put(2, iris, numbers.shape);
-    for (let j = 0; j < size; j += 1) for (let i = 0; i < size; i += 1) data[((row * size + j) * size * 4 + 3 * size + i) * 4] = numbers.apart[j * size + i];
+    put(0, white, numbers.open); put(1, lid, numbers.between); put(2, iris, numbers.shape); put(3, numbers.more, numbers.moves);
     return rest;
   });
   return { size, data, eyes: all };
@@ -256,17 +278,18 @@ export function piecesOf(pixels, eyes) {
 function cut(pixels, eye, lean, size, own) {
   const H = pixels.height;
   const r = Math.min(eye.rx, eye.ry);
-  const margin = Math.max(0.1 * r, 2 * own);
-  // The piece lies in the middle of its square, and what is around it is there too.
-  const tight = boxOf(eye, margin);
-  const box = RGB.slice(0, 2).map((i) => tight[i] - (tight[i + 2] * PAD) / (size - 2 * PAD)).concat([tight[2], tight[3]].map((v) => (v * size) / (size - 2 * PAD)));
-  const placeOf = (i, j) => [box[0] + ((i + 0.5) / size) * box[2], box[1] + ((j + 0.5) / size) * box[3]];
+  const bounds = boxOf(eye);
   // The part of the picture with the skin around the eye.
-  const [mx, my] = [box[0] + box[2] / 2, box[1] + box[3] / 2];
-  const half = Math.max(box[2], box[3]) / 2 + 1.7 * eye.ry;
+  const [mx, my] = [bounds[0] + bounds[2] / 2, bounds[1] + bounds[3] / 2];
+  const half = Math.max(bounds[2], bounds[3]) / 2 + 1.7 * eye.ry + 8 * own;
   const n = clamp(Math.ceil(2 * half * H * 1.5), 160, 640);
   const part = { size: n, lab: partOf(pixels, eye.x * pixels.width + mx * H, eye.y * H + my * H, half * H, n).rgb };
   const colour = (x, y, out) => at(part, ((x - mx) / half / 2 + 0.5) * n, ((y - my) / half / 2 + 0.5) * n, out);
+  const fade = edgeOf({ eye, colour, deep: (x, y) => farFrom(eye.edge, x, y), own, near: own });
+  // The piece lies in the middle of its square, and what is around it is there too.
+  const tight = boxOf(eye, Math.max(0.1 * r, 2 * own, fade.line + own));
+  const box = RGB.slice(0, 2).map((i) => tight[i] - (tight[i + 2] * PAD) / (size - 2 * PAD)).concat([tight[2], tight[3]].map((v) => (v * size) / (size - 2 * PAD)));
+  const placeOf = (i, j) => [box[0] + ((i + 0.5) / size) * box[2], box[1] + ((j + 0.5) / size) * box[3]];
   const inIris = (x, y) => Math.hypot(x / eye.rx, y / eye.ry);
   const p = [0, 0, 0];
 
@@ -279,16 +302,18 @@ function cut(pixels, eye, lean, size, own) {
   const [seen, inside, round] = [new Float32Array(N * 3), new Float32Array(N), new Float32Array(N)];
   for (let j = 0; j < size; j += 1) for (let i = 0; i < size; i += 1) { const k = j * size + i; const [x, y] = placeOf(i, j); seen.set(colour(x, y, p), k * 3); inside[k] = deep(x, y); round[k] = inIris(x, y); }
 
-  // The white without the iris, at first only from where there is certainly no iris.
+  // The white without the iris, at first only from where there is certainly no iris, and nothing of the outline.
   const point = Math.max(box[2], box[3]) / size; // one point of the piece, in heights
   const near = Math.max(own, point);
+  const enough = (list) => list.reduce((a, b) => a + b, 0) > 0.004 * N;
   let known = null;
-  for (const [far, by] of [[REACH, 1.5], [1.2, 1], [1.05, 0.5]]) { known = Float32Array.from(inside, (d, k) => (d > near * by && round[k] > far ? 1 : 0)); if (known.reduce((a, b) => a + b, 0) > 0.004 * N) break; }
+  for (const [far, by] of [[REACH, fade.clear], [1.2, fade.clear], [1.2, near], [1.05, 0.5 * near]]) { known = Float32Array.from(inside, (d, k) => (d > by && round[k] > far ? 1 : 0)); if (enough(known)) break; }
   const first = fillIn(seen, known, size);
   const off = Float32Array.from(inside, (_, k) => Math.hypot(...RGB.map((q) => seen[k * 3 + q] - first[k * 3 + q])));
-  const rim = middle([...off].filter((_, k) => inside[k] > near && round[k] > 0.7 && round[k] < 0.88)) || 1;
-  // What isn't white and hangs together with the middle is the iris. A bright spot in it belongs to it.
-  const allowed = (k) => inside[k] > 0 && (round[k] < 0.7 || (round[k] < REACH && off[k] > 0.5 * rim));
+  const rimOf = (by) => [...off].filter((_, k) => inside[k] > by && round[k] > 0.7 && round[k] < 0.88);
+  const rim = middle(rimOf(fade.clear)) || middle(rimOf(near)) || 1;
+  // What isn't white and hangs together with the middle is the iris. A bright spot in it belongs to it. Right at a lid nobody can tell.
+  const allowed = (k) => (round[k] < 0.7 ? inside[k] > 0 : round[k] < REACH && inside[k] > fade.clear && off[k] > 0.5 * rim);
   const start = [];
   for (let k = 0; k < N; k += 1) if (round[k] < 0.6 && inside[k] > 0) start.push(k);
   const body = reached(size, start, allowed);
@@ -302,38 +327,36 @@ function cut(pixels, eye, lean, size, own) {
   const shape = { size, list: Float32Array.from(whole, (_, k) => (inner[k] ? 1 : wider[k] && round[k] < REACH ? clamp(off[k] / rim) : 0)) };
   // The last trace of its edge has to be gone from the white behind it.
   const behind = grown(whole, size, Math.max(step, Math.round((2.2 * near + 0.05 * r) / point)), true);
-  const clean = [behind, wider].map((mask) => Float32Array.from(inside, (d, k) => (d > near && !mask[k] ? 1 : 0)));
-  const white = fillIn(seen, clean[0].reduce((a, b) => a + b, 0) > 0.35 * clean[1].reduce((a, b) => a + b, 0) ? clean[0] : clean[1], size);
+  const clean = [[behind, fade.clear], [wider, fade.clear], [behind, near], [wider, near]].map(([mask, by]) => Float32Array.from(inside, (d, k) => (d > by && !mask[k] ? 1 : 0)));
+  const many = clean.map((list) => list.reduce((a, b) => a + b, 0));
+  const white = fillIn(seen, clean[many[0] > 0.35 * many[1] && many[0] > 0.004 * N ? 0 : many[1] > 0.004 * N ? 1 : many[2] > 0.35 * many[3] ? 2 : 3], size);
 
-  // The iris by itself: what can be seen of it, and the rest like its other half.
-  const [c, s] = [Math.cos(lean), Math.sin(lean)];
-  const [sight, sure, full] = [new Float32Array(N * 3), new Float32Array(N), new Float32Array(N)];
-  const solid = { size, list: Float32Array.from(inner) };
+  // The iris as a whole.
   const inPiece = (list, x, y) => one(list, ((x - box[0]) / box[2]) * size, ((y - box[1]) / box[3]) * size);
+  const pure = { size, lab: Float32Array.from(white) };
+  const made = wholeIris({ eye, size, reach: REACH, colour, deep, edge: fade, own: near, isIt: (x, y) => inPiece(shape, x, y), white: (x, y, out) => at(pure, ((x - box[0]) / box[2]) * size, ((y - box[1]) / box[3]) * size, out) });
+
+  // At the lids and the outline the white goes over into them, as softly as it does where it can be seen.
+  const more = new Float32Array(N * 3);
+  const moves = new Float32Array(N);
   for (let j = 0; j < size; j += 1) for (let i = 0; i < size; i += 1) {
     const k = j * size + i;
-    const [x, y] = [(((i + 0.5) / size) * 2 - 1) * REACH * eye.rx, (((j + 0.5) / size) * 2 - 1) * REACH * eye.ry];
-    const [hx, hy] = [c * x + s * y, -s * x + c * y];
-    let left = 1;
-    let sum = 0;
-    for (const [a, b] of [[hx, hy], [hx, -hy], [-hx, hy], [-hx, -hy]]) {
-      const [u, v] = [c * a - s * b, s * a + c * b];
-      const w = left * clamp((deep(u, v) - 0.7 * near) / (1.3 * near));
-      if (w <= 0) continue;
-      const good = w * inPiece(solid, u, v);
-      full[k] += w * inPiece(shape, u, v);
-      if (good > 0) { colour(u, v, p); for (const q of RGB) sight[k * 3 + q] += good * p[q]; sum += good; }
-      left -= w;
+    const [x, y] = placeOf(i, j);
+    const d = inside[k];
+    const much = fade.much(d);
+    if (much < 1 && d > -2 * fade.line) {
+      const way = inward(deep, x, y, near);
+      if (way) { colour(x - way[0] * (d + fade.line), y - way[1] * (d + fade.line), p); for (const q of RGB) white[k * 3 + q] = mix(p[q], white[k * 3 + q], much); }
     }
-    if (left > 0) full[k] += left * (1 - soft((inIris(x, y) - 0.95) / 0.1));
-    if (sum > 0) { for (const q of RGB) sight[k * 3 + q] /= sum; sure[k] = sum > 0.9 ? 1 : sum * 0.5; }
+    more[k * 3 + 1] = 255 * Math.max(made ? made.gone(x, y) : 0, behind[k]);
+    more[k * 3 + 2] = 255 * much;
+    moves[k] = soft((d + fade.line) / Math.max(0.5 * near, 0.6 * fade.line));
   }
-  const iris = fillIn(sight, sure, size);
-
   const numbers = {
     open: Float32Array.from(inside, (d) => clamp(0.5 + (d + own * 0.35) / (1.4 * near))),
-    between: new Float32Array(N), apart: new Float32Array(N), shape: full,
+    between: new Float32Array(N), more, moves, shape: made?.shape ?? new Float32Array(N),
   };
+  const iris = made?.rgb ?? new Float32Array(N * 3);
   // The lids go straight up and down along the head, and at the corners they meet.
   const edge = eye.edge.map((q) => inHead(q, lean));
   const [left, right] = [Math.min(...edge.map((q) => q[0])), Math.max(...edge.map((q) => q[0]))];
@@ -346,7 +369,7 @@ function cut(pixels, eye, lean, size, own) {
     const [p0, p1] = [lids[Math.floor(f)], lids[Math.floor(f) + 1]];
     const [top, bottom] = [mix(p0[0], p1[0], f % 1), mix(p0[1], p1[1], f % 1)];
     numbers.between[j * size + i] = clamp((y - top) / Math.max(0.02 * span, bottom - top));
-    numbers.apart[j * size + i] = clamp((bottom - top) / span);
+    more[(j * size + i) * 3] = 255 * clamp((bottom - top) / span);
   }
   const { lid, line, thick } = lidOf({ eye, lean, edge, left, right, colour, placeOf, size, own: near });
   return { white, lid, iris, numbers, box, reach: [REACH * eye.rx, REACH * eye.ry], span, line: line.map((v) => v / 255), thick, soft: Math.max(0.7 * near, 0.012 * r) };
@@ -408,21 +431,23 @@ export function eyeColour({ size, data, eyes }, row, now, x, y, before) {
   if (u < 0 || v < 0 || u > 1 || v > 1) return before;
   const white = take(0, u, v);
   const lid = take(1, u, v);
+  const more = take(3, u, v);
   let c = before;
   if (now.on > 0) {
     // An eye is a ball, so an iris that looks away is seen from the side.
     const iris = take(2, ((x - now.x) / reach[0] / (1 - 0.12 * now.side ** 2)) * 0.5 + 0.5, ((y - now.y) / reach[1]) * 0.5 + 0.5);
     const beyond = Math.max(Math.abs((x - now.x) / reach[0]), Math.abs((y - now.y) / reach[1])) > 1 ? 0 : 1;
-    c = c.map((b, q) => mix(b, mix(white[q], iris[q], iris[3] * beyond), now.on));
+    // Only where the iris was the white goes on, everywhere else it stays as it was drawn. Then the iris at its new place.
+    c = c.map((b, q) => mix(b, mix(mix(b, white[q], more[1]), mix(line[q], iris[q], more[2]), iris[3] * beyond), now.on * more[3]));
   }
   if (now.lid > 0) {
     // How far below the edge of the lid it is. A closed one lies on the lower lid, with most of its line above it.
-    const far = (lid[3] - now.lid) * Math.max(0.1, take(3, u, v)[0]) * span - 0.35 * now.lid * thick;
+    const far = (lid[3] - now.lid) * Math.max(0.1, more[0]) * span - 0.35 * now.lid * thick;
     const closed = 1 - soft((far + edge) / (2 * edge));
     const dark = closed * soft((far + thick * soft(now.lid / 0.12) + edge) / (2 * edge));
-    c = c.map((b, q) => mix(mix(b, lid[q], closed), line[q], dark));
+    c = c.map((b, q) => mix(b, mix(mix(b, lid[q], closed), line[q], dark), white[3]));
   }
-  return c.map((b, q) => mix(before[q], b, white[3]));
+  return c;
 }
 
 // ---------- For the graphics chip ----------
@@ -447,21 +472,20 @@ export const EYES = `
       if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
       float lod = clamp(log2(max(1., foot * eyeBox[i].w * eyeSize.x)), 0., 3.);
       vec4 white = eyePiece(i, 0., q, lod);
-      if (white.a <= 0.) continue;
-      vec3 c = was;
+      vec4 more = eyePiece(i, 3., q, lod);
+      if (white.a <= 0. && more.a <= 0.) continue;
       if (on > 0.) {
         vec2 k = (p - eyeIris[i].xy) * eyeIris[i].zw * .5 + .5;
         vec4 iris = eyePiece(i, 2., k, lod);
-        c = mix(c, mix(white.rgb, iris.rgb, iris.a * step(abs(k.x - .5), .5) * step(abs(k.y - .5), .5)), on);
+        was = mix(was, mix(mix(was, white.rgb, more.g), mix(eyeLid[i].rgb, iris.rgb, more.b), iris.a * step(abs(k.x - .5), .5) * step(abs(k.y - .5), .5)), on * more.a);
       }
       if (lid > 0.) {
         vec4 skin = eyePiece(i, 1., q, lod);
-        float far = (skin.a - lid) * max(.1, eyePiece(i, 3., q, lod).r) * eyeMore[i].x - eyeMore[i].z;
+        float far = (skin.a - lid) * max(.1, more.r) * eyeMore[i].x - eyeMore[i].z;
         float e = max(eyeSpot[i].z, foot * .7);
         float closed = 1. - smoothstep(-e, e, far);
-        c = mix(mix(c, skin.rgb, closed), eyeLid[i].rgb, closed * smoothstep(-e, e, far + eyeMore[i].y));
+        was = mix(was, mix(mix(was, skin.rgb, closed), eyeLid[i].rgb, closed * smoothstep(-e, e, far + eyeMore[i].y)), white.a);
       }
-      was = mix(was, c, white.a);
     }
     return was;
   }
