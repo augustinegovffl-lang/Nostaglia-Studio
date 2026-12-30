@@ -160,3 +160,26 @@ export function sideEye(seed) {
   const click = [truth.x + sx / n + Math.cos(angle) * off * r, truth.y + sy / n + Math.sin(angle) * off * r];
   return { scene, eye, truth, click, share: n / (Math.PI * 144 * eye.iris.tall) };
 }
+// The same one, only small, as in the picture of a whole body: drawn large, and then every point is the average of all that fall on it. a: half as wide as the eye
+// is then, in points.
+export function smallEye(seed, a) {
+  const { scene, truth, click } = sideEye(seed);
+  const by = scene.eyes[0].a / a;
+  const from = drawEyes({ ...scene, noise: 0, blur: Math.min(6, scene.blur + 1) });
+  const [width, height] = [from.width, from.height].map((v) => Math.floor(v / by));
+  const data = new Uint8ClampedArray(width * height * 4);
+  const share = (k, i) => Math.max(0, Math.min(k + 1, (i + 1) * by) - Math.max(k, i * by));
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const [sum, k] = [[0, 0, 0, 0], (y * width + x) * 4];
+    for (let v = Math.floor(y * by); v < (y + 1) * by; v += 1) for (let u = Math.floor(x * by); u < (x + 1) * by; u += 1) {
+      const o = (Math.min(from.height - 1, v) * from.width + Math.min(from.width - 1, u)) * 4;
+      const w = (share(u, x) * share(v, y) * from.data[o + 3]) / 255;
+      for (const q of [0, 1, 2]) sum[q] += w * from.data[o + q];
+      sum[3] += w;
+    }
+    for (const q of [0, 1, 2]) data[k + q] = sum[3] ? sum[q] / sum[3] : 0;
+    data[k + 3] = (255 * sum[3]) / by ** 2;
+  }
+  const { x, y, r, tall, reach, open } = truth;
+  return { pixels: { data, width, height }, truth: { x: x / by, y: y / by, r: r / by, tall: tall / by, reach: reach / by, open: (u, v) => open(u * by, v * by) }, click: click.map((v) => v / by) };
+}
