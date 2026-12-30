@@ -57,9 +57,9 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
   // What is being made now is said where the button for it was pressed: beside the scene as long as it is the first picture, and below the three films afterwards.
   const busy = (t) => el('div', { class: 'row' }, [el('p', { role: 'status', textContent: t.waits ? 'It begins as soon as what is being made now is finished.' : `${t.running?.step ?? 'Getting ready'}...` }), button('Stop', post('stop'), { class: 'quiet' })]);
   const isFirst = (t) => (t.running ? !t.running.id : t.waits && !t.approved);
-  // First the scene: whose files are in it, and their originals beside the first picture. Nothing is filmed before somebody has said yes to that.
-  function scene(t, at) {
-    const now = Object.fromEntries(t.slots.map((x) => [x.id, chosen?.[x.id] ?? x.chosen ?? '']));
+  const slotsNow = (t) => Object.fromEntries(t.slots.map((x) => [x.id, chosen?.[x.id] ?? x.chosen ?? '']));
+  function choosing(t, at) {
+    const now = slotsNow(t);
     const slot = (x) => el('label', { class: 'field' }, [
       el('span', { textContent: x.name }),
       el('select', { disabled: !!at, onchange: (e) => { chosen = { ...now, ...chosen, [x.id]: e.target.value }; now[x.id] = e.target.value; } }, [
@@ -69,14 +69,17 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
       hint(x.hint),
     ]);
     return [
-      el('h3', { textContent: '1. Who is in the scene' }),
-      t.opening ? el('div', {}, t.opening.taken ? [hint(`The scene is the one from "${t.opening.title}", whose opening picture you have said yes to: the same place, light, vehicle and gas can. You only stand beside your car now.`)] : [
-        button('Take the opening picture that you approved', () => { chosen = null; post('prepare', { opening: true })(); }, { class: 'primary big', disabled: !!at }),
-        hint(`From "${t.opening.title}": the same place, light, vehicle and gas can, so you don't have to choose them again. You only stand beside your car now, because the 8 seconds begin when you have got out.`),
-      ]) : null,
-      el(t.opening ? 'details' : 'div', {}, [...(t.opening ? [el('summary', { textContent: 'Or choose others' })] : []), hint('Only your own files from your library. The app puts nobody else in their place. The place is an empty roadside that the app painted itself.'),
+      hint('Only your own files from your library. The app puts nobody else in their place. The place is an empty roadside that the app painted itself.'),
       el('div', { class: 'three' }, t.slots.map(slot)),
-      button(t.start ? 'Make a new first picture' : 'Show me the first picture', () => { const uses = { ...now, ...chosen }; chosen = null; post('prepare', { uses })(); }, { class: t.start || t.opening ? '' : 'primary big', disabled: !!at })]),
+      button(t.start && !t.short ? 'Make a new first picture' : 'Show me the first picture', () => { const uses = { ...now, ...chosen }; chosen = null; post('prepare', { uses })(); }, { class: t.start || t.opening ? '' : 'primary big', disabled: !!at }),
+    ];
+  }
+  // First the scene: whose files are in it, and their originals beside the first picture. Nothing is filmed before somebody has said yes to that.
+  function scene(t, at) {
+    return [
+      el('h3', { textContent: '1. Who is in the scene' }),
+      t.opening ? el('div', {}, [button(`Take the opening of "${t.opening.title}" instead`, makeShort(t), { class: 'primary big', disabled: !!at }), hint('That is the short test of your film: it begins with the opening picture that you said yes to.')]) : null,
+      ...choosing(t, at),
       isFirst(t) ? busy(t) : null,
       el('h3', { textContent: '2. Your originals beside the first picture' }),
       ...(!t.start ? [hint('Here you see the first picture of the three films before anything is filmed.')] : [
@@ -112,7 +115,60 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     const lists = c.length ? [c, left] : [left, ready];
     return lists.filter((list, i) => list.length && (!i || list.length !== lists[0].length)).map((list, i) => make(list, !i));
   }
+
+  // ---------- The short test of a film ----------
+  // Whoever has said yes to the opening picture of their film sees how it moves here, before any scene of it is made: one button, one film and one question.
+  let real = null; // whether the real gas can of the app is brought there, once somebody has chosen
+  const withReal = (t) => real ?? (t.short?.seconds ? t.short.real : true);
+  const makeShort = (t) => () => { chosen = null; post('prepare', { opening: true, real: !!t.opening.fuel && withReal(t), draw: true })(); };
+  const maker = ({ name, by }) => [`${name}, by ${by.by}, `, el('a', { href: by.url, target: '_blank', rel: 'noopener', textContent: by.license })];
+  const originals = (t) => el('div', { class: 'three four' }, t.originals.map((o) => el('figure', {}, [
+    o.url ? zoomable(el('img', { src: o.url, alt: o.by ? o.name : `Your original: ${o.name}`, class: 'move-film small' })) : el('div', { class: 'move-film small blank', textContent: 'Open your library once to see a picture of this 3D file' }),
+    el('figcaption', {}, o.by ? maker(o) : [`${o.name}, your original`]),
+  ])));
+  function shortTest(t, at) {
+    const [d, c] = [t.drawn, t.versions.find((v) => v.id === 'c')];
+    const { title, fuel, taken } = t.opening;
+    const long = t.short.seconds ?? 16;
+    const made = !!t.short.seconds;
+    const film = (v) => el('div', {}, [
+      ...(c.film ? [el('h3', { textContent: v.drawn ? 'Drawn by the app alone' : 'Filmed by the video AI, with your files on it' })] : []),
+      el('video', { src: v.film, controls: true, loop: true, playsInline: true, preload: 'metadata', class: 'move-film large' }),
+      hint(v.problems.length ? `Noticed by the app: ${v.problems.map((p) => p.what).join(', ')}.` : 'The app has looked at every picture of it, and noticed no jump, no flash and no standstill.'),
+      el('div', { class: 'row' }, [t.saved?.id === v.id ? badge('Your film is made like this') : button('Yes, make my film like this', post('keep', { id: v.id }), { class: `big${t.saved ? '' : ' primary'}`, disabled: !!at })]),
+    ]);
+    const can = fuel ? el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: withReal(t), disabled: !!at, onchange: (e) => { real = e.target.checked; draw(); } }), el('span', { textContent: fuel.real ? 'With the real red gas can' : `With a real red gas can instead of your drawn "${fuel.name}". Yours stays in your library.` })]) : null;
+    const make = (text, primary) => button(text, makeShort(t), { class: primary ? 'primary big' : 'quiet', disabled: !!at });
+    const missing = c.addon && !c.addon.have ? c.addon : null;
+    return [
+      el('h2', { textContent: 'The short test of your film' }),
+      el('p', { textContent: `The first ${long} seconds, the way your film will play. It begins with the opening picture of "${title}" that you said yes to: you look out of your window, get out, walk over with your eyes on them, find the gas can in the grass, and pick it up.` }),
+      t.short.better ? el('p', { textContent: 'New in the picture itself: the tire marks in the field on the left are gone. When you say yes below, your film gets this picture too.' }) : null,
+      ...(d.film ? [
+        el('div', { class: c.film ? 'three' : '' }, [film(d), ...(c.film ? [film(c)] : [])]),
+        taken ? null : el('p', { class: 'warn', textContent: 'You have changed the opening since this was made.' }),
+        t.saved && taken ? el('div', { class: 'row' }, [button('Go on with my film', () => { box.close(); openVideo(t.opening.id); }, { class: 'primary big' })]) : null,
+      ] : []),
+      at ? busy(t) : null,
+      t.failed ? el('p', { class: 'warn', textContent: `It stopped: ${t.failed.says}` }) : null,
+      ...(at ? [] : d.film && taken && t.approved ? [el('details', {}, [el('summary', { textContent: 'Make it again' }), can, make('Make it again', true)].filter(Boolean))] : [
+        can, el('div', { class: 'row' }, [make(d.film ? 'Make it again' : 'Make the short test', true)]),
+        hint('The app draws it by itself, without any video AI. That takes a few minutes on this Mac, and it costs nothing.'),
+      ]),
+      ...(made && t.originals.length ? [el('h3', { textContent: 'Your originals' }), originals(t)] : []),
+      ...(d.film && taken && !at ? [el('details', { open: !!c.film }, [
+        el('summary', { textContent: 'Compare it with the video AI' }),
+        el('p', { textContent: `${c.how} ${c.limits[0]}` }),
+        t.why ? el('p', { class: 'warn', textContent: t.why }) : el('div', { class: 'row' }, [button(`${missing ? `Fetch ${missing.megabytes} MB and film` : 'Film'} the same seconds${c.film ? ' again' : ''}`, post('start', { id: 'c', ...(missing && { bring: [missing.id] }) }))]),
+        hint(`It costs nothing, and it can take 20 to 60 minutes on this Mac.${c.scenes ? ` ${c.scenes}` : ''}`),
+      ].filter(Boolean))] : []),
+      t.earlier.length ? el('details', {}, [el('summary', { textContent: 'What was filmed before' }), filmsBefore(t)]) : null,
+      el('details', {}, [el('summary', { textContent: 'Compare three ways of the video AI, with files that I choose myself' }), hint('The same 8 seconds, three times, beside a dirt road. The films of your short test stay.'), ...choosing(t, at)]),
+    ];
+  }
+  const filmsBefore = (t) => el('div', { class: 'three' }, t.earlier.map((f) => el('div', {}, [el('p', { textContent: `${f.letter}. ${f.name}` }), el('video', { src: f.film, controls: true, loop: true, muted: true, playsInline: true, preload: 'metadata', class: 'move-film' })])));
   const test = part({ class: 'move-test' }, (t) => {
+    if (t.short && t.opening) return shortTest(t, t.running || t.waits);
     const missing = t.versions.filter((v) => v.addon && !v.addon.have);
     const left = t.versions.filter((v) => !v.film);
     const all = [...t.versions, t.drawn]; // D is no way of the video AI, so it stands beside the three, and nothing that counts them counts it
@@ -162,7 +218,7 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
         el('tbody', {}, controls.map(({ id, name }) => el('tr', {}, [el('th', { scope: 'row', textContent: name }), ...all.map((v) => el('td', {}, [told(v, id), result(v, id) ? el('small', { textContent: result(v, id) }) : null].filter(Boolean)))]))),
       ])]),
       t.guides.rough ? el('details', {}, [el('summary', { textContent: 'See the two films that B and C are shown' }), el('div', { class: 'three' }, [['depth', 'B: how far away everything is'], ['rough', 'C: the place, and your own hands and legs, as the app draws them']].map(([k, name]) => el('div', {}, [el('p', { textContent: name }), el('video', { src: t.guides[k], controls: true, loop: true, muted: true, playsInline: true, preload: 'metadata', class: 'move-film' })])))]) : null,
-      t.earlier.length ? el('details', {}, [el('summary', { textContent: 'Films of an earlier scene' }), el('div', { class: 'three' }, t.earlier.map((f) => el('div', {}, [el('p', { textContent: `${f.letter}. ${f.name}` }), el('video', { src: f.film, controls: true, loop: true, muted: true, playsInline: true, preload: 'metadata', class: 'move-film' })])))]) : null,
+      t.earlier.length ? el('details', {}, [el('summary', { textContent: 'Films of an earlier scene' }), filmsBefore(t)]) : null,
     ];
   });
 

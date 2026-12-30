@@ -1,7 +1,8 @@
 {
   "name": "Evening hill",
   "painted": "ai",
-  "picture": "hill.webp",
+  "picture": "hill-2.webp",
+  "before": ["hill.webp"],
   "view": { "horizon": 0.44, "eye": 1.62, "fov": 70 },
   "light": { "side": 5, "high": 9, "shadow": 0.45, "blur": 0.6, "much": 0.9, "bright": -0.3, "haze": 0.04, "grain": 1, "car": { "much": 0.65, "bright": 0.3 } },
   "sound": "wind",

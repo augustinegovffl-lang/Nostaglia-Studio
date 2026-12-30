@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boxesOf, OVER, UNDER } from './animate/laid.js';
-import { bringAsset, bringPlace, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
-import { LONG, tallFor } from './composite/meeting.js';
+import { bringAsset, bringPlace, createComposite, drawnKey, drawScene, dropUnusedKit, finely, newerPlaces, stillAt, usualAsset, withNewer } from './composite/film.js';
+import { bringInstead, LONG, tallFor } from './composite/meeting.js';
 import { LED_FPS, ledEyes } from '../public/composite/led.js';
 import { toPictureFrom } from '../public/composite/moves.js';
 import { cleanScene, placeNew, planOf } from '../public/composite/plan.js';
+import { shortOf } from '../public/composite/stories.js';
 import { output } from './film.js';
 import { needProfile } from './library.js';
 import { narratorPython } from './local.js';
@@ -73,25 +74,34 @@ export function approvedOpening() {
   }
   return null;
 }
-// The same place, light, vehicle and thing as in that opening, all where they stand there. Only the viewer is no longer in their car: the measured way
-// begins where somebody stands who has just got out of it.
-export async function createFromOpening(opening, { eyes, title = 'Movement test at the roadside' }) {
-  const from = cleanScene(opening.scenes[0].composite);
-  const { you, things, front, background, sound, ...rest } = from;
-  const project = await createComposite({ title });
+// The beginning of that film as one short scene, see shortOf in public/composite/stories.js: the same place, light, vehicle and thing, all where they stand there. It
+// begins with exactly the picture of the opening, and plays like the scenes that come after it. fuel: { profile, asset } of what is brought there instead of the one
+// in the film, or null. The film itself stays as it is. Gives { project, uses, better }: uses as in createRoadside, and whether the app has a better picture of the
+// place by now, which is seen here first.
+const whole = (seconds) => (8 * Math.ceil((seconds * LED_FPS - 1) / 8 - 1e-6) + 1) / LED_FPS; // the video AI only makes films of 8k + 1 pictures
+export async function createShort(opening, { fuel = null } = {}) {
+  const project = await createComposite({ title: `The short test of "${opening.title}"` });
   const dir = projectDir(project.id);
   try {
+    const composite = cleanScene(opening.scenes[0].composite);
+    const { things, front, background } = composite;
     project.kit = {};
     for (const id of new Set([background.asset, ...things.map((t) => t.asset)].filter(Boolean))) {
       project.kit[id] = structuredClone(opening.kit[id]);
       fs.cpSync(kitDir(projectDir(opening.id), id), kitDir(dir, id), { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
     }
-    for (const { file } of front) { fs.mkdirSync(mediaDir(project.id), { recursive: true }); fs.copyFileSync(path.join(mediaDir(opening.id), file), path.join(mediaDir(project.id), file)); }
-    const { nearer, ...place } = background; // painted for another way through it
-    const still = things.map(({ from: comes, to: goes, ...t }) => ({ ...t, keys: t.keys.slice(0, 1) }));
-    project.scenes[0].composite = cleanScene({ ...rest, background: place, front, things: still, seconds: eyes.length / LED_FPS, camera: besideTheCar(opening, from, eyes) });
-    project.scenes[0].title = 'Out of the car, and a look at the can';
-    return saveProject(project);
+    fs.mkdirSync(mediaDir(project.id), { recursive: true });
+    for (const file of [...front.map((f) => f.file), ...(background.nearer ?? []).flatMap((n) => [n.file, n.front?.file])].filter(Boolean)) fs.copyFileSync(path.join(mediaDir(opening.id), file), path.join(mediaDir(project.id), file), fs.constants.COPYFILE_FICLONE);
+    const [scene] = project.scenes;
+    scene.composite = composite;
+    const film = { ...project, direction: structuredClone(opening.direction) };
+    if (fuel) bringInstead(film, fuel);
+    const better = await newerPlaces(project);
+    withNewer(project, better);
+    const uses = Object.fromEntries([['vehicle', film.direction.vehicle], ['thing', film.direction.fuel]].filter(([, id]) => film.kit[id]?.from).map(([slot, id]) => [slot, { profile: film.kit[id].from.id, asset: id }]));
+    Object.assign(scene, { composite: shortOf(film, { fits: whole }), title: 'Out of your car, and over to the can' });
+    dropUnusedKit(project);
+    return { project: saveProject(project), uses, better: better.length > 0 };
   } catch (err) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw err;

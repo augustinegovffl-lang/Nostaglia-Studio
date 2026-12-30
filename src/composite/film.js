@@ -51,6 +51,7 @@ export async function bringFilm(project, file, { name = 'Film', hushed = true } 
 }
 // The places that came with the app, see public/composite/places. Each is a folder with its pictures and place.json: its name, that an AI model has painted
 // it (painted), its light, its sound, how strong the wind in its grass is (wind), how somebody sees it (view), and spots where a vehicle or something small can stand.
+// before: the pictures of it with which it came in older versions of the app. Everything else that is known about the place fits them too, see newerPlaces.
 const PLACES = fileURLToPath(new URL('../../public/composite/places/', import.meta.url));
 export const placesHere = () => fs.readdirSync(PLACES).map((id) => { const place = readJson(path.join(PLACES, id, 'place.json'), null); return place && { id, ...place }; }).filter(Boolean);
 // One of them for a video. It is a picture like any other there, and can be exchanged for one from the library. Gives { asset, place }.
@@ -89,9 +90,31 @@ function knowsLess(project, a, place) {
   const [dir, now] = [kitDir(projectDir(project.id), a.id), path.join(PLACES, place.id)];
   const told = Object.entries(known(place, a.id)).every(([key, what]) => JSON.stringify(a[key]) === JSON.stringify(what));
   if (told && along(place).every((file) => bytesOf(path.join(dir, file)) === bytesOf(path.join(now, file)))) return false;
-  const mine = path.join(dir, a.original?.[0]?.file ?? '');
-  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(now, place.picture)));
+  return isAppsOwn(a, dir, place);
 }
+// Whether its picture is one with which the app has brought the place, today or before, and not one that somebody has put there instead.
+function isAppsOwn(a, dir, place) {
+  const name = path.basename(a.original?.[0]?.file ?? '');
+  const mine = path.join(dir, name);
+  return [place.picture, ...(place.before ?? [])].includes(name) && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(PLACES, place.id, name)));
+}
+// Of some places the app has a better picture by now than a video does. A video keeps the one that it began with, because the yes to its opening picture belongs to it. This
+// brings the better ones there and gives what has to be written about them, [{ asset, is }], but doesn't use them yet: see withNewer.
+export async function newerPlaces(project) {
+  const list = [];
+  for (const a of Object.values(project.kit ?? {})) {
+    const place = a.place && placesHere().find((p) => p.id === a.place);
+    const dir = kitDir(projectDir(project.id), a.id);
+    if (!place || a.original?.[0]?.file === place.picture || !isAppsOwn(a, dir, place)) continue;
+    const file = path.join(dir, place.picture);
+    fs.copyFileSync(path.join(PLACES, place.id, place.picture), file, fs.constants.COPYFILE_FICLONE);
+    await thumbOf(['-i', file], path.join(dir, 'thumb-2.png'));
+    const { sheet, turned, ...found } = await measurePicture(file);
+    list.push({ asset: a.id, is: { original: [{ file: place.picture, name: place.picture, bytes: fs.statSync(file).size }], ...found, thumb: 'thumb-2.png' } });
+  }
+  return list;
+}
+export const withNewer = (project, list) => { for (const { asset, is } of list) if (project.kit?.[asset]) Object.assign(project.kit[asset], is); };
 // A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
 // somebody has changed in a scene. Says whether there was anything.
 export function bringMore(project) {
