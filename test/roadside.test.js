@@ -307,3 +307,40 @@ test('the scenes of its story are put together one after the other, and one that
   assert.equal(film().scenes.length, 7);
   assert.equal((await call('POST', `${at}/again`, { scene: film().scenes[0].id })).status, 400);
 });
+
+test('of the seven scenes of its story only the ones ask beforehand in which something is seen for the first time', async () => {
+  const { hasYes, momentsOf } = await import('../src/approval/look.js');
+  const { whatGoesIn } = await import('../src/approval/index.js');
+  const { compositeKey, drawnKey } = await import('../src/composite/film.js');
+  const { addVersion, mediaDir } = await import('../src/shot-files.js');
+  const { say } = await import('../src/review.js');
+  const { id } = await ok('POST', '/api/composites', { title: 'One yes after the other', meeting: { vehicle: wagon, fuel: can } });
+  const film = () => getProject(id);
+  // Somebody sits in the cart, and their eyes are marked, so the story can let them look to the side.
+  const opening = film();
+  opening.kit[wagon.asset].eyes = [0.44, 0.5].map((x) => ({ x, y: 0.42, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] }));
+  saveProject(opening);
+  // A scene is filmed, and they look at it and say yes. In here that is a file with nothing in it.
+  const kept = (n) => {
+    const project = film();
+    const scene = project.scenes[n - 1];
+    const file = `clip-${n}.mp4`;
+    fs.mkdirSync(mediaDir(id), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir(id), file), 'made');
+    addVersion(project, scene.id, 'clip', { key: compositeKey(project, scene), drawn: drawnKey(project, scene), file, seconds: scene.composite.seconds });
+    say(project, scene, { state: 'kept' });
+    saveProject(project);
+  };
+  const asked = [];
+  for (let n = 1; n <= 7; n += 1) {
+    if (n > 1) await ok('POST', `/api/projects/${id}/composite/scene`, { story: true });
+    const project = film();
+    const scene = project.scenes[n - 1];
+    if (!hasYes(project, scene)) asked.push([scene.title, momentsOf(planOf(project, cleanScene(scene.composite))).moments.map((m) => [...m.shows, ...(m.looks ?? []).map((who) => `${who} looks to the side`)])]);
+    kept(n);
+  }
+  assert.deepEqual(asked, [['The opening', [['Cart']]], ['The can', [['Cart'], ['Can']]], ['The engine', [['Cart'], ['Cart', 'Cart looks to the side']]]]);
+  // The hill came with the app, and so did its pictures from other spots. Nothing of theirs is in them, so they are told in words and need no picture.
+  const [place] = (await whatGoesIn(film(), film().scenes[2].id)).pieces;
+  assert.match(place.says.join(' '), /It is not your picture\..* Where the viewer walks on or turns their head, \d more pictures of the same place are used\. They came with it, and an AI has painted them too\./);
+});

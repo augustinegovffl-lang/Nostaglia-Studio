@@ -5,6 +5,8 @@
 // again. What moves, what is heard and what is said can be changed without being asked once more, with one exception: when the eyes of a drawing are to look
 // elsewhere than in its file, its face is another one for that moment. So that is shown too, and belongs to the yes. When it happens doesn't.
 //
+// In a film that follows a plan, a scene that only goes on from the one before needs no yes of its own beforehand, see onlyGoesOn.
+//
 // Kept in project.approval.looks[id of the scene]: { key, eyes, pictures: [{ at, file, shows, looks, anew }], madeAt, said, note, saidAt, before }.
 //   eyes: whose eyes look elsewhere, if anybody's do.   pictures: the first one of the scene, and more only for whoever is not in that one yet, or looks
 //   elsewhere.   said: 'yes', 'no', 'change', or null while it is open.
@@ -13,15 +15,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkPlan } from '../../public/composite/check.js';
 import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/composite/moves.js';
-import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { onwardFrom } from '../../public/composite/onward.js';
+import { cleanScene } from '../../public/composite/plan.js';
 import { eyesSeen } from '../../public/composite/seen.js';
 import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js';
 import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
+import { stateOf } from '../review.js';
 import { mediaDir } from '../shot-files.js';
 import { dataDir, newId, readJson } from '../storage.js';
 import { fingerprint } from '../storyboard.js';
-import { eyesAway, looksAway } from './does.js';
+import { blinksThen, eyesAway, looksAway, paintedHere, planNow } from './does.js';
 
 const ASPECT = FILM.width / FILM.height;
 const MOST_MORE = 3; // pictures of later moments
@@ -61,7 +65,7 @@ function yesFromTest(project, scene) {
 export const isVersion = (project) => project.from === 'lab' && project.approval?.base === true;
 // What was filmed already with exactly these pictures is not filmed again, for example when only the sound is another one.
 const isFilmed = (project, scene) => { const key = drawnKey(project, scene); return !!project.media?.[scene.id]?.clips.some((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file))); };
-export const hasYes = (project, scene) => { const look = looksOf(project)[scene.id]; return (look?.said === 'yes' && isCovered(look, project, scene)) || isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene); };
+export const hasYes = (project, scene) => { const look = looksOf(project)[scene.id]; return (look?.said === 'yes' && isCovered(look, project, scene)) || isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene) || onlyGoesOn(project, scene); };
 export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s));
 // The picture that fits the scene as it is now, whatever was said about it. Null when there is none.
 export function currentLook(project, scene) {
@@ -97,24 +101,48 @@ const eyesIn = (plan, thing, t) => { const at = eyesSeen(plan, thing, t, ASPECT)
 // seconds of those. Null when they never do so, and undefined when they do while nobody can see them.
 function whenAway(plan, thing, shown) {
   const worth = (t) => Math.min(1.5, eyesAway(thing, plan.assets[thing.asset], t)) * eyesIn(plan, thing, t);
-  const all = Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.125)) }, (_, i) => i * 0.125).filter((t) => eyesAway(thing, plan.assets[thing.asset], t) > 0).map((t) => [t, worth(t)]);
+  const all = Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.125)) }, (_, i) => i * 0.125).filter((t) => eyesAway(thing, plan.assets[thing.asset], t) > 0);
   if (!all.length) return null;
-  const [at, best] = all.reduce((a, b) => (b[1] > a[1] + 1e-6 ? b : a));
+  const bestOf = (times) => times.map((t) => [t, worth(t)]).reduce((a, b) => (b[1] > a[1] + 1e-6 ? b : a), [0, 0]);
+  const open = bestOf(all.filter((t) => !blinksThen(plan, t)));
+  const [at, best] = open[1] > 0 ? open : bestOf(all);
   return best > 0 ? shown.find((t) => worth(t) > 0.5 * best) ?? at : undefined;
 }
-// When the eyes are closest to the spot from which the place was painted once more, see public/composite/nearer.js.
+// When the eyes are closest to the spot from which the place was painted once more, see paintedHere in does.js.
 function whenNear(plan, spot) {
   const far = (t) => { const e = eyesOf(plan, t); return Math.hypot(e.x - spot.x, e.y - spot.y, e.z - spot.z) + Math.abs(e.yaw - spot.yaw) / 60; };
   const all = Array.from({ length: Math.floor(plan.seconds / 0.25) + 1 }, (_, i) => i * 0.25);
   return all.reduce((a, b) => (far(b) < far(a) ? b : a));
 }
-// The first picture, and later ones only for whoever is not seen in it, or looks elsewhere then: [{ at, shows: [names], looks: [names] }]. shows says who is
-// new in it, and looks whose eyes are not as in their file. never: who is not seen in any of them. unseen: whose eyes look elsewhere when nobody can see
-// them. anew: the place out of a picture that an AI has painted from there.
+// How well each of them can be judged at a moment, from 0 to 1: at 1 all of it is in the picture, and at least three tenths as high as that.
+const judgedAt = (plan, t) => Object.fromEntries(seenIn(plan, t).filter(isSeen).map((x) => [x.id, x.inside * Math.min(1, x.high / 0.3)]));
+const ENOUGH = 0.35; // of how well it can be judged at its best moment. Whoever is seen worse than that has only been seen from far away, or in part
+// The same in the whole scene: all [{ t, now: { id: 0 to 1 } }], and best { id: 0 to 1 }.
+const judged = new WeakMap(); // plan -> that
+function judgedIn(plan) {
+  if (!judged.has(plan)) {
+    const all = Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.25)) }, (_, i) => i * 0.25).map((t) => ({ t, now: judgedAt(plan, t) }));
+    judged.set(plan, { all, best: Object.fromEntries(plan.things.map((x) => [x.id, Math.max(...all.map(({ now }) => now[x.id] ?? 0))])) });
+  }
+  return judged.get(plan);
+}
+// The first picture, and later ones for whoever isn't seen well in it, or looks elsewhere then: [{ at, shows: [names], looks: [names] }]. shows says who is
+// seen in the first one, and in a later one whom it is there for, such as a can that stands far away in the beginning and is picked up in the end. looks
+// says whose eyes are not as in their file. never: who is not seen in any of them. unseen: whose eyes look elsewhere when nobody can see them. anew: the
+// place out of a picture that an AI has painted from there.
+const told = new WeakMap(); // plan -> that
 export function momentsOf(plan) {
-  const first = seenIn(plan, 0).filter(isSeen);
-  let left = plan.things.filter((x) => !first.some((f) => f.id === x.id));
-  const moments = [{ at: 0, shows: first.map((x) => x.name) }];
+  if (!told.has(plan)) told.set(plan, findMoments(plan));
+  return told.get(plan);
+}
+function findMoments(plan) {
+  const { all, best } = judgedIn(plan);
+  let left = plan.things.filter((x) => best[x.id] > 0); // whom nobody has seen well yet
+  const isWell = (now) => (x) => now[x.id] >= ENOUGH * best[x.id];
+  const shownAt = (t) => { const fresh = left.filter(isWell(judgedAt(plan, t))); left = left.filter((x) => !fresh.includes(x)); return fresh.map((x) => x.name); };
+  const inFirst = seenIn(plan, 0).filter(isSeen).map((x) => x.name);
+  shownAt(0);
+  const moments = [{ at: 0, shows: inFirst }];
   const unseen = [];
   for (const x of plan.things) {
     const when = whenAway(plan, x, moments.map((m) => m.at));
@@ -122,40 +150,61 @@ export function momentsOf(plan) {
     if (typeof when !== 'number') continue;
     const at = Math.round(when * 100) / 100;
     let one = moments.find((m) => m.at === at);
-    if (!one) {
-      const fresh = seenIn(plan, at).filter(isSeen).filter((s) => left.some((l) => l.id === s.id));
-      left = left.filter((l) => !fresh.some((s) => s.id === l.id));
-      moments.push(one = { at, shows: fresh.map((s) => s.name) });
-    }
+    if (!one) moments.push(one = { at, shows: shownAt(at) });
     (one.looks ??= []).push(x.name);
   }
-  const all = left.length ? Array.from({ length: Math.max(1, Math.floor(plan.seconds / 0.25)) }, (_, i) => i * 0.25).map((t) => ({ t, seen: seenIn(plan, t).filter(isSeen) })) : [];
   const most = MOST_MORE + moments.length - 1;
+  // The moment in which most of them are seen well, and of those the one that shows them best. Only when there is no other, one in which somebody blinks.
+  const worth = ({ t, now }) => (left.filter(isWell(now)).length + left.reduce((n, x) => n + (now[x.id] ?? 0), 0) / 100) * (blinksThen(plan, t) ? 0.1 : 1);
   while (left.length && moments.length <= most) {
-    const worth = ({ seen }) => seen.filter((x) => left.some((l) => l.id === x.id)).reduce((n, x) => n + x.inside * Math.min(1, x.high / 0.3), 0);
-    const best = all.reduce((a, b) => (worth(b) > worth(a) + 1e-6 ? b : a), all[0]);
-    if (!best || worth(best) <= 0) break;
-    const fresh = best.seen.filter((x) => left.some((l) => l.id === x.id));
-    moments.push({ at: Math.round(best.t * 100) / 100, shows: fresh.map((x) => x.name) });
-    left = left.filter((l) => !fresh.some((x) => x.id === l.id));
+    const { t } = all.reduce((a, b) => (worth(b) > worth(a) + 1e-6 ? b : a));
+    moments.push({ at: Math.round(t * 100) / 100, shows: shownAt(t) });
   }
-  for (const spot of (plan.background?.nearer ?? []).slice(0, MOST_MORE)) {
+  for (const spot of paintedHere(plan)) {
     const at = Math.round(whenNear(plan, spot) * 100) / 100;
     const same = moments.find((m) => Math.abs(m.at - at) < 0.3);
     if (same) same.anew = true; else moments.push({ at, shows: [], anew: true });
   }
-  return { moments: moments.sort((a, b) => a.at - b.at), never: left.map((x) => x.name), unseen };
+  return { moments: moments.sort((a, b) => a.at - b.at), never: plan.things.filter((x) => !best[x.id]).map((x) => x.name), unseen };
+}
+
+// ---------- A scene that only goes on ----------
+// Whether somebody has said yes to the finished scene, and it would be drawn in exactly the same way now. A clip that was kept stays when a file in it
+// becomes another one, so the yes alone doesn't say that.
+function isKept(project, scene) {
+  const { state, files } = stateOf(project, scene);
+  return state === 'kept' && !!project.media?.[scene.id]?.clips.some((v) => v.file === files.clip && v.drawn === drawnKey(project, scene));
+}
+// In a film that follows a plan every scene waits for a yes once it is made, and stands beside their originals then. So when all scenes before this one have
+// theirs, this one begins exactly with the picture on which the last of them ended, and everything of theirs in it was seen there already, a picture of its
+// beginning would show nothing new, and nobody is asked beforehand once more. What is seen for the first time is still shown before anything is filmed: one
+// more file, or a look to the side.
+export function onlyGoesOn(project, scene) {
+  const n = project.scenes.findIndex((s) => s.id === scene.id);
+  if (!project.direction || n < 1) return false;
+  const before = project.scenes.slice(0, n);
+  if (!before.every((s) => s.composite && isKept(project, s))) return false;
+  if (lookKey(project, { composite: onwardFrom(project, cleanScene(before.at(-1).composite)) }) !== lookKey(project, scene)) return false;
+  const plans = before.map((s) => planNow(project, s));
+  const [plan, looks] = [planNow(project, scene), eyesTold(project, scene)];
+  const { best } = judgedIn(plan);
+  // Seen before, and not only as a small spot far away. Whose eyes look elsewhere here were seen looking elsewhere, too.
+  const isKnown = (x) => plans.some((p) => p.things.some((b) => b.asset === x.asset && judgedIn(p).best[b.id] >= ENOUGH * best[x.id]))
+    && (!looks.includes(x.id) || plans.some((p) => p.things.some((b) => b.asset === x.asset && typeof whenAway(p, b, []) === 'number')));
+  return plan.things.filter((x) => best[x.id] > 0 || looks.includes(x.id)).every(isKnown);
 }
 
 // ---------- The pictures ----------
 // They are drawn exactly like the finished video. Gives what keepLook() saves.
 export async function drawLook(project, scene, { check = () => {} } = {}) {
   const [key, eyes] = [lookKey(project, scene), eyesTold(project, scene)];
-  const { moments } = momentsOf(planOf(project, cleanScene(scene.composite)));
+  const { moments } = momentsOf(planNow(project, scene));
+  // The first one is shown large. When a scene begins with an empty view, that is the moment in which somebody comes into it.
+  const large = moments.find((m) => m.shows.length) ?? moments[0];
   const name = `look-${scene.id.slice(0, 8)}-${newId().slice(0, 8)}`;
   const pictures = [];
   try {
-    for (const [i, { at, shows, looks, anew }] of moments.entries()) {
+    for (const [i, { at, shows, looks, anew }] of [large, ...moments.filter((m) => m !== large)].entries()) {
       check();
       const file = `${name}-${i + 1}.png`;
       pictures.push({ at, file, shows, ...(looks && { looks }), ...(anew && { anew }) });
@@ -204,7 +253,7 @@ export function askAgain(project, sceneId) {
 }
 // What could go wrong in it, worked out from where everything stands. Only what is seen in the first picture, or never.
 export function oddIn(project, scene) {
-  const plan = planOf(project, cleanScene(scene.composite));
+  const plan = planNow(project, scene);
   const { never, unseen } = momentsOf(plan);
   const { found } = checkPlan(plan, { aspect: ASPECT, height: FILM.height });
   // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js.
