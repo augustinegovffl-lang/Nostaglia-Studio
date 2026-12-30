@@ -98,7 +98,7 @@ body[data-setup='yes'] .no-setup, body:not([data-setup='yes']) .with-setup, body
 .cast { display: grid; gap: 0.75rem; }
 .cast .person { margin: 0; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; }
 .cast img { width: 90px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; background: var(--blank); }
-input[type='color'] { height: 2.4rem; padding: 0.2rem; cursor: pointer; }
+input[type='color'] { min-width: 3rem; height: 2.4rem; padding: 0.2rem; cursor: pointer; }
 .kinds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin-bottom: 1.25rem; }
 .kinds label { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .kinds label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -297,7 +297,6 @@ dialog#tests { width: min(1040px, 94vw); }
 #exact-row[hidden] { display: none; }
 
 /* The scene editor */
-#new-scenes { margin-top: 0.5rem; }
 .people { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; margin-bottom: 1rem; }
 .people h2, .people > .hint, .people > .row { flex-basis: 100%; margin: 0; }
 .people .change input { max-width: 260px; }
@@ -705,7 +704,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .examples .link { width: auto; padding: 0.1rem 0; }
 
 /* The library of somebody's own files, and scenes that are put together from them. */
-#new-composite, #new-move, #shelf-open { margin-top: 0.5rem; }
+#animate, #shelf-open { margin-top: 0.5rem; }
 .see-through { background-color: #8b8b90; background-image: linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%), linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
 dialog#shelf { width: min(1240px, 96vw); height: min(920px, 94vh); max-height: none; flex-direction: column; gap: 0.6rem; padding: 0; overflow: hidden; }
 dialog#shelf[open] { display: flex; }
@@ -903,6 +902,8 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .move-page h2 { margin: 1.4rem 0 0.4rem; font-size: 1.15rem; }
 .move-page .gap { flex: 1; }
 .move-page .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin: 0.6rem 0; }
+.move-ways .card { display: flex; flex-direction: column; align-items: flex-start; }
+.move-ways .card > button { margin-top: auto; }
 .move-page .three h3 { margin: 0 0 0.4rem; font-size: 0.98rem; }
 .move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }

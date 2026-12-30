@@ -62,6 +62,17 @@ export function saveProject(project) {
   return project;
 }
 
+// A new video that looks exactly like one that is there already and that nobody has touched: then the older one is opened, and the list doesn't
+// fill with empty ones. Only the marks that say which one it is may differ. Gives back the one to open.
+const bare = ({ id, createdAt, updatedAt, scenes = [], ...rest }) => JSON.stringify({ ...rest, scenes: scenes.map(({ id: own, ...s }) => s) });
+export function orUntouched(fresh) {
+  const same = bare(JSON.parse(JSON.stringify(fresh)));
+  const older = listProjects().map((p) => getProject(p.id)).find((p) => p.id !== fresh.id && bare(p) === same);
+  if (!older) return fresh;
+  deleteProject(fresh.id);
+  return saveProject(older);
+}
+
 export function deleteProject(id) {
   fs.rmSync(projectDir(id), { recursive: true, force: true });
 }

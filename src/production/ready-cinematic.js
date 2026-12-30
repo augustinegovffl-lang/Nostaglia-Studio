@@ -318,7 +318,7 @@ Feeling: dry and a little lonely, and then warm
         {
           line: 1, place: 'the terrace', who: ['Henry', 'the gull'],
           things: [{ what: 'a sandwich of white bread', where: 'in the yellow beak of the gull' }],
-          start: 'Henry sits on the small wooden stool and still holds one empty hand in front of his open mouth. Right beside him, the gull flies away over the sea with wide open wings and a sandwich of white bread in its yellow beak.',
+          start: 'Henry sits on the small wooden stool and still holds one empty hand in front of his open mouth. The gull is high in the air above the white wall, with wide open wings and a sandwich of white bread in its yellow beak.',
           action: 'The gull beats its wings and flies away with the sandwich.', end: 'Henry looks after the gull and slowly closes his mouth.',
           size: 'wide', camera: 'still', why: 'the thief, the sea and an old man who knows it already', feeling: 'tired and used to it', sound: 'a seagull that calls',
         },

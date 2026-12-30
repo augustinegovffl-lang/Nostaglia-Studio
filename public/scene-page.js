@@ -197,7 +197,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
         ...(!m ? [] : [
           el('label', {}, ['How', el('select', { onchange: (e) => set({ ...g, way: e.target.value }) }, ways.map((w) => el('option', { value: w.id, textContent: `${w.name}${w.addon && !w.addon.have ? ` (needs a free file of ${w.addon.megabytes} MB)` : ''}`, selected: w.id === g.way })))]),
           el('p', { class: 'hint', textContent: `${way.says}${way.worked ? ` On this Mac so far: ${Math.round(way.worked.score * 100)} of 100 followed.` : ' Not tried on this Mac yet.'}` }),
-          ...(way.addon && !way.addon.have ? [el('p', { class: 'warn', textContent: `This way needs one free file of ${way.addon.megabytes} MB. The page "Move" fetches it when you say so.` })] : []),
+          ...(way.addon && !way.addon.have ? [el('p', { class: 'warn', textContent: `This way needs one free file of ${way.addon.megabytes} MB. "Animate something" on the left fetches it when you say so.` })] : []),
           el('ul', { class: 'hint' }, way.holds.map((h) => el('li', { textContent: `${h.what}: ${h.how === 'shown' ? 'shown to the video AI' : 'only suggested by words'}` }))),
           ...(g.way === 'words' ? [] : [el('label', {}, [el('span', { class: 'between' }, ['How strongly', el('strong', { textContent: `${Math.round(g.much * 100)} %` })]), el('input', { type: 'range', min: 0.3, max: 1.5, step: 0.1, value: g.much, onchange: (e) => set({ ...g, much: Number(e.target.value) }) })])]),
         ]),

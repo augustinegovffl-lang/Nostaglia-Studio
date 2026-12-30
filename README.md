@@ -262,7 +262,7 @@ The picture model takes up to four pictures. The add-on that runs it takes two, 
 
 ## The Scene Editor
 
-For any character and any place. **Open the scene editor** starts with one empty scene, and a sentence in the box, such as "bring this picture to life", fills in all scenes by itself.
+For any character and any place. **Animate something**, then **Open the scene editor** starts with one empty scene, and a sentence in the box, such as "bring this picture to life", fills in all scenes by itself.
 
 - **Your character:** add 1 to 8 pictures and a name. Every new picture is copied from them and never from an earlier scene. **Fix how the character looks** redraws only the character in one picture.
 - **The first picture of a scene** can be your own picture as it is, your own picture with the character put into it, a new one from your words, or the last moment of the scene before.
@@ -282,7 +282,7 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **Pictures with a background:** **Cut it out** works out the exact edge when the background is one colour, soft light, a green screen or painted squares. Otherwise the Mac says what stands out (macOS 14 or newer, with Apple's command line tools), or you paint one rough line over it. Films in front of one colour work too. Every step can be taken back.
 - **Reference pictures** that a character already has can be used in scenes with one click, and a file can become a reference picture for the AI.
 
-**Animate my own files** opens the scene builder: the scene on the left, moving, and what is in it on the right.
+**Animate something**, then **Animate my own files** opens the scene builder: the scene on the left, moving, and what is in it on the right.
 
 - **Drag somebody and they stand there.** Further up is further away, and the size follows from how tall they really are. Give them a second spot and they go there, with a pace that starts and stops like a body, and with steps that match the way.
 - **Flat pictures** can breathe, sway, tremble, hop, lean, turn around and disappear, and wheels roll. One picture can't move its arms or legs: for that it needs several pictures, a film with transparency, or a 3D file with a skeleton.
@@ -319,7 +319,7 @@ A video keeps its own copy of the files it uses, so the library can change witho
 
 ## How things move
 
-The page **Move** has the ways to animate a picture, a library of movements, a test, and a table of what every installed model can and can't do.
+The window **Animate something** has the three ways to animate a picture, a library of movements, a test, and a table of what every installed model can and can't do.
 
 - **Only words**: the video AI reads what should move. It is suggested, and nothing holds it to that.
 - **A depth film**: the video AI is shown how far away everything is, moved along the camera path. Needs a free add-on (654 MB).

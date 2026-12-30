@@ -95,7 +95,7 @@ Feeling: scared, and then ashamed and warm
     board: {
       year: 1996,
       places: [
-        { name: 'the green door', looks: 'the front of a narrow old brick house between two high dark hedges in late summer sun, with three stone steps, a dark green front door in the middle, a round brass bell beside it and one window with white curtains' },
+        { name: 'the green door', looks: 'the front of a narrow old brick house between two high dark hedges in late summer sun, with three stone steps, a dark green front door in the middle, a small round brass doorbell button on the bricks beside it and one window with white curtains' },
         { name: 'my front door today', looks: 'the bright hall of an old house in the morning, seen from inside, with a wide open yellow front door, stone steps outside and warm sun that falls on a wooden floor' },
       ],
       others: [{ name: 'the girl', looks: 'a girl of seven with a brown ponytail, a green shirt and dirty knees' }],
@@ -116,9 +116,9 @@ Feeling: scared, and then ashamed and warm
         },
         {
           line: 3, place: 'the green door', who: [],
-          things: [{ what: 'a round brass bell', where: 'on the bricks beside the dark green door, right in front of my finger' }],
-          start: 'My small hand is stretched out towards the round brass bell beside the dark green door, and my finger nearly touches it.',
-          action: 'My finger presses the round brass bell.', end: 'My hand is pulled back, and the brass bell shines.',
+          things: [{ what: 'a round brass doorbell button', where: 'on the bricks beside the dark green door, right in front of my finger' }],
+          start: 'My small hand is stretched out towards the round brass doorbell button on the red bricks beside the dark green door, and the tip of one finger nearly touches it.',
+          action: 'My finger presses the round brass button.', end: 'My hand is pulled back, and the brass button shines.',
           size: 'close', camera: 'still', why: 'the whole street is in this one finger', feeling: 'brave', sound: 'an old doorbell that rings',
         },
         {
@@ -242,7 +242,7 @@ Feeling: dry, then excited, then very warm
       sleeve: 'bare',
       year: 1994,
       places: [
-        { name: 'our living room', looks: 'a small dark living room at night with a brown carpet and flowered curtains, lit only by the blue light of an old television with a thick wooden case' },
+        { name: 'our living room', looks: 'a small dark living room at night with a brown carpet and flowered curtains. One single old television with a thick wooden case stands at the back wall in the middle, and its blue light is the only light' },
         { name: 'our street at night', looks: 'a quiet street of small wooden houses with front porches and big old trees on a warm summer night, with dark windows and a deep blue sky full of stars' },
         { name: 'our kitchen in 1994', looks: 'a small kitchen with yellow cupboards and a white freezer at night, lit by one candle on the counter' },
       ],
@@ -265,7 +265,7 @@ Feeling: dry, then excited, then very warm
         {
           line: 3, place: 'our kitchen in 1994', who: [],
           things: [{ what: 'a round paper tub of pink ice cream', where: 'in both of my small hands' }],
-          start: 'My two small hands hold an open round paper tub of pink ice cream in the light of the candle. One thick pink drop hangs from its edge, right above my thumb.',
+          start: 'My two small hands hold an open round paper tub of half melted pink ice cream. One thick pink drop runs down the outside of the tub, right beside my thumb.',
           action: 'The thick pink drop runs down the tub and over my thumb.', end: 'My thumb is pink, and the next drop is already coming.',
           size: 'close', camera: 'push in', why: 'closer, because every second counts now', feeling: 'worried', sound: 'a drop that drips',
         },
@@ -316,7 +316,7 @@ Feeling: like a secret, then quiet, and then very warm
     board: {
       year: 1993,
       places: [
-        { name: 'our living room', looks: 'a cosy living room on a grey rainy afternoon, with a big fort of colourful checked and striped blankets over wooden chairs in the middle, a brown carpet, and raindrops on the window behind it' },
+        { name: 'our living room', looks: 'a living room on a grey rainy afternoon with a brown carpet and raindrops on the window. In the middle stands a big blanket fort like a tent: colourful checked blankets hang over wooden chairs to the floor, with warm yellow light in its open entrance' },
         { name: 'inside the fort', looks: 'the inside of a low tent of colourful checked and striped blankets over wooden chairs, with two pillows and a stack of comics on a brown carpet, in warm yellow light' },
         { name: 'the apartment', looks: 'a small quiet living room in the evening, with a grey sofa, a floor lamp with warm light beside it and raindrops on a tall dark window' },
       ],
@@ -339,7 +339,7 @@ Feeling: like a secret, then quiet, and then very warm
         {
           line: 3, place: 'inside the fort', who: [],
           things: [{ what: 'two big black leather shoes', where: 'on the brown carpet, right behind the edge of the striped blanket' }],
-          start: 'I look out from the floor of the fort, under the edge of a striped blanket. Right in front of me, two big black leather shoes and the ends of dark grey trousers stand on the brown carpet outside.',
+          start: 'A striped blanket hangs down like a curtain from the top of the picture. Under its lower edge, on the brown carpet right behind it, stand the two big black leather shoes of a grown man who waits on the other side of the blanket, and only the ends of his dark grey trousers can be seen above them.',
           action: 'One of the two big black shoes taps softly on the carpet.', end: 'Both black shoes stand still and wait.',
           size: 'close', camera: 'still', why: 'we only ever saw his shoes from down there', feeling: '', sound: 'slow footsteps',
         },

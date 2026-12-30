@@ -260,6 +260,7 @@ test('the page shows an own scene also the second and the third time', { skip: B
     const said = [];
     try {
       for (let i = 0; i < 3; i += 1) {
+        await press('Animate something');
         await press('Animate my own files');
         const veil = await until('The scene', () => document.querySelector('.composer-screen')?.offsetParent && document.querySelector('.composer-veil'));
         await until('The picture', () => veil.hidden || /can't/.test(veil.textContent));
