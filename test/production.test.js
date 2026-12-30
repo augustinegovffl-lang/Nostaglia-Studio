@@ -620,6 +620,8 @@ test('shoes that stand beside a door are empty, and nobody\'s legs grow out of t
   assert.equal(at('Grandpa\'s old brown work boots stand on a mat beside the back door.'), 'Grandpa\'s old brown work boots lie empty on a mat beside the back door');
   assert.equal(at('A pair of small red slippers still stands in front of the door.'), 'A pair of small red slippers lies empty in front of the door');
   assert.equal(at('Four muddy sneakers are standing in the hallway.'), 'Four muddy sneakers lie empty in the hallway');
+  assert.equal(at('Dad\'s big boots are on the mat at the door.'), 'Dad\'s big boots lie empty on the mat at the door');
+  assert.equal(at('The boots are huge and shiny beside the door.'), 'The boots are huge and shiny beside the door');
   for (const worn of ['Under the blanket stand the two big black shoes of a grown man who waits at the door', 'Two big black shoes stand on the carpet', 'Two boots stop at the door', 'Blue jeans and brown boots stand at the door']) assert.equal(at(`${worn}.`), worn);
   assert.match(at('Mia\'s boots stand at the door.', { who: ['Mia'] }), /boots stand at the door/);
 });

@@ -251,7 +251,7 @@ const seenByMe = (plan) => {
 
 // Boots that "stand on the mat beside the door" are worn, for the picture AI: somebody's legs grew out of every pair, also when it read that
 // nobody is there. Boots that lie there empty stayed empty.
-const LEFT_THERE = /\b(shoes|boots|sneakers|slippers|sandals|trainers) (?:(?:still|always) )?(stand|sit|wait|are|stands|sits|waits|is)(?: (?:standing|sitting|waiting))?(?= [^.]*\b(mat|\w*doors?|rack|shel(?:f|ves)|porch|closet|wardrobe|corner|bench|dock|shore|fireplace|radiator|hallway)\b)/gi;
+const LEFT_THERE = /\b(shoes|boots|sneakers|slippers|sandals|trainers) (?:(?:still|always) )?(stands?|sits?|waits?|(?:are|is)(?= (?:standing|sitting|waiting|on|in|at|by|beside|next|near|under|behind)\b))(?: (?:standing|sitting|waiting))?(?= [^.]*\b(mat|\w*doors?|rack|shel(?:f|ves)|porch|closet|wardrobe|corner|bench|dock|shore|fireplace|radiator|hallway)\b)/gi;
 const SOMEBODY_IN = /\b(wear(s|ing)?|legs?|feet|foot|ankles|trousers|jeans|socks?|man|woman|men|women|boys?|girls?|child|children|kids?|somebody|someone|who|whose)\b/i;
 const unworn = (plan) => (plan.who.length || SOMEBODY_IN.test(plan.start) ? plan
   : { ...plan, start: plan.start.replace(LEFT_THERE, (_, shoes, verb) => `${shoes} ${/s$/i.test(verb) ? 'lies' : 'lie'} empty`) });
