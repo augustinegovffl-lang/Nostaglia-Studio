@@ -10,7 +10,8 @@
 //   upright: a copy of a picture that not every browser can open, or that a phone has kept lying on its side.   shown: what is shown of a picture
 //   instead of the file itself, when there is something better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken },
 //   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels and eyes: where those of a picture are.
-//   joined: that it was put together out of two others, and how, see public/composite/aboard.js.   reference: the reference picture that it came from.
+//   joined: that it was put together out of two others, and how, see public/composite/aboard.js, and in a video also layers, see layersFor.
+//   reference: the reference picture that it came from.
 //   changedAt: when it was changed here the last time.   away: since when somebody has put it aside.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -382,7 +383,26 @@ export function copyAsset(projectDir, profileId, id) {
   fs.mkdirSync(to, { recursive: true });
   const wanted = [...(asset.whole ? [asset.whole] : ['picture', 'model'].includes(asset.kind) && !asset.shown ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb, ...(asset.speaks ? [asset.original[0].file] : [])].filter(Boolean);
   for (const file of wanted) if (!fs.existsSync(path.join(to, file))) fs.copyFileSync(path.join(from, file), path.join(to, file), fs.constants.COPYFILE_FICLONE);
-  return asInKit(profile, asset);
+  const layers = layersFor(asset, to);
+  return { ...asInKit(profile, asset), ...(layers && { layers }) };
+}
+// The two files that somebody in a vehicle was put together of, once more beside their picture, so that whoever sits in it can be turned towards a viewer who
+// walks up to them, see public/composite/towards.js. dir: where the picture is kept. Gives { who, in }, each { file, width, height, box }, or null when one of them
+// is not in the library any more. Then everybody stays as they are in the picture.
+export function layersFor({ joined }, dir) {
+  if (!joined) return null;
+  const all = ['who', 'in'].map((part) => {
+    const { profile, asset: id } = joined[part];
+    const asset = listProfiles().find((p) => p.id === profile)?.assets?.find((a) => a.id === id);
+    if (asset?.kind !== 'picture' || !(asset.width > 0 && asset.height > 0)) return null;
+    const file = asset.shown ?? asset.original[0].file;
+    const from = path.join(assetDir(profile, id), file);
+    if (!fs.existsSync(from)) return null;
+    const kept = `${part}-${file}`;
+    if (!fs.existsSync(path.join(dir, kept))) fs.copyFileSync(from, path.join(dir, kept), fs.constants.COPYFILE_FICLONE);
+    return [part, { file: kept, width: asset.width, height: asset.height, box: asset.box ?? [0, 0, 1, 1] }];
+  });
+  return all.every(Boolean) ? Object.fromEntries(all) : null;
 }
 
 // The files of a video for the page, and which of them have changed in the library since they came into it.

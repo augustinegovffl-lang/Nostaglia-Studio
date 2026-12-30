@@ -665,6 +665,7 @@ export function composerPage(box, hooks) {
           slider('Turned in depth', x.yaw ?? 0, [-60, 60, 1], set('yaw', 0), { as: (v) => (!v ? 'Straight to you' : `Its ${v > 0 ? 'right' : 'left'} side ${degrees(v)} further away`) }),
           slider('It leans back or forward', x.tip ?? 0, [-30, 30, 0.5], set('tip', 0), { as: (v) => (!v ? 'Upright' : `${degrees(v)} ${v > 0 ? 'back' : 'towards you'}`) }),
           slider('It leans to the side', x.lean ?? 0, [-45, 45, 0.5], set('lean', 0), { as: (v) => (!v ? 'Not at all' : `${degrees(v)} to the ${v > 0 ? 'right' : 'left'}`) }),
+          a.layers ? tick('Whoever sits in it keeps the shape of their face, also when you stand beside it', !x.flat, (on) => editThing((y) => { y.flat = on ? undefined : true; })) : null,
           el('div', { class: 'row' }, [button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing((y) => { y.turn = !y.turn; }); fresh(); })]),
         ]),
         elsewhere('How high your eyes are, how wide you see, and where the ground ends.', 'The whole picture', 'place'),

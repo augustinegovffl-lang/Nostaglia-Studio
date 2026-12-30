@@ -71,6 +71,7 @@ function cleanThing(t) {
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
     ignores: t.ignores === true || undefined, // it doesn't turn along with the viewer
+    flat: t.flat === true || undefined, // and whoever sits in it is seen as flat as its picture, also from the side, see towards.js
     loose: t.loose === true || undefined, // the app has put it there, before it knew how the camera of the film moves, see joinFilm
     by: id(t.by?.who) && t.by.who !== t.id ? { who: t.by.who, hand: one(t.by.hand, ['right', 'left'], 'right') } : undefined, // somebody has it in their hand
   });
@@ -185,7 +186,7 @@ function beyond(video, scene, back, at) {
 export function planOf(video, scene) {
   const kit = video.kit ?? {};
   const at = (asset, file) => `/files/${video.id}/kit/${asset}/${file}`;
-  const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }) } });
+  const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }), ...(a.layers && { who: at(a.id, a.layers.who.file), in: at(a.id, a.layers.in.file) }) } });
   const back = kit[scene.background.asset];
   const things = scene.things.filter((t) => kit[t.asset]);
   // Along with the camera of the film, once the app knows its way. Until then the camera stands still.

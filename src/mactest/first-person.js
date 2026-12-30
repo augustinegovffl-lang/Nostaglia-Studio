@@ -74,7 +74,7 @@ export async function firstPerson(t) {
     const both = await second.bring('Pip in the old cart.png', await png(picture, path.join(dir, 'both.png')), { profile: cart.profile });
     const eyes = shapes.PUPILS.map(([x, y]) => findEye(picture, x / picture.width, y / picture.height)).filter(Boolean).map(({ sure, ...eye }) => eye);
     const wheels = findWheels(picture).map(({ sure, ...wheel }) => wheel);
-    await second.call('PUT', `/api/library/${cart.profile}/files/${both.asset}`, { name: 'Pip in the old cart', joined: { who: rider, in: cart, x: 0.5, y: 0.5, size: 1 }, eyes, wheels });
+    await second.call('PUT', `/api/library/${cart.profile}/files/${both.asset}`, { name: 'Pip in the old cart', joined: { who: rider, in: cart, x: shapes.SIZE[0] / shapes.SIZE[1] / 2, y: 0.5, size: 1, cut: 1 }, eyes, wheels });
     const made = await second.call('POST', '/api/composites', { title: 'A can for Pip', meeting: { vehicle: { profile: cart.profile, asset: both.asset }, fuel: can } });
     await second.call('PUT', `/api/projects/${made.id}`, { scenes: scenesOf(projectOf(made.id)) });
     ({ id } = made);
