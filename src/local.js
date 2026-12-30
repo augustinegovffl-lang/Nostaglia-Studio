@@ -76,6 +76,7 @@ export async function ensureComfy(checkStopped = () => {}) {
     fs.mkdirSync(dataDir(), { recursive: true });
     addNode();
     await endOrphans(); // two picture models at once would be too much for the memory
+    checkStopped(); // whoever pressed Stop in the meantime wants nothing to begin any more
     const log = fs.openSync(LOG(), 'w');
     // Same options as the local kit: this Mac only, and no downloads or online services.
     const started = spawn(

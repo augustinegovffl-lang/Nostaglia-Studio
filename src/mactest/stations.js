@@ -157,21 +157,25 @@ async function video(t) {
   if (!t.has('stop')) {
     const stop = t.also('stop');
     const j = await t.until(async () => { const now = await job(); return (over(now) || ['inspect', 'repair', 'compare', 'finish'].some((s) => stateOf(now, s) === 'working') || stateOf(now, 'film') === 'working') && now; }, { minutes: 90, what: 'It never came to the filming' });
-    if (stateOf(j, 'film') === 'working') {
-      await t.until(async () => (await second.itsPrograms()).length > 0 || over(await job()), { minutes: 5, what: 'Nothing was filmed' });
-      await t.rest(20);
-      const busy = await second.itsPrograms();
+    if (stateOf(j, 'film') === 'working') await t.until(async () => (await second.itsPrograms()).length > 0 || over(await job()), { minutes: 5, what: 'Nothing was filmed' });
+    await t.rest(20);
+    // Between two programs there would be nothing to end, so it is pressed as soon as one is at work.
+    const busy = await t.until(async () => { const now = await second.itsPrograms(); return (now.length > 0 || over(await job())) && now; }, { minutes: 5, what: 'Nothing was filmed', every: 100 });
+    const at = await job();
+    if (busy.length && !over(at)) {
       const began = Date.now();
       await second.call('POST', '/api/autopilot/emergency', {});
       const quiet = await t.until(async () => !(await second.stillThere(busy)).length, { minutes: 2, what: '', every: 250 }).catch((err) => { if (err.stopped) throw err; return false; });
       stop.fact('stopped', { seconds: (Date.now() - began) / 1000, programs: busy.length });
       const took = (Date.now() - began) / 1000;
-      stop.note('Everything ends at once', quiet === true, quiet === true ? `${many(busy.length, 'program was', 'programs were')} at work, and ${took < 1 ? 'less than a second' : `${took.toFixed(1)} seconds`} later none was left.` : 'Some of its programs still run after two minutes.');
+      stop.note('Everything ends at once', quiet === true, quiet === true ? `At the step "${at.stepName}" ${many(busy.length, 'program was', 'programs were')} at work, and ${took < 1 ? 'less than a second' : `${took.toFixed(1)} seconds`} later none was left.` : 'Some of its programs still run after two minutes.');
       // What was at work puts away what it has made. After that nothing may begin before somebody says so.
-      const calm = await t.until(async () => !(await look()).working, { minutes: 1, what: '', every: 250 }).catch((err) => { if (err.stopped) throw err; return false; });
+      const calm = await t.until(async () => !(await look()).working && !(await second.itsPrograms()).length, { minutes: 1, what: '', every: 250 }).catch((err) => { if (err.stopped) throw err; return false; });
       await t.rest(6);
       const after = await look();
-      stop.note('Nothing starts again by itself', calm && !!after.emergency && !after.working && (await second.itsPrograms()).length === 0, !calm ? 'The work had not ended after a minute.' : after.working ? 'It has begun again without being asked.' : 'It stays quiet until somebody starts it.');
+      const there = await second.itsNames();
+      stop.fact('after', { calm, emergency: !!after.emergency, working: !!after.working, programs: there });
+      stop.note('Nothing starts again by itself', calm && !!after.emergency && !after.working && !there.length, after.working && calm ? 'It has begun again without being asked.' : there.length ? `Something still runs: ${list(there)}.` : !calm ? 'The work had not ended after a minute.' : 'It stays quiet until somebody starts it.');
       await second.call('PUT', '/api/autopilot/on', { on: true });
       const back = await t.until(async () => { const now = await job(); return (now?.state === 'working' || over(now)) && now; }, { minutes: 3, what: 'It did not go on after the emergency stop' });
       stop.note('It goes on when it is allowed to again', ['working', 'done'].includes(back.state), `At the step "${back.stepName ?? 'done'}".`);

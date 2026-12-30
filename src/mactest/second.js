@@ -23,11 +23,20 @@ export const isOpen = () => child !== null;
 
 // Everything that belongs to the copy: itself, and the AI programs that it has started.
 const family = async () => (child ? [child.pid, ...familyIn(await programs(), child.pid)] : []);
-// The programs of the copy that do the heavy work, so everything but the copy itself.
-export const itsPrograms = async () => (await family()).slice(1);
+// What it has started, with the names of these programs. One that has ended and is only still in the list doesn't count.
+const isOver = ({ command }) => /<defunct>|^\(.*\)$/.test(command);
+async function whatRuns() {
+  if (!child) return [];
+  const all = await programs();
+  const mine = new Set(familyIn(all, child.pid));
+  return all.filter((p) => mine.has(p.pid) && !isOver(p)).map(({ pid, command }) => ({ pid, name: path.basename(command.split(' ')[0]) }));
+}
+// What does the heavy work, so everything but the one that only keeps the Mac awake.
+export const itsPrograms = async () => (await whatRuns()).filter(({ name }) => name !== 'caffeinate').map(({ pid }) => pid);
+export const itsNames = async () => [...new Set((await whatRuns()).map(({ name }) => name))];
 export async function stillThere(pids) {
   const all = await programs();
-  return pids.filter((pid) => all.some((p) => p.pid === pid && !/<defunct>/.test(p.command)));
+  return pids.filter((pid) => all.some((p) => p.pid === pid && !isOver(p)));
 }
 
 // The doors of the copy stay the same for a whole test. After a crash the old engine would still stand in the door of the new one, and that is

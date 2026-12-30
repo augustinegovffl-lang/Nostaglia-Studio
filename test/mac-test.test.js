@@ -193,6 +193,10 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     assert.deepEqual(now.counted, { ok: 9, of: 9, tried: 9 });
     const failed = now.stations.flatMap((s) => s.notes.filter((n) => n.ok === false).map((n) => n.name));
     assert.deepEqual(failed, ['A face is found in it'], said);
+    // Something was at work when the emergency stop was pressed, and afterwards nothing was there any more.
+    const { stop } = now.stations.reduce((all, x) => ({ ...all, [x.id]: x }), {});
+    assert.match(stop.notes[0].says, /^At the step "Film it" one program was at work, and /);
+    assert.deepEqual(lastTest().stations.stop.facts.after, { calm: true, emergency: true, working: false, programs: [] });
     // Nothing of the test runs any more, nothing lies in the folder of the person, and the report has its pictures and its video inside.
     assert.ok(!second.isOpen());
     assert.ok(!fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects')) || !fs.readdirSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects')).length);
