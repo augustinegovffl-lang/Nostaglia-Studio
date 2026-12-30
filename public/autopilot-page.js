@@ -18,7 +18,7 @@ const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did no
 const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
-// api(url, body, method): asks the server. open(project): shows a video in the app. lab(experiment): opens the AI Lab.
+// api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment): opens the AI Lab.
 export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   let data = null;
   let videos = null;
@@ -34,7 +34,9 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   // Every press gives the new state of everything, so the page never has to guess.
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
-  const go = (project) => { box.close(); open(project); };
+  const go = (project, scene) => { box.close(); open(project, scene); };
+  // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
+  const putNext = async (project) => { failed.hidden = true; try { const { added } = await api(`/api/projects/${project}/composite/scene`, { method: 'POST', body: { story: true } }); go(project, added); } catch (err) { say(err); } };
 
   // ---------- The top: what it does right now, and the two switches ----------
   const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping, testing, bright }) => {
@@ -146,7 +148,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), open: go, only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {
@@ -374,9 +376,10 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     page.node.hidden = !['videos', 'learned'].includes(tab);
     // One bright button at a time: what waits for an answer, then starting again after an emergency stop, then the next step of the film, then the test of
     // this Mac, then the rest.
-    const asks = !!data.needs.length || (!!data.film && !goesOn() && !!(data.film.next || data.film.why));
+    const asks = !!data.needs.length || (!!data.film && (!!data.film.comes || (!goesOn() && !!(data.film.next || data.film.why))));
     if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency });
-    if (tab === 'now') card.show(data.test, !asks && !data.emergency);
+    // As long as somebody works on their film, the test is only offered, and nothing on this page is brighter than the film.
+    if (tab === 'now') card.show(data.test, !asks && !data.emergency && !data.film, !!data.film);
     top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits,
       bright: tab === 'now' && !asks && (!!data.emergency || card.node.hidden) });
     if (tab === 'now') {
