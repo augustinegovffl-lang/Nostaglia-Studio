@@ -56,7 +56,7 @@ Feeling: warm and funny, and then it catches you
           line: 4, place: 'our driveway', who: ['my brother'],
           things: [{ what: BALL, where: 'at the bottom of the garage door, behind my brother' }],
           start: `My two small hands are up in the golden evening air in front of me. Behind them my brother lies flat on the concrete, and ${BALL} lies at the bottom of the garage door behind him.`,
-          action: 'My two small hands shake in the air.', end: 'My brother lifts his head and laughs.',
+          action: 'My two small hands shake in the air.', end: 'My hands are still up, and my brother lies on the concrete and laughs.',
           size: 'wide', camera: 'still', why: 'from where I stood, I had just won the World Cup', feeling: 'happy', sound: 'a child that laughs',
         },
         {
@@ -194,7 +194,7 @@ Feeling: warm and light, and then very quiet
           line: 3, place: 'the corner store', who: ['Mr. Russo'],
           things: [{ what: 'a small brown paper bag', where: 'in one of Mr. Russo\'s hands, held down to me' }],
           start: 'Mr. Russo bends far over the dark wooden counter and holds a small brown paper bag down to me. His eyes are friendly, and a short pencil sits behind his ear.',
-          action: 'Mr. Russo winks at me.', end: 'My small hand takes the brown paper bag.',
+          action: 'Mr. Russo winks at me.', end: 'Mr. Russo smiles, and the brown paper bag is close to me.',
           size: 'close', camera: 'still', why: 'for a child this is the kindest face in town', feeling: 'kind', sound: 'a paper bag that rustles',
         },
         {

@@ -601,7 +601,7 @@ Feeling: nervous and very serious, and then proud
           line: 5, place: 'the top of the slide', who: ['Norbert'],
           things: [{ what: 'a small white board full of short black lines', where: 'in Norbert\'s left flipper' }, { what: 'a black pen', where: 'in Norbert\'s right flipper' }],
           start: 'Norbert stands at the top of the bright yellow slide and drips with water. With a very serious face, he holds a small white board full of short black lines in one flipper and a black pen in the other.',
-          action: 'Norbert draws one more short black line on the board.', end: 'Norbert looks at the board and nods.',
+          action: 'Norbert draws one more short black line on the board.', end: 'One more line stands on the board, and Norbert looks pleased.',
           size: 'medium', camera: 'still', why: 'he takes notes, so it is work', feeling: 'very serious', sound: 'a pen that scribbles',
         },
         {
