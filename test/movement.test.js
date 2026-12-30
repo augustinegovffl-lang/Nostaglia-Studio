@@ -188,7 +188,7 @@ test('The same eight seconds three times, and a movement out of a video', { skip
     assert.ok(c.measured.seconds > 0);
     assert.equal(c.cost, 0);
     const clips = comfy.log.flatMap((g) => Object.values(g)).filter((n) => n.inputs.num_frames);
-    assert.deepEqual(clips.map((n) => n.inputs.num_frames), [97, 97, 97, 105]);
+    assert.deepEqual(clips.map((n) => n.inputs.num_frames), [97, 105, 97, 97], 'C first, because the scenes can only use that one');
     const [first, second] = clips.filter((n) => n.class_type === 'NostalgiaFollow').map((n) => JSON.parse(n.inputs.plan));
     assert.ok(first.pictures.length === 1 && !first.before && second.before && !second.pictures.length);
     for (const v of [a, c]) assert.equal(Number(spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', path.basename(v.film))], { encoding: 'utf8' }).stdout.trim().replace(',', '')), FRAMES);

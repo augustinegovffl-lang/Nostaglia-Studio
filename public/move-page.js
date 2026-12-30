@@ -68,7 +68,6 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
       ]),
       hint(x.hint),
     ]);
-    const pictures = (o) => (o.pictures.length ? o.pictures : [o.url]);
     return [
       el('h3', { textContent: '1. Who is in the scene' }),
       t.opening ? el('div', {}, t.opening.taken ? [hint(`The scene is the one from "${t.opening.title}", whose opening picture you have said yes to: the same place, light, vehicle and gas can. You only stand beside your car now.`)] : [
@@ -81,9 +80,9 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
       isFirst(t) ? busy(t) : null,
       el('h3', { textContent: '2. Your originals beside the first picture' }),
       ...(!t.start ? [hint('Here you see the first picture of the three films before anything is filmed.')] : [
-        el('div', { class: 'three' }, [
+        el('div', { class: `three${t.originals.length === 3 ? ' four' : ''}` }, [
           el('figure', {}, [zoomable(el('img', { src: t.start, alt: 'The first picture of all three films', class: 'move-film' })), el('figcaption', { textContent: 'The first picture. Your files are placed in it as they are, only with the light and the shadow of the place. Click it to look closer.' })]),
-          ...t.originals.flatMap((o) => pictures(o).slice(0, 1).map((src) => el('figure', {}, [src ? zoomable(el('img', { src, alt: `Your original: ${o.name}`, class: 'move-film' })) : el('div', { class: 'move-film blank', textContent: 'Open your library once to see a picture of this 3D file' }), el('figcaption', { textContent: `${o.name}, your original` })]))),
+          ...t.originals.map((o) => el('figure', {}, [o.url ? zoomable(el('img', { src: o.url, alt: `Your original: ${o.name}`, class: 'move-film' })) : el('div', { class: 'move-film blank', textContent: 'Open your library once to see a picture of this 3D file' }), el('figcaption', { textContent: `${o.name}, your original` })])),
         ]),
         t.originals.length ? null : hint('Nobody is in the scene yet, so there is no original to compare. The three films then show only the movement.'),
         t.fresh && t.project ? hint('You can change the scene as you like and come back here with "Animate something". The app then asks for a new first picture.') : null,
@@ -97,6 +96,21 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
       ].filter(Boolean)),
       el('h3', { textContent: '3. The three films' }),
     ].filter(Boolean);
+  }
+  // The buttons for what isn't made yet. The green one is for C as long as it isn't there, because only that one can be used for the scenes. The other one makes all that
+  // is left, so that nobody has to come back for each film. A file that is missing is named with its size, and pressing the button is the yes to it.
+  function toMake(left) {
+    const make = (list, green) => {
+      const files = list.filter((v) => v.addon && !v.addon.have).map((v) => v.addon);
+      const all = list.length === 3;
+      const what = all ? 'all three, one after the other' : `version ${list.map((v) => v.letter).join(' and ')}`;
+      return button(files.length ? `Fetch ${files.reduce((sum, f) => sum + f.megabytes, 0)} MB and make ${what}` : `Make ${what}${all ? '' : ' now'}`,
+        post('start', { ...(list.length === 1 && { id: list[0].id }), ...(files.length && { bring: files.map((f) => f.id) }) }), green ? { class: 'primary big' } : {});
+    };
+    const c = left.filter((v) => v.id === 'c');
+    const ready = left.filter((v) => !v.addon || v.addon.have);
+    const lists = c.length ? [c, left] : [left, ready];
+    return lists.filter((list, i) => list.length && (!i || list.length !== lists[0].length)).map((list, i) => make(list, !i));
   }
   const test = part({ class: 'move-test' }, (t) => {
     const missing = t.versions.filter((v) => v.addon && !v.addon.have);
@@ -133,11 +147,8 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
       t.why ? el('p', { class: 'warn', textContent: t.why }) : null,
       !at && left.length && !t.approved ? hint('They can be made as soon as you have said yes to the first picture.') : null,
       !at && left.length && !t.why && t.approved ? el('div', {}, [
-        el('div', { class: 'row' }, [
-          left.some((v) => !v.addon || v.addon.have) ? button(`Make version ${left.filter((v) => !v.addon || v.addon.have).map((v) => v.letter).join(' and ')} now`, post('start'), { class: 'primary big' }) : null,
-          ...missing.map((v) => button(`Fetch ${v.addon.megabytes} MB and make version ${v.letter}`, post('start', { id: v.id, bring: [v.addon.id] }))),
-        ].filter(Boolean)),
-        hint(`It costs nothing, and every film can take 10 to 40 minutes on this Mac. Nobody knows it exactly before the first one.${missing.length ? ' The free files are only fetched when you press the button that names their size.' : ''}`),
+        el('div', { class: 'row' }, toMake(left)),
+        hint(`It costs nothing, and every film can take 10 to 40 minutes on this Mac. Nobody knows it exactly before the first one.${left.some((v) => v.id === 'c') ? ' Only C can be used for the scenes of your film, so it comes first. A and B are there to compare it with.' : ''}${missing.length ? ' The free files are only fetched when you press a button that names their size.' : ''}`),
       ]) : null,
       el('div', { class: 'wide' }, [el('table', {}, [
         el('thead', {}, [el('tr', {}, [el('th', {}), ...t.versions.map((v) => el('th', { scope: 'col', textContent: `${v.letter}. ${v.name}` }))])]),

@@ -19,6 +19,7 @@ import { listProfiles } from './library.js';
 import { canRead, compareWays, FPS, needMotion, readMotion } from './motions.js';
 import { keepWorked } from './motions-worked.js';
 import { lookKey } from './approval/look.js';
+import { originalsOf } from './approval/pieces.js';
 import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, ownFilm, placesIn, roughFilm, seenIn, SLOTS } from './roadside.js';
 import { usualAsset } from './composite/film.js';
 import { openings } from '../public/composite/seen.js';
@@ -47,6 +48,8 @@ export const VERSIONS = {
     how: 'The video AI also gets a rough 3D film of the place, with the same camera path, and with your own legs, shoes and hands, which walk along with it. It never sees your own files. The app lays them over its film exactly as they are.',
     scenes: 'With it the video AI can film your scenes in the same way, one after the other, and only when you say so.' },
 };
+
+const ORDER = ['c', 'a', 'b']; // the one that the scenes can use is there first
 
 // ---------- The words ----------
 // How somebody's own files are called for the video model, which doesn't know names: as they are described in the library, or only as what they are.
@@ -113,13 +116,14 @@ function stateOf(t, project) {
 }
 // Who can stand there: everybody of that kind in the library who has a file for scenes.
 const choices = (type) => listProfiles().filter((p) => p.type === type).map((p) => ({ id: p.id, name: p.name, ready: !!usualAsset(p) }));
+// Everything that somebody brought for this scene, as it came. Of somebody who was put into the seat of a vehicle both are shown, not only the vehicle.
 function originals(project, t) {
-  const files = `/files/${project?.id}/kit`;
-  return (project?.scenes[0].composite.things ?? []).map((x) => {
+  const profiles = listProfiles();
+  return (project?.scenes[0].composite.things ?? []).flatMap((x) => {
     const kit = project.kit[x.asset];
-    const p = listProfiles().find((q) => q.id === kit.from?.id);
-    const file = kit.kind === 'picture' ? kit.shown ?? kit.whole ?? kit.original[0].file : kit.thumb;
-    return { name: x.name, slot: Object.keys(SLOTS).find((s) => t.uses?.[s]?.profile === kit.from?.id) ?? null, url: file ? `${files}/${kit.id}/${file}` : null, pictures: (p?.pictures ?? []).slice(0, 2).map((f) => `/files/${p.id}/library/${f}`) };
+    const slot = Object.keys(SLOTS).find((s) => t.uses?.[s]?.profile === kit.from?.id) ?? null;
+    const came = originalsOf(project, kit, { profiles });
+    return came.length ? came.map(({ name, url }) => ({ name, slot, url })) : [{ name: x.name, slot, url: null }];
   });
 }
 function gardenFilms() {
@@ -245,7 +249,8 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
     for (const id of bring) if (!hasAddon(id)) await bringAddon(id, { check, onProgress: (p) => { active.step = `Fetching the free file that ${ADDONS[id].does}: ${Math.round(p * 100)} of 100`; step(active.step); } });
     await guides(tell, check, project);
     const cast = castOf(project);
-    for (const [id, v] of Object.entries(VERSIONS)) {
+    for (const id of ORDER) {
+      const v = VERSIONS[id];
       if (only && only !== id) continue;
       if (v.addon && !hasAddon(v.addon)) continue;
       if (only !== id && has(load().versions[id]?.film)) continue;

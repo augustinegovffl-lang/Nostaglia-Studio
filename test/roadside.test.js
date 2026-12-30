@@ -369,6 +369,17 @@ test('the movement test takes the opening that somebody has said yes to, with ev
   const words = filmWords('a', 1, { vehicle: { first: true, last: false }, thing: { first: false, last: true } });
   assert.match(words, /The stranded vehicle looks exactly as in the first picture/);
   assert.match(words, /There the gas can stands in the grass, with the hills behind it/);
+  // Beside its first picture stands everything that they brought, as it came. Of somebody who was put into the vehicle both, and not only the vehicle.
+  const both = choicesOf(await ok('GET', '/api/library'), 'vehicle').find((c) => c.joined);
+  const filled = getProject((await ok('POST', '/api/composites', { title: 'With a driver', meeting: { vehicle: { profile: both.profile.id, asset: both.asset.id }, fuel: can } })).id);
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'roadside.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const was = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  fs.writeFileSync(file, JSON.stringify({ versions: {}, project: filled.id }));
+  const { originals } = (await ok('GET', '/api/move')).test;
+  assert.deepEqual(originals.map((o) => o.name), ['Can', 'Cart', 'Can'], 'in here a can sits in the cart, and another one stands in the grass');
+  for (const { url } of originals) assert.equal((await fetch(base + url)).status, 200, url);
+  if (was) fs.writeFileSync(file, was); else fs.rmSync(file);
 });
 
 test('the scenes of its story are put together one after the other, and one that was left behind goes on from the scene before again', async () => {
