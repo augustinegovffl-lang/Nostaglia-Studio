@@ -16,7 +16,7 @@ const { getProject, projectDir } = await import('../src/storage.js');
 const { givenIn } = await import('../src/sight/given.js');
 const { layersFor } = await import('../src/shelf.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
-const { eyesSeen, isTurned, pointsAt, turnedPart } = await import('../public/composite/seen.js');
+const { eyesSeen, faceSeen, isTurned, narrowAt, pointsAt, turnedPart } = await import('../public/composite/seen.js');
 const { driveOf } = await import('../public/composite/drive.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { layersIn, seenFrom, towards } = await import('../public/composite/towards.js');
@@ -262,6 +262,7 @@ test('while the engine runs and when it drives off they stay turned, go up and d
     const is = Object.values(DOTS).map((d) => middleOf(pixels, d[2]));
     pointsAt(plan, thing, t, dots, w / h, { seated: true }).forEach((p, i) => { near(is[i].x * w, p.x * w, 0.8, `at ${t} s across ${i}`); near(is[i].y * h, p.y * h, 0.8, `at ${t} s down ${i}`); });
     shapes.push(shape(is) / drawn);
+    near(faceSeen(plan, thing, t, w / h), shapes.at(-1), 0.03, `the app knows at ${t} s how wide the face is seen`);
     // Nothing of their grey clothes is seen on the other side of the back of their seat.
     const [top, low] = pointsAt(plan, thing, t, [[SEAT[0], SEAT[1]], [SEAT[0], SEAT[3]]].map(of.cart), w / h).map((p) => [p.x * w, p.y * h]);
     const behind = (x, y) => y > top[1] && x < top[0] + ((low[0] - top[0]) * (y - top[1])) / (low[1] - top[1]);
@@ -289,6 +290,10 @@ test('while the engine runs and when it drives off they stay turned, go up and d
     assert.ok(green > 20000 && moved < 0.006 * green, `at ${t} s ${moved} of ${green} points of the vehicle`); // those are its soft edges before them
     const squeezed = shape(Object.values(DOTS).map((d) => middleOf(flat, d[2]))) / drawn;
     assert.ok(squeezed < 0.72, `at ${t} s a flat picture is squeezed: ${squeezed}`);
+    // The app knows that, too, and notices it.
+    const one = { ...plan, assets: { ...plan.assets, [thing.asset]: { ...plan.assets[thing.asset], layers: undefined } } };
+    near(faceSeen(one, thing, t, w / h), squeezed, 0.03, `and that a flat one is squeezed at ${t} s`);
+    near(narrowAt(one, thing, t, w / h), 1 - squeezed, 0.03); near(narrowAt(plan, { ...thing, flat: true }, t, w / h), 1 - squeezed, 0.03); assert.equal(narrowAt(plan, thing, t, w / h), 0);
     // They can look at the viewer then, and only their eyes change.
     const aside = await seen(t, { eyes: { keys: [{ t: 0, x: 1, y: 0 }] } });
     const [pupils, corners] = [0, 10.5].map((more) => pointsAt(plan, thing, t, PUPILS.map(([x, y]) => of.figure([x + more, y])), w / h, { seated: true }));

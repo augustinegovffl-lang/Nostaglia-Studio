@@ -64,6 +64,8 @@ export function layersIn(asset) {
     box: [edges[0][0], edges[1][0], edges[0][1], Math.min(cut, edges[1][1])],
   };
 }
+// Where the middle of a face is in a flat picture, or null when nobody knows: no eyes are marked in it, and nobody was seated in it.
+export const faceOf = (asset) => (asset?.kind === 'picture' ? layersIn(asset)?.face ?? faceIn(asset) : null);
 // The middle between the eyes that somebody has marked, or null.
 function faceIn({ eyes, width, height }) {
   const all = (eyes ?? []).filter((e) => e.edge?.length > 2).map((e) => { const [x, y, w, h] = boxOf(e); return [e.x + ((x + w / 2) * height) / width, e.y + y + h / 2]; });

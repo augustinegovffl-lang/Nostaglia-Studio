@@ -332,11 +332,11 @@ test('Once it drives, its wheels are left out, and behind the top of the hill a 
 });
 
 // ---------- Whoever sits in a vehicle ----------
-// An old cart with planks, two wheels and a post in front of whoever sits in it, in a frame of 900 by 420.
+// An old cart with planks, two wheels, a post in front of whoever sits in it, and the high back of their seat, in a frame of 900 by 420.
 const CART = [900, 420];
 const planks = (x, y) => {
   for (const c of [190, 700]) { const far = Math.hypot(x - c, y - 330); if (far < 82) return far > 62 || far < 16 || Math.abs(Math.sin(3 * Math.atan2(y - 330, x - c))) < 0.2 ? [44, 40, 46] : [196, 178, 140]; }
-  if (Math.abs(x - 560) < 6 && y > 40 && y < 200) return [70, 50, 34];
+  if ((Math.abs(x - 560) < 6 && y > 40 && y < 200) || (Math.abs(x - 318) < 7 && y > 60 && y < 200)) return [70, 50, 34];
   if (x > 30 && x < 870 && y > (x > 560 ? 150 : 196) && y < 320) return Math.floor(y / 31) % 2 ? [48, 128, 116] : (Math.floor(x / 90) + Math.floor(y / 31)) % 3 ? [62, 150, 136] : [40, 104, 96];
   return null;
 };

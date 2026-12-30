@@ -255,6 +255,15 @@ export function askAgain(project, sceneId) {
   look.said = null;
   delete look.note;
 }
+// In a video that follows a plan the viewer stands beside the vehicle in the end. A flat picture makes a face narrow there, and whoever sits in it can only be
+// turned towards them when they are a file of their own. So that is said with the opening, as long as somebody can still choose other files.
+function besideLater(project, scene, plan) {
+  const { vehicle } = project.direction ?? {};
+  const [thing, asset] = [plan.things.find((x) => x.asset === vehicle), plan.assets[vehicle]];
+  if (!thing || project.scenes[0] !== scene || asset?.kind !== 'picture' || (asset.layers && !thing.flat)) return [];
+  return [{ level: 'warn', text: `Later in this film you stand beside ${thing.name}. ${asset.layers ? 'You let whoever sits in it stay flat, so the face looks about half as wide there.'
+    : 'Whoever is drawn into this picture looks about half as wide there. Give the app the vehicle and whoever sits in it as two pictures, and it turns them towards you, so that the face keeps its shape.'}` }];
+}
 // What could go wrong in it, worked out from where everything stands. Only what is seen in the first picture, or never.
 export function oddIn(project, scene) {
   const plan = planNow(project, scene);
@@ -262,7 +271,9 @@ export function oddIn(project, scene) {
   const { found } = checkPlan(plan, { aspect: ASPECT, height: FILM.height });
   // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js.
   const later = project.direction ? plan.things.find((x) => x.asset === project.direction.fuel)?.name : null;
+  const narrow = found.filter((f) => f.kind === 'narrow').map((f) => ({ level: 'warn', text: f.text }));
   return [
+    ...(narrow.length ? narrow : besideLater(project, scene, plan)),
     ...never.map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
       : { level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
     ...unseen.filter((name) => !never.includes(name)).map((name) => ({ level: 'warn', text: `The eyes of ${name} look elsewhere in this scene, but they are outside of the picture then, so nobody sees it.` })),
