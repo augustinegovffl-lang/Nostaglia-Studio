@@ -58,9 +58,10 @@ export async function openPage(url) {
 }
 
 // ---------- In the page ----------
-// Waits until something is there, at most half a minute. what: in words, for the message when it never comes.
+// Waits until something is there, at most two minutes: without a graphics chip, the first drawing of a large scene alone can take twenty seconds, and on a busy computer more.
+// what: in words, for the message when it never comes.
 async function until(find, what) {
-  for (const began = Date.now(); Date.now() - began < 30000;) { const found = await find(); if (found) return found; await new Promise((r) => { setTimeout(r, 40); }); }
+  for (const began = Date.now(); Date.now() - began < 120000;) { const found = await find(); if (found) return found; await new Promise((r) => { setTimeout(r, 40); }); }
   throw new Error(`${what} never came. The page says: ${document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500)}`);
 }
 // Clicks on a button as soon as it is there and can be pressed. says: all of its words, or how they begin.

@@ -1062,6 +1062,7 @@ async function goOn() {
   await endLeftovers().catch(console.error);
   await endForgottenDrawer().catch(console.error);
   await wakeTest().catch(console.error);
+  await shelf.mendColours().catch(console.error);
   openLine();
   begin();
 }

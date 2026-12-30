@@ -3,6 +3,7 @@
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
 import { joinAnew, markEyesAboard, seatAnew } from './aboard-window.js';
 import { brushWindow } from './brush.js';
+import { whatIsNewer } from './composite/aboard.js';
 import { horizonIn, levelAt, movesItself, stayBehind, takeOf, tipFor } from './composite/along.js';
 import { guessCap } from './composite/cap.js';
 import { checkPlan } from './composite/check.js';
@@ -747,7 +748,7 @@ export function composerPage(box, hooks) {
     if (!a.newer || cutting === a.id) return [];
     const take = a.joined && a.touched ? joinedAnew(a) : safely(async () => { await ask('fresh', { asset: a.id }); draw(); });
     return [el('div', { class: 'banner' }, [
-      el('p', { textContent: `${a.touched ? `You have touched up ${a.touched.join(' and ')}` : 'You have changed this file'} in your library since then. This video still has the older one.` }),
+      el('p', { textContent: `${whatIsNewer(a)} This video still has the older one.` }),
       el('div', { class: 'row' }, [button('Take the newest version', take, { class: 'primary' })]),
     ])];
   }

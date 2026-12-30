@@ -7,9 +7,10 @@
 // They are kept in profile.assets: { id, kind, name, original: [{ file, name, bytes, sha256 }], width, height, alpha, box, foot, ... }.
 //   kind: picture, sheet, sequence, clip or model.   box, foot: in parts of the picture, see measureAlpha in imports.js.
 //   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   whole: a 3D file with everything that lay beside it.
-//   upright: a copy of a picture that not every browser can open, or that a phone has kept lying on its side.   shown: what is shown of a picture
-//   instead of the file itself, when there is something better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken },
-//   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels and eyes: where those of a picture are.
+//   upright: a copy of a picture that not every browser can open, that a phone has kept lying on its side, or whose colours were saved for one certain
+//   screen (then also colours: true, see screen-colours.js).   shown: what is shown of a picture instead of the file itself, when there is something
+//   better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken, was }, and cuts: the steps before that.   was: see mendColours.
+//   figure: what a 3D file can do, see figures3d.js.   wheels and eyes: where those of a picture are.
 //   joined: that it was put together out of two others, and how, see public/composite/aboard.js, and in a video also layers, see layersFor.
 //   reference: the reference picture that it came from.
 //   changedAt: when it was changed here the last time.   away: since when somebody has put it aside.
@@ -20,10 +21,12 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { cleanJoined, pictureIn, shownOf, touchedUp, twoIn } from '../public/composite/aboard.js';
 import { cleanEyes } from '../public/composite/eyes.js';
-import { cutByMarks, cutFilm, cutPicture } from './cut-out.js';
+import { cutByMarks, cutFilm, cutName, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
 import { convertPicture, formatOf, groupFiles, inARow, measurePicture, onGrey, openFilm, readClip, readSequence, readSheet, thumbOf } from './imports.js';
 import { createProfile, listProfiles, needProfile, profileDir, saveProfile, TYPES } from './library.js';
+import { unpacked } from './phone-photos.js';
+import { hasOwnColours, savePlain } from './screen-colours.js';
 import { dataDir, isValidId, newId, readJson, writeJson } from './storage.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -145,14 +148,9 @@ async function work(asset, dir) {
   const cut = asset.cut && path.join(dir, asset.cut.file);
   let one = null;
   if (asset.kind === 'picture' || asset.kind === 'sheet') {
-    one = cut ?? (asset.upright ? path.join(dir, asset.upright) : from[0]);
-    let found = await measurePicture(one);
-    if (!cut && !asset.upright && (found.turned || formatOf(from[0]).format === 'heic')) {
-      asset.upright = found.alpha ? 'upright.png' : 'upright.jpg';
-      one = path.join(dir, asset.upright);
-      await convertPicture(from[0], one);
-      found = await measurePicture(one);
-    }
+    let found;
+    one = cut ?? (asset.upright && path.join(dir, asset.upright));
+    if (one) found = await measurePicture(one); else ({ one, found } = await workedWith(asset, dir));
     if (asset.kind === 'picture' && !asset.grid && found.sheet) Object.assign(asset, { kind: 'sheet', grid: found.sheet, guessed: true });
     if (asset.kind === 'picture') {
       const { sheet, turned, ...is } = found;
@@ -173,6 +171,20 @@ async function work(asset, dir) {
   if (asset.made) fs.rmSync(path.join(dir, 'one.png'), { force: true });
   for (const old of [asset.thumb, before?.file, before?.list]) if (old && old !== asset.made?.file && old !== asset.made?.list) fs.rmSync(path.join(dir, old), { force: true });
   asset.thumb = thumb;
+}
+// Which picture is worked with: the file itself, or a copy, see upright above. Gives { one, found }, found as from measurePicture.
+function workedWith(asset, dir) {
+  const file = path.join(dir, asset.original[0].file);
+  const own = hasOwnColours(file);
+  return unpacked(file, async (plain, like) => {
+    const found = await measurePicture(plain);
+    if (plain === file && !found.turned && !own) return { one: file, found };
+    const upright = `${asset.upright ? 'upright-2' : 'upright'}.${found.alpha || ['png', 'webp'].includes(formatOf(file).format) ? 'png' : 'jpg'}`; // the second one: see mendColours
+    const one = path.join(dir, upright);
+    await convertPicture(plain, one, like);
+    Object.assign(asset, { upright }, own && { colours: true });
+    return { one, found: await measurePicture(one) };
+  });
 }
 // What is in a 3D file. One that came in parts is put into one file, so the page has one address for it.
 function figureIn(asset, dir) {
@@ -320,6 +332,35 @@ async function cutNow(asset, dir, { inside = null, taken, keep, away }) {
   } finally { fs.rmSync(list, { force: true }); }
 }
 
+// Older versions of the app didn't know that a picture can be saved for one certain screen, see screen-colours.js. What they cut out of such a one is duller than
+// the picture itself, and so is the copy of a photo that lay on its side. That is put right once, in every step, and was says which file each of them was before. It
+// happens only here: a video goes on showing the older one and says so, see showKit.
+export async function mendColours() {
+  for (const { id: profile, assets = [] } of listProfiles()) for (const { id } of assets) await mendOne(profile, id).catch(console.error);
+}
+async function mendOne(profileId, id) {
+  const asset = structuredClone(needAsset(needProfile(profileId), id));
+  const dir = assetDir(profileId, id);
+  const first = path.join(dir, asset.original[0].file);
+  if (!['picture', 'sheet'].includes(asset.kind) || asset.colours || cutting.has(id) || !hasOwnColours(first)) return;
+  cutting.add(id);
+  try {
+    const seen = asset.cut || asset.upright; // otherwise the page has shown the file itself until now, in its right colours
+    await workedWith(asset, dir);
+    const mended = async (cut) => {
+      if (!cut) return null;
+      const file = cutName('.png');
+      await savePlain(path.join(dir, cut.file), path.join(dir, file), { like: first });
+      return { ...cut, file, was: cut.file };
+    };
+    if (asset.cuts) asset.cuts = await Promise.all(asset.cuts.map(mended));
+    if (asset.cut) asset.cut = await mended(asset.cut);
+    if (seen) asset.changedAt = new Date().toISOString();
+    await work(asset, dir);
+    change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
+  } finally { cutting.delete(id); }
+}
+
 // The other way round: a reference picture of the AI becomes a file for scenes. The picture itself stays as it is. One that has been taken before is found
 // again, also when somebody has put it aside since. Gives the id of the file.
 export async function fromReference(profileId, picture) {
@@ -343,7 +384,7 @@ export async function asReference(profileId, id, target) {
   const asset = needAsset(needProfile(profileId), id);
   const dir = assetDir(profileId, id);
   if (asset.kind === 'model' && !asset.thumb) throw fail('Open it in the library once, so that there is a picture of it.');
-  const from = asset.kind === 'model' ? ['-i', path.join(dir, asset.thumb)] : asset.made ? await oneOf(asset, dir) : ['-i', path.join(dir, asset.cut?.file ?? asset.original[0].file)];
+  const from = asset.kind === 'model' ? ['-i', path.join(dir, asset.thumb)] : asset.made ? await oneOf(asset, dir) : ['-i', path.join(dir, shownOf(asset))];
   await onGrey(from, target, asset.made ? [0, 0, 1, 1] : asset.box);
   fs.rmSync(path.join(dir, 'one.png'), { force: true });
 }
@@ -407,17 +448,19 @@ export function layersFor(both, dir) {
 }
 
 // The files of a video for the page, and which of them have changed in the library since they came into it (newer). touched: the names of those whose cut-out
-// was corrected there, so that the video still shows an older picture of them. Of somebody in a vehicle that can be one of the two, or both. two: what both of
-// them are called, { who, in }, as long as the library has their files.
+// was corrected there, so that the video still shows an older picture of them. Of somebody in a vehicle that can be one of the two, or both. paler: only the app
+// itself has corrected it, see mendColours. two: what both of them are called, { who, in }, as long as the library has their files.
 export function showKit(kit) {
   const library = listProfiles();
   return Object.fromEntries(Object.entries(kit).map(([id, asset]) => {
     const home = library.find((p) => p.id === asset.from?.id);
     const there = home?.assets?.find((a) => a.id === id);
     const two = asset.joined && twoIn(library, asset);
-    const touched = two ? touchedUp(library, asset).map((part) => two[part].profile.name) : there?.alpha && there.cut?.file !== asset.cut?.file ? [home.name] : [];
+    const touched = two ? touchedUp(library, asset).map((part) => ({ ...two[part], was: pictureIn(asset, part, two[part].asset) }))
+      : there?.alpha && there.cut?.file !== asset.cut?.file ? [{ profile: home, asset: there, was: asset.cut?.file }] : [];
     const newer = touched.length > 0 || (there && (there.changedAt ?? null) !== (asset.changedAt ?? null));
-    return [id, { ...asset, ...(two && { two: { who: two.who.profile.name, in: two.in.profile.name } }), ...(newer && { newer: true }), ...(touched.length && { touched }) }];
+    const paler = newer && (touched.length ? touched.every(({ asset: { cut }, was }) => was && cut?.was === was) : Boolean(there.colours && asset.upright && !asset.colours));
+    return [id, { ...asset, ...(two && { two: { who: two.who.profile.name, in: two.in.profile.name } }), ...(newer && { newer: true }), ...(touched.length && { touched: touched.map((t) => t.profile.name) }), ...(paler && { paler }) }];
   }));
 }
 
