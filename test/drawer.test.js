@@ -156,6 +156,19 @@ test('one that stops in the middle of a scene is ended', async () => {
   assert.match(known().stuck.why, /stopped in the middle/);
 });
 
+test('the emergency stop of the Autopilot closes it at once, and doesn\'t wait until it has rested', async () => {
+  await browsers('draws');
+  await during({ NOSTALGIA_DRAWER_REST_MS: '60000' }, async () => {
+    await film();
+    assert.ok(drawerIsOpen());
+    const pid = Number(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'drawer.pid'), 'utf8'));
+    const said = await fetch(`${base}/api/autopilot/emergency`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(said.status, 200);
+    assert.ok(!drawerIsOpen());
+    assert.ok(!(await programs()).some((p) => p.pid === pid && !/defunct/.test(p.command)));
+  });
+});
+
 test('what is left of a crash is ended when the app is opened again, and nothing else', async () => {
   await closeDrawer();
   const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'drawer.pid');

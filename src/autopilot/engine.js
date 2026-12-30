@@ -6,6 +6,7 @@
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
 import { canDraw } from '../draw.js';
+import { closeDrawer } from '../drawer.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
@@ -328,7 +329,8 @@ export async function stopEverything() {
   if (doing) rests(doing, new Halt('paused', HALTED), { atOnce: true });
   restAuto({ atOnce: true });
   await endLook();
-  if (!listRuns().some((r) => r.status === 'running' && !r.auto)) await stopComfy(); // a video that a person makes goes on
+  // A video that a person makes goes on, and so does whatever it is made with.
+  if (!listRuns().some((r) => r.status === 'running' && !r.auto)) await Promise.all([stopComfy(), closeDrawer()]);
 }
 export function pauseJob(id) {
   const job = needJob(id);
