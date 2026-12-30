@@ -61,7 +61,7 @@ input[type='radio']:checked::before { width: 0.4rem; height: 0.4rem; border-radi
 input:is([type='checkbox'], [type='radio']):disabled { opacity: 0.5; cursor: default; }
 textarea { resize: vertical; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-dialog:focus-visible { outline: none; } /* Safari puts the focus on the whole window that opens */
+dialog:focus-visible, .move-test:focus-visible { outline: none; } /* Safari puts the focus on the whole window that opens, and the app on the part of it that is shown first */
 
 button, .button { display: inline-block; font: inherit; font-size: 0.9rem; padding: 0.45rem 0.8rem; border-radius: 6px; border: 1px solid var(--edge); background: var(--field); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap; }
 button:hover:not(:disabled), .button:hover { border-color: var(--accent); }
