@@ -9,19 +9,23 @@ const about = (minutes) => long(minutes * 60);
 const toGo = (left) => (left > 1 ? `${about(left).replace(/^a/, 'A')} left. ` : '');
 const works = ({ ok, of }) => `${ok === of ? `All ${of}` : `${ok} of ${of}`} work on this Mac`;
 
-// The card under "Now", as long as something about the test is open: nobody has pressed the button yet, it runs, or its report was not saved.
-export const testCard = (open) => part({ class: 'need' }, (test, bright) => {
-  if (!test || (test.state === 'done' && test.saved)) return null;
-  const look = (text) => el('div', { class: 'row' }, [button(text, open, bright ? { class: 'primary big' } : {})]);
-  if (test.state === 'running') return [el('h3', { textContent: 'This Mac is being tested' }), el('p', { textContent: test.name ? `${test.name}: ${test.step}. ${toGo(test.left)}` : 'It begins as soon as the video that is being made now is finished.' }), look('See how far it is')];
-  if (test.state === 'stopped') return [el('h3', { textContent: 'The test of this Mac was stopped' }), el('p', { textContent: 'It can go on where it was.' }), look('Go on with it')];
-  if (test.state === 'done') return [el('h3', { textContent: `The test is finished. ${works(test.counted)}` }), el('p', { textContent: 'Send its report to Claude, so that what doesn\'t work here can be repaired.' }), look('See the report')];
-  return [
-    el('h3', { textContent: 'First let this Mac show what works on it' }),
-    el('p', { textContent: `One press, and the app makes a short video all by itself, goes on after a crash that is made on purpose, repairs a broken scene and tries out everything else. That takes ${about(test.left)}, costs nothing, and your own videos are not touched. Afterwards there is one file to send to Claude.` }),
-    look('Test this Mac'),
-  ];
-});
+// The card under "Now", as long as something about the test is open: nobody has pressed the button yet, it runs, or its report was not saved. bright: whether
+// it is the next thing to do. film: somebody works on their film, and then a test that nobody has begun is only offered.
+export function testCard(open) {
+  const card = part({ class: 'need' }, (test, bright, film) => {
+    if (!test || (test.state === 'done' && test.saved)) return null;
+    const look = (text) => el('div', { class: 'row' }, [button(text, open, bright ? { class: 'primary big' } : {})]);
+    if (test.state === 'running') return [el('h3', { textContent: 'This Mac is being tested' }), el('p', { textContent: test.name ? `${test.name}: ${test.step}. ${toGo(test.left)}` : 'It begins as soon as the video that is being made now is finished.' }), look('See how far it is')];
+    if (test.state === 'stopped') return [el('h3', { textContent: 'The test of this Mac was stopped' }), el('p', { textContent: 'It can go on where it was.' }), look('Go on with it')];
+    if (test.state === 'done') return [el('h3', { textContent: `The test is finished. ${works(test.counted)}` }), el('p', { textContent: 'Send its report to Claude, so that what doesn\'t work here can be repaired.' }), look('See the report')];
+    return [
+      el('h3', { textContent: film ? 'This Mac can show what works on it' : 'First let this Mac show what works on it' }),
+      el('p', { textContent: `One press, and the app makes a short video all by itself, goes on after a crash that is made on purpose, repairs a broken scene and tries out everything else. That takes ${about(test.left)}, costs nothing, and your own videos are not touched. Afterwards there is one file to send to Claude.` }),
+      look('Test this Mac'),
+    ];
+  });
+  return { node: card.node, show(test, bright, film) { card.show(test, bright, film); card.node.className = film && !test?.state ? 'offered' : 'need'; } };
+}
 
 // lab(): opens the AI Lab, where the first experiment waits.
 export function macTest({ api, lab }) {

@@ -351,7 +351,7 @@ const openTests = () => testsWindow($('#tests'), {
 $('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
-const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
+const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(async (id, scene) => { await openProject(id); if (scene && isComposite()) composer.openScene(scene); }), lab: openLab }); };
 // What the inspector says about the video that is open.
 const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, scenes: askScenes(api, at), load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
 $('#pilot-open').addEventListener('click', openPilot);

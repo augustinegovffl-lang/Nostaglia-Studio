@@ -624,7 +624,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     const k = Math.min(1, 2400 / w);
     const lower = () => (k === 1 ? { data: rows(top, h - top), width: w, height: h - top } : smaller((y, many) => rows(top + y, many), w, h - top, Math.round(w * k), Math.max(2, Math.round((h - top) * k))));
     const near = plan.background.kind === 'colour' ? null : { ...lower(), x: 0, y: top * k, whole: [w * k, h * k] };
-    const { tones, ground, share, colours, pieces: cut, patches, way, lines, calm } = surroundings(small, near, at);
+    const both = [true, false].every((grass) => nearer.squares.some((s) => s?.grass === grass));
+    const { tones, ground, share, colours, pieces: cut, patches, way, lines, calm } = surroundings(small, near, at, both);
     // Grass and earth from above, where somebody has painted them, instead of what lies at the lower edge of the picture.
     const pieces = cut.map((p, k) => squareFor(colours?.[k] ?? meanOf(ground.data, ground.line * ground.width), nearer.squares) ?? p);
     own.above.value = pieces.some((p) => p && nearer.squares.includes(p)) ? 1 : 0;
