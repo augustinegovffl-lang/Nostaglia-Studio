@@ -777,7 +777,7 @@ export function composerPage(box, hooks) {
     if (!await markEyes(api, a.from.id, a.id, x.name)) return;
     await ask('fresh', { asset: a.id });
     openPart = 'eyes';
-    if (kit(a.id)?.eyes?.length && !thing()?.eyes) editThing((y) => { y.eyes = { blinks: true }; });
+    if (kit(a.id)?.eyes?.length && !thing()?.eyes && !thing()?.ignores) editThing((y) => { y.eyes = { blinks: true }; });
     draw();
   });
   // An eye whose pupil can be dragged to where it should look.

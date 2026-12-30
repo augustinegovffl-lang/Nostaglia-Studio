@@ -45,8 +45,8 @@ async function fillIn(project, { vehicle, fuel, place }) {
   const scene = project.scenes[0].composite;
   const [car, can] = [picked(project, vehicle, 'the vehicle'), picked(project, fuel, 'what you bring')];
   const { slope, ...there } = spots.vehicle;
-  // Whoever is met stays exactly as they are in the picture. They neither sway nor turn to the viewer.
-  const { sway, ...first } = placeNew(scene, car.asset, { name: car.asset.joined ? car.asset.name : car.who.name });
+  // Whoever is met stays exactly as they are in the picture. They neither sway nor blink nor turn to the viewer. That can be changed on the page.
+  const { sway, eyes, ...first } = placeNew(scene, car.asset, { name: car.asset.joined ? car.asset.name : car.who.name });
   const things = [{ ...first, tall: tallFor(car.asset, LONG), keys: [{ t: 0, ...there }], ignores: true, ...(slope && { slope }) }];
   // Whoever fills it up opens its fuel cap first. The app lays a small one over the picture for that, and it is there from the first moment on, because nothing may
   // change about a vehicle that somebody has said yes to.
