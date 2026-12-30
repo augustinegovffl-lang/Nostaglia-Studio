@@ -14,7 +14,7 @@ import { sayLines, tidyLines } from './takes.js';
 import { inTodaysWords, movedItself, movesInTheEdit, ranAway } from './production/camera.js';
 import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
-import { allToRedraw, cleanPicture, cutNear, isDrawnHere, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
+import { allToRedraw, broughtInto, cleanPicture, cutNear, isDrawnHere, isInShot, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
@@ -188,6 +188,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
     for (const s of project.scenes.filter((x) => !['clip', 'layers'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
   } else if (kind === 'layers') throw Object.assign(new Error('This video has no separate layers.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
+  if (kind === 'star' && !(project.options.kind === 'star' && project.reference)) throw Object.assign(new Error('This video is not about a picture of yours, so there is nothing to draw first.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
   const spots = kind === 'sheet' && drawn?.length ? cleanSpots(drawn) : null;
   if (kind === 'sheet' && drawn?.length && !spots) throw Object.assign(new Error('Draw over a smaller part of the picture, only over what has to go away.'), { status: 400 });
@@ -1249,7 +1250,9 @@ function modelFor(project, i, now = currentPicture) {
   const star = currentStar(project);
   // A planned video has clean pictures of its characters and places instead, see assets.js. A whole scene would bring its people along.
   if (star || !project.options.sameLook || project.story) return star;
-  const earlier = project.scenes.slice(0, i).filter((s) => now(project, s));
+  // Somebody's own character goes along as a clean picture. Beside a finished scene with the same one in it, the AI painted them twice.
+  const theirs = project.options.kind === 'nostalgia' ? [] : broughtInto(project, project.scenes[i]).filter((a) => a.kind === 'character');
+  const earlier = project.scenes.slice(0, i).filter((s) => now(project, s) && !theirs.some((a) => isInShot(project, s, a)));
   const best = project.options.kind === 'nostalgia' && hasHero(project.scenes[i].visual) && earlier.find((s) => hasHero(s.visual));
   const scene = best || earlier[0];
   if (!scene) return null;

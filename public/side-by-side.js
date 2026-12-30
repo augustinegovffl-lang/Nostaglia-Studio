@@ -28,7 +28,9 @@ export const measuredBeside = (rows) => (rows?.length ? [el('div', { class: 'mea
 // ways: [{ id, name, says }], the three ways to use a picture, in the place of the buttons. needsWords: the last one, somebody new, needs to know who.
 // onAnswer(answer, note) is left out when nothing is asked: then it only shows.
 export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, onAnswer = null }) {
-  const look = result && (() => compare([{ title: question || 'Side by side', picture: result.url, refs: originals.map((o) => ({ name: o.name, url: o.url, by: o.made === 'generated' ? o.by ?? 'ai' : 'you' })), checks }]));
+  // Theirs come first. What an AI has painted, such as a place that comes with the app, is none of their originals.
+  const [mine, others] = [originals.filter((o) => o.made !== 'generated'), originals.filter((o) => o.made === 'generated')];
+  const look = result && (() => compare([{ title: question || 'Side by side', picture: result.url, refs: [...mine, ...others].map((o) => ({ name: o.name, url: o.url, by: o.made === 'generated' ? o.by ?? 'ai' : 'you' })), checks }]));
   const shown = !result ? null : result.kind === 'clip' ? el('video', { src: result.url, controls: true, playsInline: true, preload: 'metadata' }) : el('img', { src: result.url, alt: 'The result', onclick: look, title: 'Click to see both larger' });
   const answers = el('div', { class: ways ? 'side-ways' : 'row' });
   const change = el('div', { class: 'wish', hidden: true });
@@ -59,10 +61,13 @@ export function sideBySide({ question = '', says, made, originals = [], result =
     answers.append(...['yes', 'no', 'change', 'again'].filter((c) => choices.includes(c)).map((c) => el('button', { type: 'button', class: c === 'yes' ? 'primary big' : 'big', textContent: names[c] ?? usual[c], onclick: PRESS[c] })));
   }
   const said = { yes: 'You said yes to this one.', no: 'You said no to this one.', again: 'You wanted another one.', change: `You wanted something else${answer?.note ? `: ${answer.note}` : ''}.` };
-  const theirs = [
-    originals.length ? el('p', { class: 'side-title', textContent: originals.length > 1 ? 'Your originals' : 'Your original' }) : null,
-    el('div', { class: 'side-originals' }, originals.map((o) => el('figure', {}, [el('img', { src: o.url, alt: o.name, loading: 'lazy', ...(look && { onclick: look }) }), el('figcaption', {}, [el('strong', { textContent: o.name }), o.made ? labelOf(o.made, o.by) : null].filter(Boolean))]))),
-  ].filter(Boolean);
+  // The words above stand over the first of each kind, and all of them stay in one row as long as there is room.
+  const tile = (title) => (o, i) => el('figure', {}, [
+    el('p', { class: 'side-title', textContent: i ? '' : title }),
+    el('img', { src: o.url, alt: o.name, loading: 'lazy', ...(look && { onclick: look }) }),
+    el('figcaption', {}, [el('strong', { textContent: o.name }), o.made ? labelOf(o.made, o.by) : null].filter(Boolean)),
+  ]);
+  const theirs = originals.length ? [el('div', { class: 'side-originals' }, [...mine.map(tile(mine.length > 1 ? 'Your originals' : 'Your original')), ...others.map(tile('Painted by an AI'))])] : [];
   return el('div', { class: `side-by-side${result ? '' : ' without'}` }, [
     el('div', { class: 'side-left' }, [
       ...(question ? [el('h2', { textContent: question })] : []),
