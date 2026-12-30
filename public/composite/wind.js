@@ -91,8 +91,8 @@ export function leavesOf(small, line, kinds = null) {
 export const horizonOf = ({ pitch = 0, fov }) => 0.5 + Math.tan((pitch * Math.PI) / 180) / (2 * Math.tan((fov * Math.PI) / 360));
 
 // Where the grass at a spot of the ground has come from. The place itself uses it, and also whatever stands in it, because blades in front of feet and wheels
-// have to swing like the ones beside them. It depends on the time of the scene and on nothing else, so it is the same every time a scene is drawn, and at
-// its first moment every blade is where it was painted.
+// have to swing like the ones beside them. It depends on the time since the film began and on nothing else, so it is the same every time a scene is drawn, it
+// blows on from one scene to the next, and at the first moment of a film every blade is where it was painted.
 export const BLOWN = `
   uniform sampler2D leaf; // how much the wind moves each point of the background
   uniform vec2 wind; // how strong it is, and for how many seconds it has been blowing

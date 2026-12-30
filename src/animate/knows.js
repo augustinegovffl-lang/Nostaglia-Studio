@@ -5,6 +5,7 @@
 // It counts as long as the clip is about the same seconds of the same scene. Whoever writes another movement for it knows more than the app does.
 import { focal, seenAt, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
+import { rootedAt } from '../../public/composite/seen.js';
 import { eyesOf, whereOf } from '../../public/composite/you.js';
 import { leaves } from './words.js';
 
@@ -41,7 +42,7 @@ function howWell(plan, thing, t, boxes) {
   if (box.near || seenAt(thing, t) < 0.95 || !enough || h < LARGE[someone ? 'character' : 'other']) return 1;
   // Whatever is nearer hides what is behind it. Of a piece of the background that stands in front, nobody knows here how much of it is there.
   const hides = (b) => b.away < box.away - 0.05 && Math.max(0, inside(b.left, b.right, part.left, part.right)) * Math.max(0, inside(b.top, b.bottom, part.top, part.bottom)) > 0.35 * wide * (part.bottom - part.top);
-  if (plan.things.some((x) => x.id !== thing.id && boxes.get(x.id) && hides(boxes.get(x.id))) || plan.front?.some((f) => f.far < box.away)) return 1;
+  if (plan.things.some((x) => x.id !== thing.id && boxes.get(x.id) && hides(boxes.get(x.id))) || plan.front?.some((f) => f.far < box.away) || rootedAt(plan, t).some((x) => x.edges && hides({ ...x.edges, away: x.away }))) return 1;
   // Out of the window of a car only a part of the picture shows what is outside, and while somebody gets out, their door is in the way.
   const [opens, stands] = leaves(plan) ?? [-Infinity, -Infinity];
   if (t < stands) return t < opens && part.left > WINDOW.left && part.right < WINDOW.right && part.top > WINDOW.top && part.bottom < WINDOW.bottom ? 2 : 1;

@@ -8,6 +8,7 @@ sandbox();
 const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
+const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { RAD, thingAt } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
@@ -38,19 +39,22 @@ const add = (project) => { const next = nextOfStory(project); project.scenes = [
 const whole = (project) => { while (whatIsNext(project)) add(project); return project; };
 const whats = (project) => project.scenes.map((s) => s.composite.you.does.map((d) => d.what));
 const plansOf = (project) => project.scenes.map((s) => planOf(project, s.composite));
+// How fast the head turns at a moment, in degrees a second.
+const turns = (plan, t) => { const [a, b] = [eyesOf(plan, t - 0.03), eyesOf(plan, t)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.03; };
 
 test('one after the other all scenes of the story are there, each with only what happens in it', () => {
   const project = opening();
   const names = [];
   for (let next = whatIsNext(project); next; next = whatIsNext(project)) { names.push(next.name); assert.equal(next.n, project.scenes.length + 1); assert.equal(add(project).title, next.name); }
   assert.deepEqual(names, ['Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
-  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['look', 'say', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['say', 'look', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
   assert.equal(nextOfStory(project), null, 'and then there is nothing left to add');
   assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
   // Nobody stands around: a scene is over as soon as everything in it has happened. And it gets dark only at the very end.
   for (const [i, plan] of plansOf(project).slice(1).entries()) {
-    const over = plan.seconds - Math.max(...plan.you.does.map((d) => d.to));
-    assert.ok(over >= -0.01 && over <= 0.151, `scene ${i + 2} goes on for ${over} seconds`);
+    const done = Math.max(...plan.you.does.map((d) => d.to));
+    const over = plan.seconds - done;
+    assert.ok(over >= -0.01 && over <= (turns(plan, done + 0.1) > 4 ? 0.6 : 0.151), `scene ${i + 2} goes on for ${over} seconds`);
   }
   assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
 });
@@ -58,6 +62,7 @@ test('one after the other all scenes of the story are there, each with only what
 test('each scene goes on exactly where the one before has ended, and nothing jumps', () => {
   const project = whole(opening());
   const plans = plansOf(project);
+  let seen = 0;
   for (let i = 1; i < plans.length; i += 1) {
     const [before, after] = [plans[i - 1], plans[i]];
     const [a, b] = [eyesOf(before, before.seconds), eyesOf(after, 0)];
@@ -66,7 +71,24 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
     for (const one of after.things) {
       const [p, q] = [whereOf(before, before.things.find((x) => x.id === one.id), before.seconds), whereOf(after, one, 0)];
       assert.ok(Math.hypot(p.side - q.side, p.far - q.far, (p.above ?? 0) - (q.above ?? 0)) < 0.02, `scene ${i + 1}: ${one.name} is somewhere else`);
+      // And in the picture nothing of it moves either, for example because it is turned a little where a road begins. In parts of the picture.
+      const [c, d] = [cornersAt(before, before.things.find((x) => x.id === one.id), before.seconds), cornersAt(after, one, 0)].map((all) => (all ?? []).map((k) => k ?? [9, 9]));
+      const jumps = c.filter((k) => k.every((v) => v > -0.1 && v < 1.1)).map((k) => Math.hypot(k[0] - d[c.indexOf(k)][0], k[1] - d[c.indexOf(k)][1]));
+      seen += jumps.length;
+      assert.ok(Math.max(0, ...jumps) < 0.001, `scene ${i + 1}: ${one.name} jumps by ${jumps} in the picture`);
     }
+  }
+  assert.ok(seen >= 12, `only ${seen} corners were compared`);
+  // Nobody's head stops in the middle of a turn, only because the next scene begins there with one that is at rest.
+  for (const [i, plan] of plans.entries()) assert.ok(turns(plan, plan.seconds) < 8, `scene ${i + 1} ends while the head still turns with ${turns(plan, plan.seconds)} degrees in a second`);
+  // The wind of the place blows on through all of them, and every scene knows for how long the film has been running, so the grass doesn't jump either.
+  const windy = opening();
+  windy.scenes[0].composite.background.wind = 0.8;
+  let ran = 0;
+  for (const [i, { composite: { background, you, seconds } }] of whole(windy).scenes.entries()) {
+    assert.equal(background.wind, 0.8, `scene ${i + 1}`);
+    assert.ok(Math.abs((you.start?.since ?? 0) - ran) < 0.02, `scene ${i + 1} begins after ${you.start?.since} seconds and not after ${ran}`);
+    ran += seconds;
   }
 });
 
@@ -111,6 +133,13 @@ test('what the viewer says has its place in three of these scenes, takes no time
   spoken.you.does[0].seconds = 3.4;
   const long = planOf(project, spoken).you;
   assert.ok(long.seconds > project.scenes[4].composite.seconds + 0.8 && long.caps[0].run.to > long.says + 3.4);
+  // First they ask, and look at whoever they ask. Then the head turns to the can, and the rest of the words is said on the way to it.
+  const asks = structuredClone(project.scenes[3].composite);
+  Object.assign(asks.you.does[0], { seconds: 4, upTo: 0.4 });
+  const [quiet, said] = [plans[3].you, planOf(project, asks).you];
+  const begins = (you) => you.does.find((d) => d.what === 'look').from;
+  assert.ok(Math.abs(said.says - 0.1) < 0.01 && Math.abs(begins(said) - said.says - 1.6) < 0.01, `the words begin at ${said.says}, the look at ${begins(said)}`);
+  assert.ok(Math.abs(begins(quiet) - 0.1) < 0.01 && Math.abs(said.seconds - quiet.seconds - 1.6) < 0.06, 'and without any words nobody waits for them');
   // The scenes stay as short as they are when somebody changes something in them.
   for (const [i, s] of project.scenes.entries()) if (i) assert.ok(Math.abs(plans[i].you.seconds - s.composite.seconds) < 0.051, `scene ${i + 1}`);
 });
@@ -160,7 +189,7 @@ test('when an earlier scene was changed, the next one goes on from there again, 
   for (let i = 4; i < project.scenes.length; i += 1) if (!goesOn(project, i)) project.scenes[i].composite = goOnAgain(project, i);
   assert.deepEqual(torn(), []);
   assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
-  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['look', 'say', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['say', 'look', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
   assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
   // Somebody makes the vehicle larger in the second scene. In the third it is as large then, and nobody is lost who came in only there.
   at(1, 't1').tall = 2.4;

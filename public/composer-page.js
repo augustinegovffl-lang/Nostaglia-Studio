@@ -13,7 +13,7 @@ import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { goesOn, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
-import { secondsToSay, youPart } from './composer-you.js';
+import { firstPart, secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
@@ -124,7 +124,10 @@ export function composerPage(box, hooks) {
   function fit(s) {
     if (s.camera.kind !== 'you' || !s.you?.does.length) return s;
     const long = project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration);
-    for (const a of s.you.does) if (a.what === 'say') { if (long) a.seconds = two(long + 0.2); else delete a.seconds; }
+    for (const a of s.you.does) if (a.what === 'say') {
+      if (long) a.seconds = two(long + 0.2); else delete a.seconds;
+      if (a.upTo && scene().narration?.trim()) a.upTo = firstPart(scene().narration);
+    }
     return { ...s, seconds: clamp(Math.ceil(planOf(project(), s).you.seconds * 10) / 10, 1, MOST_SECONDS) };
   }
   // The words, or how long the voice takes for them, are other ones now.

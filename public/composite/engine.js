@@ -1031,8 +1031,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     // seen: the place from another spot and through another lens, as somebody has to see it who paints it from there, see nearer.js.
     const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
-    // Whoever paints the place anew has to see it without any wind, and at the first moment it is as it was painted.
-    own.wind.value.set(along || plan.seen || t <= 0 ? 0 : windOf(plan), t);
+    // Whoever paints the place anew has to see it without any wind, and at the first moment of a film it is as it was painted. From one scene to the next it blows on.
+    const blows = t + (plan.you?.since ?? 0);
+    own.wind.value.set(along || plan.seen || blows <= 0 ? 0 : windOf(plan), blows);
     if (!along && (own.wind.value.x || Object.values(e).some(Boolean))) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
@@ -1122,7 +1123,9 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep).multiplyScalar(shade.long ?? 1);
       // Up on the hill the light comes over the ground from everywhere, and nobody looks down on it any more.
       const gone = drive ? ease(where.way / 6) : 0;
-      const away = drive ? where.far + (awayFrom(where) - awayFrom(drive.at(drive.begins))) - (where.far - drive.at(drive.begins).far) : where.far;
+      // From where it stood before, so that the haze on it doesn't change in the moment in which its engine starts. That may be long before it rolls, or it never does.
+      const stood = drive ? whereOf(plan, thing, drive.begins) : where;
+      const away = stood.far + awayFrom(where) - awayFrom(stood);
       const [low, body_] = bodyOf(plan.assets[thing.asset].wheels, had, own_, away - e.z, view.eye + e.y);
       const body = body_ + (Math.min(body_, 2) - body_) * gone;
       if (drive) {

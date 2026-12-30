@@ -2,7 +2,7 @@
 // is measured here: nothing is at two places at once, the hand is where the handle is, and nothing jumps. The things are plain shapes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choicesFor, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
+import { choicesFor, firstPart, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
 import { checkPlan } from '../public/composite/check.js';
 import { pointOf, RAD, toPictureFrom, widthOf } from '../public/composite/moves.js';
 import { tankIn } from '../public/composite/cap.js';
@@ -369,6 +369,18 @@ test('the page offers what makes sense next, in short sentences', () => {
   for (const group of Object.values(choicesFor(plan, []))) for (const { step } of group) assert.ok(sentenceOf(step, () => 'It').length > 3);
   near(secondsToSay('Hang on, I have got you'), 2.6, 0.01);
   assert.equal(secondsToSay('  '), 0);
+});
+
+test('what happens next begins when the first sentence has been said', () => {
+  near(firstPart('Out of gas again, huh? Hang on. I have got you.'), 0.38, 0.03);
+  near(firstPart('Oh. You need some help here, do you not?'), 0.2, 0.001); // it never begins at once
+  assert.ok(firstPart('Hey, do you know that you look like somebody whom I have met before?! Wait.') === 0.6, 'nor only at the very end');
+  assert.equal(firstPart('Hang on'), 0.6); // one sentence: while it is still being said
+  assert.equal(firstPart('Wait... is it you'), 0.6); // three dots are no end of a sentence
+  assert.equal(firstPart('"Is it you?" That was a long time ago.') < 0.5, true);
+  for (const nothing of ['', null, undefined, '...', '?!']) assert.equal(firstPart(nothing), 0.6);
+  // Only words have such a part, and only one that makes sense is kept.
+  assert.deepEqual(cleanScene({ you: { does: [{ id: 'a', what: 'say', upTo: 0.4 }, { id: 'b', what: 'say', upTo: 7 }, { id: 'c', what: 'say', upTo: 0 }, { id: 'd', what: 'walk', upTo: 0.4 }] } }).you.does.map((d) => d.upTo), [0.4, 1, undefined, undefined]);
 });
 
 test('in crowded places too: thirty random scenes, and nobody spins around, jumps, or gets lost', () => {

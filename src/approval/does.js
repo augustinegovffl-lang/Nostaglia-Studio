@@ -3,6 +3,7 @@
 // in already, see planOf in public/composite/plan.js. So nobody is told that wheels turn on something that stands still, and no look to the side is left out.
 import { eyesAtTime, seedOf } from '../../public/composite/eyes.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { isTurned } from '../../public/composite/seen.js';
 import { eyesOf, goesAlong, isYou, turnsAlong, whereOf } from '../../public/composite/you.js';
 import { fingerprint } from '../storyboard.js';
 
@@ -82,6 +83,7 @@ function doesIn(plan, scene, thing, asset) {
     (own.from > 0 || did('comes').length > 0) && 'it appears', did('take').length > 0 && 'you pick it up', did('pour').length > 0 && 'you tip it over', did('give').length > 0 && 'you give it away', did('put').length > 0 && 'you put it down',
     pupils && (did('looks').some((a) => (a.at ?? 'you') === 'you') ? 'its eyes look at you' : 'its eyes look somewhere else than in your file'), lids && 'its lids close a little', blinks && 'it blinks',
     drives ? (drives.way === 'closer' ? 'it drives closer' : 'it drives away') : goes && 'it goes to another spot', wheels && 'its wheels turn', rides && 'it rocks on its springs', shakes && 'it trembles a little while its engine runs', own.sway && 'it sways a little', isYou(plan) && plan.you.walks?.length > 0 && !drives && turnsAlong(thing, asset) && 'it keeps its front turned to you',
+    thing.cap && flat && (scene.camera.kind === 'you' ? scene.you?.does ?? [] : []).some((a) => a.what === 'pour' && a.to === thing.id) && 'you take its fuel cap off and put it back',
     (did('goes').length > 0 || own.to < plan.seconds) && 'it disappears',
   ].filter(Boolean);
   return { moves, pupils, lids: lids || blinks, inside: wheels || pupils || lids || blinks };
@@ -103,6 +105,9 @@ export function doneWith(plan, scene, thing, asset, { painted = false } = {}) {
     look.soft > 0.04 && !look.asIs && 'It is a little softer than in your file.',
     thing.sink > 0.004 && `The ground hides its lowest ${metres(thing.sink)}.`,
     thing.mirror > 0.009 && 'It is mirrored in the wet ground.',
+    // The one thing on it that isn't in the file, see cap.js.
+    thing.cap && asset.kind === 'picture' && 'The app lays a small black fuel cap over it, for the moment when you fill it up. The cap is the one thing there that is not in your picture. Your file stays as it is.',
+    asset.layers && !thing.flat && isTurned(plan, thing) && 'When you see it from the side, the app turns whoever sits in it towards you, so that their face keeps its shape. The vehicle stays as it is.',
     moves.length > 0 && `In this scene ${listed(moves)}.`,
     pupils && 'For its eyes the app moves the pupils of your own drawing, and fills the gap with the white around them.',
     lids && `Its lids get the colour ${asset.eyes.every((e) => e.lid) ? 'that you chose' : 'of the skin above its eyes'}.`,
