@@ -1,4 +1,4 @@
-// The page "Move": how something is made to move, what each model can really do, the movements to choose from, and the first test of movement.
+// The window "Animate something": how something is made to move, what each model can really do, the movements to choose from, and the first test of movement.
 import { el } from './dom.js';
 import { badge, button, hint, long, part, size, upper } from './pilot-parts.js';
 
@@ -30,7 +30,7 @@ export function readAs(m) {
   return list;
 }
 
-// api(url, options), scenes(guide): opens a new video in the scene editor, with a movement when there is one. own(): opens the person's own pictures.
+// api(url, options), scenes(guide): opens a new video in the scene editor, with a movement when there is one. own(): opens a new scene for the person's own files.
 export function moveWindow(box, { api, scenes, own }) {
   let data = null;
   let timer = null;
@@ -46,7 +46,7 @@ export function moveWindow(box, { api, scenes, own }) {
     el('div', { class: 'three' }, ways.map((w) => el('div', { class: 'card' }, [
       el('h3', { textContent: w.name }), el('p', { textContent: w.says }),
       ...(w.ready ? [] : [hint(w.why)]),
-      button(w.id === 'manual' ? 'Open my pictures' : w.id === 'ai' ? 'Describe a movement' : 'Choose a movement', () => { if (w.id === 'manual') { box.close(); own(); } else if (w.id === 'ai') { box.close(); scenes(null); } else library.node.scrollIntoView({ behavior: 'smooth' }); }, { class: 'primary', disabled: !w.ready && w.id === 'manual' }),
+      button(w.id === 'manual' ? 'Animate my own files' : w.id === 'ai' ? 'Open the scene editor' : 'Choose a movement', () => { if (w.id === 'manual') { box.close(); own(); } else if (w.id === 'ai') { box.close(); scenes(null); } else library.node.scrollIntoView({ behavior: 'smooth' }); }, { class: 'primary', disabled: !w.ready && w.id === 'manual' }),
     ]))),
   ]);
 
@@ -152,9 +152,11 @@ export function moveWindow(box, { api, scenes, own }) {
     ...(addons.some((a) => !a.have) ? [el('h3', { textContent: 'Free files that are not on this Mac' }), el('ul', { class: 'bare' }, addons.filter((a) => !a.have).map((a) => el('li', { class: 'row' }, [el('span', { textContent: `${a.megabytes} MB: the video AI ${a.does}.` }), button(`Fetch ${a.megabytes} MB`, act(() => api('/api/move/addon', { method: 'POST', body: { id: a.id } })))])))] : []),
   ]);
 
-  const page = el('div', { class: 'move-page' }, [el('div', { class: 'row' }, [el('h1', { textContent: 'Move' }), el('span', { class: 'gap' }), button('Close', () => box.close(), { class: 'quiet' })]), failed, top.node, library.node, test.node, list.node, file]);
+  const first = hint('One moment...');
+  const page = el('div', { class: 'move-page' }, [el('div', { class: 'row' }, [el('h1', { textContent: 'Animate something' }), el('span', { class: 'gap' }), button('Close', () => box.close(), { class: 'quiet' })]), failed, first, top.node, library.node, test.node, list.node, file]);
   function draw() {
     if (!data) return;
+    first.remove();
     top.show(data.ways);
     library.show(data.motions, data.reading, open);
     test.show(data.test);

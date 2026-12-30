@@ -100,7 +100,7 @@ Feeling: warm and light, and then it catches you
       places: [
         { name: 'our kitchen', looks: 'a small kitchen with yellow cupboards and a white wooden door with a brass handle, in warm afternoon light from a window on the left' },
         { name: 'the empty kitchen', looks: 'a small kitchen with yellow cupboards and brown moving boxes on the floor, an open doorway with two bare brass hinges on its white frame, and pale morning light from a window on the left' },
-        { name: 'her new living room', looks: 'a small bright living room of an apartment with a grey sofa, a big green plant, white walls and soft daylight from a window on the left' },
+        { name: 'her new living room', looks: 'a small bright living room of an apartment with a grey sofa, a big green plant, white walls and warm afternoon light from a window on the left' },
       ],
       others: [],
       scenes: [

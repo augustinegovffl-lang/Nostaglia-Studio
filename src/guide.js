@@ -38,7 +38,7 @@ export function whyNotGuide({ id, way }) {
   const w = WAYS[way];
   if (!w.film) return null;
   if (!canRead()) return 'The part that draws the movement is missing on this Mac. Paste the install line once more to add it.';
-  if (!hasAddon(w.addon)) return `For this, the video AI needs one free file of ${megabytes(w.addon)} MB, once. Fetch it on the page "Move", or choose "Only say it".`;
+  if (!hasAddon(w.addon)) return `For this, the video AI needs one free file of ${megabytes(w.addon)} MB, once. Fetch it under "Animate something", or choose "Only say it".`;
   return null;
 }
 

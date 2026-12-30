@@ -102,6 +102,26 @@ test('the other kinds of video are not changed', () => {
   assert.equal(sanitizeOptions({ kind: 'memory', narrator: true }).narrator, false);
 });
 
+test('pressing the button once more opens the empty scene that nobody has touched, and no other', async () => {
+  const again = async (more = {}) => (await call('POST', '/api/projects', { idea: 'My scenes', mode: 'scenes', empty: true, again: true, options: { kind: 'scenes' }, ...more })).body;
+  const first = await again();
+  const second = await again();
+  assert.equal(second.id, first.id);
+  // With a word in it, it is somebody's work, and a new one comes.
+  await call('PUT', `/api/projects/${first.id}`, { scenes: [{ ...first.scenes[0], visual: 'Moss waves at me.' }] });
+  const third = await again();
+  assert.notEqual(third.id, first.id);
+  assert.equal((await call('GET', `/api/projects/${first.id}`)).body.scenes[0].visual, 'Moss waves at me.');
+  // Whoever doesn't ask for it gets a new one, and an own scene is never taken for one of the scene editor.
+  assert.notEqual((await editor()).id, third.id);
+  const own = async () => (await call('POST', '/api/composites', { title: 'My own scene', again: true })).body.id;
+  const mine = await own();
+  assert.equal(await own(), mine);
+  const { getProject, listProjects } = await import('../src/storage.js');
+  assert.equal(getProject(mine).options.kind, 'composite');
+  assert.equal(listProjects().filter((x) => x.title === 'My own scene').length, 1);
+});
+
 test('the box understands what is wanted', async () => {
   const { modes } = (await call('GET', '/api/modes')).body;
   const mode = (text) => understand(text, { modes, people: ['Moss'] }).mode;

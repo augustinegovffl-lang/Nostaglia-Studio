@@ -1,4 +1,4 @@
-// What the page "Move" and the scene editor ask for: movements, what the models can do, and the movement test.
+// What the window "Animate something" and the scene editor ask for: movements, what the models can do, and the movement test.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

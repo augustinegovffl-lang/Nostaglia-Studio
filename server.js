@@ -479,7 +479,7 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
-    if (a === 'composites' && !b && m === 'POST') return send(res, 201, view(await newComposite(await readBody(req))));
+    if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {
       if (!b) return send(res, 200, recordings());
@@ -530,6 +530,7 @@ async function handle(req, res) {
         }
         store.saveProject(project);
         if (isShort(options) && !isFilm(options)) useUsualMusic(project);
+        if (empty && body.again === true) return send(res, 201, view(store.orUntouched(project)));
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video', tries: body.tries });

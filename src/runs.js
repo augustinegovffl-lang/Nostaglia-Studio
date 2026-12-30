@@ -1363,7 +1363,7 @@ async function makePicture(run, sceneId) {
       first: !!star,
       says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
     }, limit);
-    if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: await Promise.all(added.files.map((file, n) => (added.near[n] ? cutNear(project, file) : file))) });
+    if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: await Promise.all(added.files.map((file, n) => (added.near[n] ? cutNear(project, file, added.near[n]) : file))) });
     const { files, sheets } = await referencesFor(project, i, scene, limit);
     return make(label, { prompt: scene.prompt || picturePrompt(scene, options, files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files });
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
