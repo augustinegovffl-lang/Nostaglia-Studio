@@ -478,6 +478,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .thumbs.named figure { display: grid; gap: 0.1rem; justify-items: start; }
 .thumbs.named img { width: 66px; height: 88px; }
 .thumbs.named button { font-size: 0.8rem; }
+.thumbs.before img { width: 105px; height: 140px; }
 .story.earlier li { padding-left: 0; }
 .story.earlier li::before { content: none; }
 .steps { margin: 0.5rem 0 0; padding-left: 1.4rem; font-size: 0.9rem; }

@@ -21,7 +21,7 @@ export function insideOf(line, ratio) {
 
 // changed: called when a line is finished.
 export function drawPad(changed) {
-  const picture = el('img', { alt: 'The picture that this scene begins with', draggable: false });
+  const picture = el('img', { alt: '', draggable: false });
   const paint = el('canvas', { width: 540, height: 960 });
   const box = el('div', { class: 'pad' }, [picture, paint]);
   let spots = [];
@@ -54,7 +54,8 @@ export function drawPad(changed) {
   return {
     box,
     // dots: what was drawn already. The same list gets the new ones.
-    show(url, dots) {
+    show(url, dots, alt = 'The picture that this scene begins with') {
+      picture.alt = alt;
       const other = spots !== dots;
       spots = dots;
       if (picture.getAttribute('src') !== url) picture.src = url;

@@ -17,11 +17,11 @@ import { RULES, ruleOf } from './src/stories.js';
 import { changeClaude, claudeStatus } from './src/claude.js';
 import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
-import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture } from './src/assets.js';
+import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture, takeEarlier } from './src/assets.js';
 import { cleanSetup, deletePreset, hasPreview, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { endLeftovers, engineStatus, leftBehind, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, filmMinutes, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, filmMinutes, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes, takesNow } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
 import { earlierOf } from './src/earlier.js';
 import { othersOf, readyIdeas } from './src/writer.js';
@@ -173,7 +173,7 @@ function needScene(project, sceneId) {
 function reviewOf(project) {
   const review = describeReview(project);
   const now = looking();
-  return { ...review, minutes: fixMinutes(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left), now: now?.projectId === project.id ? now : null } }) };
+  return { ...review, minutes: fixMinutes(project), takes: takesNow(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left), now: now?.projectId === project.id ? now : null } }) };
 }
 
 // Somebody or something from the library, with the addresses of its pictures and files.
@@ -644,9 +644,10 @@ async function handle(req, res) {
           change(project);
           return send(res, 200, view(store.saveProject(project)));
         }
-        const body = m === 'PUT' ? await readBody(req) : null;
+        const body = m === 'PUT' || (e === 'earlier' && m === 'POST') ? await readBody(req) : null;
         const project = needProject(b);
-        if (d && m === 'PUT') changeAsset(project, d, body);
+        if (d && e === 'earlier' && m === 'POST') takeEarlier(project, d, String(body.file ?? ''));
+        else if (d && m === 'PUT') changeAsset(project, d, body);
         else if (d && m === 'DELETE') removeAsset(project, d);
         else throw new HttpError(404, 'unknown endpoint');
         return send(res, 200, view(store.saveProject(project)));

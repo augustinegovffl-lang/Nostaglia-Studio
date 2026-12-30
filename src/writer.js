@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { content, root, unnamed, wordsIn } from './production/words.js';
+import { content, root, unnamed, whatIs, wordsIn } from './production/words.js';
 import { READY_PLANS, readyPlan, readyWriter } from './production/ready.js';
 import { bestOf, checkListener, listenerPrompt, readListener } from './production/screenwriter.js';
 import { READY, readyScenes } from './ready-stories.js';
@@ -309,13 +309,26 @@ export const changePicture = (visual, remark, onStop, free) => workIn(visual, re
   key: 'picture', most: 420, onStop, free,
   system: 'You correct the description of one picture. Somebody looked at the picture and says what is wrong with it. Change the description so that this can not happen again. Write what is right instead of what was wrong: "he has two tails" becomes "he has exactly one tail". Never write what is not there. Keep every other sentence of the description word for word, with all names. Answer with JSON only: {"picture": "..."}',
 });
+// The words for how somebody or a place looks, with a wish worked in. They stand in every picture that shows them, and what somebody is comes
+// first in them. When the free writer isn't there, or answers with somebody else, the wish is said at the end.
+export const addLooks = (looks, more) => `${looks.trim().replace(/[.!]+$/, '')}, ${more.trim().replace(/[.!]+$/, '')}${/\.\s*$/.test(looks) ? '.' : ''}`;
+export async function changeLooks(looks, wish, onStop, free) {
+  const plain = addLooks(looks, wish);
+  const made = await workIn(looks, wish, {
+    key: 'looks', most: 160, onStop, free, plain,
+    system: 'You correct the short description of how somebody or a place looks. Somebody says what should be different. Change only that, and keep every other word. Write what is there, never what is not there: for "a small brown dog with a red scarf and a long tail", "no scarf" gives "a small brown dog with a long tail", and "the scarf should be blue" gives "a small brown dog with a blue scarf and a long tail". Keep it as short as it is, without a full sentence. Answer with JSON only: {"looks": "..."}',
+  });
+  const [was, is] = [looks, made].map((t) => root(wordsIn(whatIs(t)).at(-1) ?? ''));
+  const [begins, begun] = [looks, made].map((t) => /^(an?|the) /i.test(t.trim())); // "He has light stubble" says nothing about who he is
+  return made.length <= 300 && made.length > looks.length / 3 && begins === begun && (was === is || content(wish).has(is)) ? made : plain;
+}
 // How the one thing that somebody means in a picture looks when it is right, as an order for the picture model, which leaves everything else
 // as it is: { order, visual }, visual with the same in the description of the scene. Null when the free writer can't say it.
-// who: everybody in it, see whoIsIn in assets.js.
-export const oneThing = (visual, remark, who = [], onStop = () => {}) => withWriter(onStop, async (free) => {
+// who: everybody in it, see whoIsIn in assets.js. change: how the description is changed.
+export const oneThing = (visual, remark, who = [], onStop = () => {}, change = changePicture) => withWriter(onStop, async (free) => {
   const order = free.there ? readOrder(await free.ask(orderPrompt(visual, remark, who))) : null;
   if (!order || takesAway(order, `${unnamed(visual, who)} ${who.map((w) => w.looks).join(' ')}`, unnamed(remark, who))) return null;
-  return { order: unnamed(order, who), visual: await changePicture(visual, remark, onStop, free) };
+  return { order: unnamed(order, who), visual: await change(visual, remark, onStop, free) };
 }).catch(() => null);
 export const orderPrompt = (visual, remark, who = []) => ({
   max_tokens: 70, temp: 0.2,
@@ -355,8 +368,7 @@ export function readOrder(answer) {
   const words = order.split(/\s+/).filter(Boolean).length;
   return words >= 3 && words <= 60 && !/[{}[\]]/.test(order) ? order : null;
 }
-async function workIn(text, wish, { key, system, most, onStop = () => {}, free }) {
-  const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim();
+async function workIn(text, wish, { key, system, most, onStop = () => {}, free, plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim() }) {
   if (!text.trim()) return plain;
   try {
     const user = `The description:\n${text}\n\nThe ${key === 'motion' ? 'wish' : 'remark'}:\n${wish}`;

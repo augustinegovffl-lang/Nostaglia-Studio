@@ -11,7 +11,7 @@ import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
-import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
+import { cleanPicture, cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -29,8 +29,8 @@ import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, part
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { tasteFor } from './autopilot/taste.js';
 import { lessons } from './learn.js';
-import { cover, layIn, whereIs } from './wipe.js';
-import { changeMotion, changePicture, changePlan, linesOnly, oneThing, plainShots, tonesFor, writeShots } from './writer.js';
+import { cleanSpots, cover, layIn, whereIs } from './wipe.js';
+import { addLooks, changeLooks, changeMotion, changePicture, changePlan, linesOnly, oneThing, plainShots, tonesFor, writeShots } from './writer.js';
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
 import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
@@ -105,9 +105,9 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, rest }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, rest }) {
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping && !r.auto && r.projectId).map(stillToDo).filter(Boolean)]);
@@ -152,7 +152,7 @@ export function putFirst(projectId) {
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
 // follow by itself. With 'look': only the pictures, before they are filmed. draft: the number of one of the stories that were written the last
 // time, which is told instead of a new one, or of one that was replaced, see earlier.js.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, auto = null, limits = null }) {
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
@@ -172,6 +172,9 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   } else if (kind === 'layers') throw Object.assign(new Error('This video has no separate layers.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
+  const spots = kind === 'sheet' && drawn?.length ? cleanSpots(drawn) : null;
+  if (kind === 'sheet' && drawn?.length && !spots) throw Object.assign(new Error('Draw over a smaller part of the picture, only over what has to go away.'), { status: 400 });
+  if (kind === 'sheet' && (spots || String(instruction).trim()) && !cleanPicture(needAsset(project, sceneId), project.options)) throw Object.assign(new Error('There is no picture yet in which that could be changed.'), { status: 409 });
   if (!hasPreview(project)) {
     if (kind === 'preview') kind = 'video';
     if (then === 'preview') then = 'video';
@@ -180,7 +183,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = newRun({
     projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, draft,
-    instruction: String(instruction).trim().slice(0, 500), auto, limits,
+    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), auto, limits,
   });
   left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
@@ -600,6 +603,8 @@ function fixSeconds(project) {
     return n + steps.filter((x) => ['sheet', 'picture'].includes(x)).length * usual('picture') + (steps.includes('clip') && !isStill(project, scene) && currentClip(project, scene) ? scene.durationSec * usualClip(project.options.quality) : 0);
   }, 0);
 }
+// How long one picture and one second of a clip take on this Mac, in seconds. NaN before the first ones.
+export const takesNow = (project) => ({ picture: usual('picture'), second: usualClip(project.options.quality) });
 export function fixMinutes(project) {
   const seconds = fixSeconds(project) + 20; // and joining the video
   return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
@@ -1065,19 +1070,47 @@ async function makeStar(run) {
 }
 
 // A photo of a real person among the added characters becomes a made character first, once. Who or where a story is about is drawn from
-// the description, alone, so that every scene can copy it.
+// the description, alone, so that every scene can copy it. When somebody says what should be different in that picture, or draws over what
+// should go away, only that is changed in it, and the rest of it stays.
 async function redrawCharacter(run, asset) {
   const file = `${asset.kind}-${asset.id}-${Date.now()}.png`;
   let options;
   let job;
+  // A run for the picture of a scene can have a wish too, and that one is not about the clean picture.
+  const now = run.kind === 'sheet' && (run.instruction || run.spots) ? cleanPicture(asset, store.getProject(run.projectId).options) : null;
+  const wish = now ? run.instruction.trim().replace(/[^.!?]$/, '$&.') : '';
+  let looks = null; // how they look then
+  let order = null;
+  if (now && run.spots) looks = wish && addLooks(asset.description, wish);
+  else if (now) {
+    run.step = `Thinking about how ${asset.name} looks then`;
+    const right = await oneThing(asset.description, wish, [], (stop) => { run.kill = stop; }, changeLooks);
+    run.kill = null;
+    check(run)();
+    [order, looks] = right ? [right.order, right.visual] : [wish, await changeLooks(asset.description, wish)];
+  }
   await generate(run, async () => {
-    ({ options } = store.getProject(run.projectId));
+    const project = store.getProject(run.projectId);
+    ({ options } = project);
+    if (now) {
+      const image = await (run.spots ? uploadCovered(project, now, run.spots) : uploadFrom(project, now));
+      job = { ...pictureGraph({ prompt: run.spots ? wipePrompt(wish, wish ? whereIs(run.spots) : '') : touchPrompt(order), images: [image], seed: newSeed() }), from: [now], ...(run.spots && { spots: run.spots }) };
+      return { label: `Changing the picture of ${asset.name}`, job };
+    }
     const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };
     job = { ...pictureGraph({ ...how, seed: newSeed() }), from: [asset.file].filter(Boolean) };
     return { label: `Drawing ${asset.name}`, job };
   }, path.join(mediaDir(run.projectId), file));
+  if (job.spots) await layOver(run.projectId, file, job);
   remembered(run, 'sheet', file, job);
-  change(run, (p) => setRedrawn(p, asset.id, file, options));
+  change(run, (p) => setRedrawn(p, asset.id, file, options, looks && looks.length <= 300 ? looks : null));
+}
+// Only what somebody drew over is taken from the new picture, and the rest of the old one stays pixel for pixel.
+async function layOver(projectId, file, job) {
+  const at = (f) => path.join(mediaDir(projectId), f);
+  const raw = at(`raw-${file}`);
+  fs.renameSync(at(file), raw);
+  try { await layIn(at(job.from[0]), raw, job.spots, at(file)); } finally { fs.rmSync(raw, { force: true }); }
 }
 
 // Which finished picture a new one copies the people and style from: the star, or the first earlier picture. A cartoon hero is
@@ -1398,13 +1431,8 @@ async function makePicture(run, sceneId, touch = null) {
   const at = (f) => path.join(mediaDir(run.projectId), f);
   let keep;
   let over;
-  if (job.spots) {
-    // Only that part of it is taken, and the rest of the old picture stays pixel for pixel.
-    const raw = at(`raw-${file}`);
-    fs.renameSync(target, raw);
-    await layIn(at(job.from[0]), raw, job.spots, target);
-    fs.rmSync(raw, { force: true });
-  } else if (inTwo) {
+  if (job.spots) await layOver(run.projectId, file, job);
+  else if (inTwo) {
     const hand = partNamed(store.getProject(run.projectId), 'hand');
     over = { file: hand.file, x: 0, y: 0, width: PICTURE.width };
     await layHeld(project, without, file, over);

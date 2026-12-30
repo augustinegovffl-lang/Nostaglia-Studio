@@ -60,7 +60,35 @@ async function countCuts(file) {
 }
 
 // ---------- Changing and removing ----------
-const filesOf = (a) => [a.file, a.made?.file, ...(a.kind === 'place' && a.made ? nearFiles(a.made.file) : []), ...(a.stills || []).map((s) => s.file)].filter(Boolean);
+const picturesOf = (a) => [a.file, a.made?.file].filter(Boolean);
+const filesOf = (a) => [...picturesOf(a), ...(a.kind === 'place' && a.made ? nearFiles(a.made.file) : []), ...(a.stills || []).map((s) => s.file), ...(a.earlier ?? []).flatMap(picturesOf)];
+const drop = (project, files, keep = []) => { for (const file of files) if (!keep.includes(file)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true }); };
+// How somebody or a place looks: the words and the picture. When that changes, what was there before stays beside it, so that somebody can take
+// it back. Whatever was painted from it is right again then.
+const LOOKS = ['description', 'written', 'file', 'person', 'made'];
+const EARLIER = 4;
+const looksOf = (a) => Object.fromEntries(LOOKS.filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
+const pictureThen = (asset, then, options) => pictureOf({ kind: asset.kind, past: asset.past, ...then }, options);
+// Called before something about it changes. What never became a picture is not worth keeping.
+function keepEarlier(project, asset) {
+  if (pictureOf(asset, project.options)) asset.earlier = [structuredClone(looksOf(asset)), ...(asset.earlier ?? [])];
+  const gone = asset.earlier?.splice(EARLIER) ?? [];
+  drop(project, gone.flatMap(picturesOf), filesOf(asset));
+}
+// The ones from before that the scenes could copy again: [{ file, description }].
+export const earlierLooks = (asset, options) => (asset.earlier ?? []).map((e) => ({ file: pictureThen(asset, e, options), description: e.description })).filter((e) => e.file);
+export function takeEarlier(project, id, file) {
+  const asset = needAsset(project, id);
+  const then = asset.earlier?.find((e) => pictureThen(asset, e, project.options) === file);
+  if (!then) throw fail(404, 'That picture is not there any more.');
+  asset.earlier = asset.earlier.filter((e) => e !== then);
+  const files = filesOf(asset);
+  if (pictureOf(asset, project.options)) asset.earlier.unshift(structuredClone(looksOf(asset)));
+  for (const k of LOOKS) delete asset[k];
+  Object.assign(asset, then);
+  drop(project, files, filesOf(asset));
+  return asset;
+}
 export function needAsset(project, id) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) throw fail(404, 'That file no longer exists.');
@@ -69,7 +97,10 @@ export function needAsset(project, id) {
 export function changeAsset(project, id, { name, description, use }) {
   const asset = needAsset(project, id);
   if (name !== undefined) asset.name = clean(name, 60) || asset.name;
-  if (description !== undefined && ['character', 'place'].includes(asset.kind)) asset.description = clean(description, 300);
+  if (description !== undefined && ['character', 'place'].includes(asset.kind) && clean(description, 300) !== asset.description) {
+    if (!asset.file) keepEarlier(project, asset);
+    asset.description = clean(description, 300);
+  }
   if (use !== undefined && ['image', 'video'].includes(asset.kind)) {
     const file = use === true ? asset.file : use;
     const shown = asset.kind === 'image' ? asset : asset.stills.find((s) => s.file === file);
@@ -93,10 +124,13 @@ export async function setOwnPicture(project, id, file) {
   const person = asset.kind === 'character' && await showsPerson(path.join(mediaDir(project.id), file));
   return (fresh) => {
     const now = needAsset(fresh, id);
-    for (const old of filesOf(now)) if (old !== file) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
+    keepEarlier(fresh, now);
+    const files = filesOf(now);
     delete now.made;
     delete now.written;
-    return Object.assign(now, { file, person });
+    Object.assign(now, { file, person });
+    drop(project, files, filesOf(now));
+    return now;
   };
 }
 // How many of them somebody brought. Who the story brings along doesn't count against that.
@@ -118,7 +152,7 @@ export function copyAssets(assets, from, to) {
   fs.mkdirSync(to, { recursive: true });
   // Who only belongs to one story isn't kept for the next one.
   return assets.filter((a) => !a.written).map((asset) => {
-    const { made, ...copy } = asset; // drawn again for the new video's style
+    const { made, earlier, ...copy } = asset; // drawn again for the new video's style
     for (const file of filesOf(copy)) fs.copyFileSync(path.join(from, file), path.join(to, file));
     return structuredClone(copy);
   });
@@ -155,13 +189,19 @@ export const toRedraw = (project, scene) => [...inShot(project, scene).filter((a
 // Whether the app draws the picture that the scenes copy from, so that it can draw another one.
 export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? asset.person === true : hasPicture(asset));
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
-export function setRedrawn(project, id, file, options) {
+// description: how they look now, when only one thing in the picture was changed.
+export function setRedrawn(project, id, file, options, description = null) {
   const asset = project.assets?.find((a) => a.id === id);
-  if (!asset) return fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
-  if (asset.made) for (const old of [asset.made.file, ...nearFiles(asset.made.file)]) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
+  if (!asset) return drop(project, [file]);
+  keepEarlier(project, asset);
+  const files = filesOf(asset);
+  if (description) asset.description = clean(description, 300);
   asset.made = { file, key: madeKey(asset, options) };
+  drop(project, files, filesOf(asset));
   return asset;
 }
+// The clean picture that the scenes copy now, to change something in it. Null when there is none yet, or when it isn't the app's own.
+export const cleanPicture = (asset, options) => (isDrawnHere(asset) && asset.made ? pictureOf(asset, options) : null);
 // Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
 const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
 // "A small wooden sailboat, blue paint peeling" as a place came out like a toy on a table, until the words said where it is.

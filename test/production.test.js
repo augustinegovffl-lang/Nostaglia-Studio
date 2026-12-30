@@ -675,7 +675,7 @@ test('a closer scene copies from a closer part of the place', async () => {
   }
   assert.equal(fs.readdirSync(media).length, 3);
   setRedrawn(project, hallway.id, 'hallway-2.png', project.options);
-  assert.deepEqual(fs.readdirSync(media), [], 'another picture of the place takes the closer parts of the old one along');
+  assert.deepEqual(fs.readdirSync(media), ['hallway.png'], 'another picture of the place takes the closer parts of the old one along, and the old one can be taken back');
 });
 
 test('a storyboard with a broken bracket keeps its other scenes', () => {
