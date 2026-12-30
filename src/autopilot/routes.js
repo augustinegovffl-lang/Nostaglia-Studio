@@ -18,7 +18,7 @@ import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
-import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
+import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
@@ -43,8 +43,10 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'settings' && m === 'PUT') { changeSettings(await read()); return everything(); }
   if (a === 'on' && m === 'PUT') {
     const { on } = await read();
-    if (on === true && settings().mode === 'manual') throw fail('Choose Copilot or Internal Autopilot first. In Manual mode it starts nothing by itself.', 409);
-    turnOn(on === true);
+    if (on === true && settings().mode === 'manual') {
+      if (!emergency()) throw fail('Choose Copilot or Internal Autopilot first. In Manual mode it starts nothing by itself.', 409);
+      startAgain(); // only what the emergency stop has put aside goes on, and it still starts nothing by itself
+    } else turnOn(on === true);
     return everything();
   }
   if (a === 'emergency' && m === 'POST') { if (testRuns()) stopTest(); await stopEverything(); return everything(); }

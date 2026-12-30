@@ -260,7 +260,7 @@ test('the emergency stop ends everything at once, survives closing the app, and 
   assert.equal(engine.isOn(), false);
   engine.end();
   engine.begin();
-  const extra = engine.addJob({ kind: 'piece', title: 'Extra' });
+  const extra = engine.addJob({ kind: 'piece', title: 'Extra', origin: 'pilot' });
   await new Promise((r) => { setTimeout(r, 60); });
   assert.equal(started, 1);
   assert.equal(job(extra).state, 'waiting');
@@ -270,6 +270,60 @@ test('the emergency stop ends everything at once, survives closing the app, and 
   for (const id of [now, later, extra]) await stateIs(id, 'done');
   assert.equal(engine.emergency(), null);
   assert.equal(step(now, 'idea').gave.idea, 'a door');
+  log.length = 0;
+});
+
+test('what a person orders, answers or lets go on after an emergency stop is made, and nothing else', async () => {
+  does = {};
+  guard.changeSettings({ mode: 'copilot' });
+  const asks = engine.addJob({ kind: 'piece', title: 'Asks' });
+  await stateIs(asks, 'asking');
+  guard.changeSettings({ mode: 'manual' });
+  // The emergency stop in the middle of a piece.
+  const halted = async (title) => {
+    does = { film: (me) => new Promise((resolve, reject) => { const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); reject(err); } }, 2); }) };
+    const id = engine.addJob({ kind: 'piece', title });
+    await until(() => engine.describeEngine().working?.id === id && engine.describeEngine().working.step === 'film');
+    await engine.stopEverything();
+    await engine.quiet();
+    assert.equal(job(id).state, 'paused');
+    does = {};
+    return engine.emergency() && id;
+  };
+  const first = await halted('First');
+  // Something new. It would have waited for ever, and in Manual there was not even a button to start it again.
+  await stateIs(engine.addJob({ kind: 'piece', title: 'New' }), 'done');
+  assert.deepEqual([engine.emergency(), engine.isOn(), job(first).state], [null, false, 'paused'], 'the Autopilot stays off, and so does what the emergency stop has put aside');
+  assert.ok(await halted('Another'));
+  engine.answer(asks, { yes: true });
+  await stateIs(asks, 'done');
+  assert.ok(await halted('And another'));
+  engine.goOn(first);
+  await stateIs(first, 'done');
+  // Or everything at once, also without the Autopilot being on.
+  assert.ok(await halted('The last one'));
+  engine.startAgain();
+  await until(() => !db.all("SELECT id FROM jobs WHERE state IN ('waiting', 'working', 'paused')").length);
+  assert.deepEqual([engine.emergency(), engine.isOn()], [null, false]);
+  log.length = 0;
+});
+
+test('a piece that the Autopilot thought up waits while it is off, until a person says that just this one shall go on', async () => {
+  does = {};
+  const [one, other] = ['One of its own', 'Another one'].map((title) => engine.addJob({ kind: 'piece', title, origin: 'pilot' }));
+  await new Promise((r) => { setTimeout(r, 60); });
+  assert.deepEqual([one, other].map((id) => [job(id).state, engine.sleeps(job(id))]), [['waiting', true], ['waiting', true]]);
+  engine.goOn(one);
+  await stateIs(one, 'done');
+  assert.deepEqual([job(other).state, engine.sleeps(job(other)), engine.isOn()], ['waiting', true, false], 'the other one still waits');
+  // Whoever stops the Autopilot means this one, too.
+  does = { film: (me) => new Promise((resolve, reject) => { const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); reject(err); } }, 2); }) };
+  engine.goOn(other);
+  await until(() => engine.describeEngine().working?.step === 'film');
+  engine.turnOn(false);
+  assert.match((await stateIs(other, 'waiting')).note, /Waits until you start the Autopilot again/);
+  assert.equal(engine.sleeps(job(other)), true);
+  engine.stopJob(other);
   log.length = 0;
 });
 
