@@ -34,10 +34,10 @@ test('eyes get used to the dark when no sky is before them, and to the light aga
 });
 
 test('a scene that goes on begins as bright as the one before ended', () => {
-  const first = sceneOf(DOWN.slice(0, 2), 3.2);
+  const first = sceneOf(DOWN.slice(0, 2), 2);
   const [before, next] = [planOf(video, first), planOf(video, cleanScene({ ...onwardFrom(video, first), seconds: 4 }))];
-  assert.ok(usedTo(before, 3.2) > 0.5 && usedTo(before, 3.2) < 0.98, `${usedTo(before, 3.2)}`);
-  assert.ok(Math.abs(usedTo(before, 3.2) - usedTo(next, 0)) < 0.006, `${usedTo(before, 3.2)} and then ${usedTo(next, 0)}`);
+  assert.ok(usedTo(before, 2) > 0.5 && usedTo(before, 2) < 0.98, `${usedTo(before, 2)}`);
+  assert.ok(Math.abs(usedTo(before, 2) - usedTo(next, 0)) < 0.006, `${usedTo(before, 2)} and then ${usedTo(next, 0)}`);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 7 } } }).you.start.used, 1);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 0 } } }).you.start.used, undefined, 'in the light nothing has to be known about it');
 });
