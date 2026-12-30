@@ -236,13 +236,21 @@ test('the AI Lab puts one meeting together and animates it in all three ways', {
   const { variables } = await ok('GET', '/api/lab/variables?mode=scenes');
   assert.deepEqual(variables.filter((v) => !v.not).map((v) => v.id), ['way']);
   assert.match((await call('POST', '/api/lab', { ...wants, madeUp: true, idea: 'Pebble flies to the moon' })).body.error, /file of Pebble can't do that/);
-  const { id } = await ok('POST', '/api/lab', { ...wants, madeUp: true, idea: 'Pebble waves goodbye' });
+  const { id } = await ok('POST', '/api/lab', { ...wants, madeUp: true, idea: 'I give Pebble my old lamp' });
   const job = await over(one('SELECT id FROM jobs WHERE experiment = ?', id).id);
   assert.equal(job.state, 'done', job.error ?? job.note);
   const versions = (await ok('GET', `/api/lab/${id}`)).versions.map((v) => ({ ...v, p: getProject(v.project) }));
   assert.equal(versions.length, 3);
   assert.deepEqual(versions.map((v) => v.p.options.kind).sort(), ['composite', 'scenes', 'scenes']);
-  assert.ok(versions.every((v) => v.p.put.meeting === 'leaves' && v.p.put.star === who.pebble));
+  assert.ok(versions.every((v) => v.p.put.meeting === 'brings' && v.p.put.star === who.pebble && v.p.put.other === who.lamp));
+  // What the viewer does with it is in the scene, and the video AI is told the same. One clip for picking it up and one for handing it over.
+  const [mine, ...told] = versions.map((v) => v.p).sort((a, b) => a.options.kind.localeCompare(b.options.kind));
+  assert.deepEqual(mine.scenes.map((s) => [s.composite.camera.kind, s.composite.you.does.map((d) => d.what).join(' ')]), [['you', 'walk take look'], ['you', 'give']]);
+  for (const p of told) {
+    assert.equal(p.scenes.length, 2);
+    assert.match(p.scenes[0].motion, /^The viewer walks up to the old lamp\. The viewer's (left|right) hand reaches down to the old lamp, closes around it and lifts it up\./);
+    assert.match(p.scenes[1].motion, /hand holds the old lamp out to the character, who takes it\./);
+  }
   const long = versions.map((v) => v.p.exports.find((f) => f.film).durationSec);
   assert.ok(Math.max(...long) - Math.min(...long) < 0.2, `equally long: ${long}`);
   assert.ok(versions.every((v) => v.p.from === 'lab'), 'they stay out of the list of videos');

@@ -9,13 +9,13 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { checkPlan } from '../../public/composite/check.js';
 import { guessHorizon, guessLight, readPlace } from '../../public/composite/light.js';
-import { meet, MEETINGS, roomToTurn, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
+import { meet, MEETINGS, roomToTurn, scenesOf, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
 import { cropOf } from '../../public/composite/moves.js';
-import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
+import { blankScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, dropUnusedKit, usualAsset } from '../composite/film.js';
 import { SOON } from '../ends.js';
 import { listProfiles, nameIn, needProfile } from '../library.js';
-import { kitDir } from '../shelf.js';
+import { asInKit, kitDir } from '../shelf.js';
 import * as store from '../storage.js';
 import { sanitizeScenes } from '../storyboard.js';
 import { FFMPEG } from '../video.js';
@@ -25,6 +25,7 @@ const ASPECT = 9 / 16;
 // ---------- Who and what can take part ----------
 // Whoever has a file that can stand in a scene. A place has to be a picture or a film.
 export const canStand = (p) => { const file = usualAsset(p); return !!file && (p.type !== 'place' || file.kind !== 'model'); };
+const fileOf = (p) => { const file = usualAsset(p); return file && asInKit(p, file); };
 // What came with a game only meets others of that game. What has none goes with everybody.
 const sameWorld = (p, star) => !p.game || p.game === star.game;
 const sayIn = (name) => (/^\p{Lu}\p{Ll}/u.test(name) && !/\s\p{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name); // "my old lamp", but "my Red Rider"
@@ -41,7 +42,7 @@ export const putBefore = () => store.listProjects().map(({ id }) => store.getPro
 //   liked    { [project]: from 0 to 1 } what somebody said about those videos
 // Every meeting comes once for each other character or thing, with the place and the words that were there least.
 export function meetingsWith(star, { cast = [], idea = '', before = putBefore(), liked = {} } = {}) {
-  const file = usualAsset(star);
+  const file = fileOf(star);
   if (!file) return [];
   const all = listProfiles().filter((p) => canStand(p) && p.id !== star.id && sameWorld(p, star));
   // Whatever somebody names is what they mean.
@@ -57,13 +58,15 @@ export function meetingsWith(star, { cast = [], idea = '', before = putBefore(),
     const judged = before.filter((b) => b.meeting === id && liked[b.project] !== undefined).map((b) => liked[b.project] - 0.5);
     const taste = judged.reduce((n, v) => n + v, 0) / (judged.length + 1);
     for (const other of m.with ? others[m.with] : [null]) {
-      if (whyNotMeet(id, { star: file, other: other && usualAsset(other), type: star.type })) continue;
+      if (whyNotMeet(id, { star: file, other: other && fileOf(other), type: star.type })) continue;
       const told = { ...tell(star, other), looks: skillsOf(file).looks };
       const place = [...places].sort((a, b) => lately((x) => x.place === a.id) - lately((x) => x.place === b.id))[0];
       const words = m.words.map((_, i) => i).sort((a, b) => lately((x) => x.meeting === id && x.words === a) - lately((x) => x.meeting === id && x.words === b))[0];
       if (!place) continue;
-      const fits = theirs.trim() ? m.fits.test(theirs) || (!!other && named([other], theirs).length > 0) : quotes.length > 0;
-      const cost = 3 * lately((x) => x.meeting === id && x.star === star.id) + lately((x) => x.meeting === id) + (other ? lately((x) => x.other === other.id) : 0) - 3 * taste - (fits ? 100 : 0) + nr * 0.01;
+      // What happens counts more than with what: "I give Moss my old lamp" is not somebody who kneels beside it.
+      const [happens, is] = theirs.trim() ? [m.fits.test(theirs), !!other && named([other], theirs).length > 0] : [quotes.length > 0, false];
+      const fits = happens || is;
+      const cost = 3 * lately((x) => x.meeting === id && x.star === star.id) + lately((x) => x.meeting === id) + (other ? lately((x) => x.other === other.id) : 0) - 3 * taste - (happens ? 100 : 0) - (is ? 50 : 0) + nr * 0.01;
       found.push({ cost, fits, short: `${m.name[0].toLowerCase()}${m.name.slice(1)}`, text: `${m.says(told)} It happens here: ${place.name}.`, put: { meeting: id, star: star.id, other: other?.id ?? null, place: place.id, words, side: before.length % 2 ? -1 : 1, ...(quotes.length && { says: quotes }) } });
     }
   });
@@ -106,11 +109,7 @@ export async function putTogether(project, put) {
   await lookAtPlace(project, base);
   for (const kit of [me, it]) if (kit) base.things.push(placeNew(base, kit));
   const { background, ...room } = roomToTurn(base.background, [back.width, back.height], base.view);
-  const shotsOf = (side) => meet(put.meeting, { star: { asset: me }, other: it && { asset: it }, side, view: base.view, turns: room.turns }).map((shot) => cleanScene({
-    ...base, seconds: shot.seconds, camera: shot.camera, view: { ...base.view, ...shot.view }, ...(shot.camera.kind === 'turn' && { background }),
-    things: base.things.map((t, i) => { const { sway, play, look, ...stays } = t; return { ...stays, ...(i ? shot.other : shot.star) }; }),
-    ...(shot.hits && { sound: { hits: shot.hits.map((h, i) => ({ id: `h${i + 1}`, who: base.things[0].id, ...h })) } }),
-  }));
+  const shotsOf = (side) => scenesOf(project, base, meet(put.meeting, { star: { asset: me }, other: it && { asset: it }, side, view: base.view, turns: room.turns }), { background });
   const faults = (shots) => shots.reduce((n, c) => n + checkPlan(planOf(project, c)).found.reduce((k, f) => k + f.bad, 0), 0);
   // It can also happen the other way around, and whichever of the two has less wrong with it is taken.
   const [one, two] = [put.side, -put.side].map((side) => { const shots = shotsOf(side); return { side, shots, bad: faults(shots) }; });

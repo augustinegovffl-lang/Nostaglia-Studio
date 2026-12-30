@@ -19,6 +19,7 @@ const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
 const { scriptIn } = await import('../src/inspect/index.js');
 const { narratorPython } = await import('../src/local.js');
 const { checkPlan } = await import('../public/composite/check.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 // What was counted about Gemma's opinions changes with every count. These tests are about what is made of the numbers.
 for (const id of Object.keys(JUDGED)) JUDGED[id] = null;
 
@@ -209,6 +210,18 @@ test('a scene of somebody\'s own files says itself who slides, who stands in som
   assert.equal(body(good).points, body(good).of);
   assert.match(body(good).why, /^Worked out from where everybody stands/);
   assert.ok(body(bad).points < body(bad).of);
+  // What the viewer should do there and can't, and what the scene has no time for, see public/composite/you.js.
+  const mine = (seconds, does) => {
+    const box = (id, type) => ({ id, kind: 'picture', name: id, width: 1600, height: 1600, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, original: [{ file: `${id}.png` }], from: { id, name: id, type } });
+    const plan = planOf({ id: 'x', kit: { lamp: box('lamp', 'prop'), moss: box('moss', 'character') } }, cleanScene({ ...blankScene(), seconds, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'lamp', name: 'Oil lamp', tall: 0.4, keys: [at(0.4, 2.2)] }, { id: 't2', asset: 'moss', name: 'Moss', tall: 1.6, keys: [at(-0.4, 4)] }], you: { does } }));
+    const e = ownFiles([[], [], []]);
+    e.scenes = e.scenes.map((s, i) => (i === 1 ? { ...s, measured: checkPlan(plan) } : s));
+    return findingsIn(e).gone;
+  };
+  const gives = { id: 'a1', what: 'give', thing: 't1', to: 't2' };
+  assert.deepEqual([mine(12, [gives]).state, mine(5, [gives]).state], ['fine', 'found']);
+  assert.match(mine(5, [gives]).items[0].text, /^What you do takes [\d.]+ seconds, and the scene ends after 5\./);
+  assert.match(mine(5, [{ id: 'a1', what: 'touch', thing: 'gone' }]).items[0].text, /^What you should touch is not in the scene any more\.$/);
   // Every scene has to be worked out. A clip from before that says nothing about any of them.
   const old = findingsIn(ownFiles([[], [], null]));
   assert.deepEqual(['feet', 'floating', 'touch', 'gone', 'face'].map((id) => old[id].state), Array(5).fill('open'));

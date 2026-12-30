@@ -1,0 +1,24 @@
+// How a scene of somebody's own files goes on from the one before: the same place with the same sound and the same light, and everybody where they stood
+// at the end. What the viewer has done there stays done: they stand where they ended, and everything is where they left it, or still in their hands. Only
+// numbers, no page and no server.
+import { facingAt } from './moves.js';
+import { cleanScene, planOf } from './plan.js';
+import { endsOf, isYou } from './you.js';
+
+// video: { id, kit }. from: the scene before, as it stands in the video. Gives the next one, in which nothing happens yet.
+export function onwardFrom(video, from) {
+  const c = structuredClone(from);
+  const plan = planOf(video, cleanScene(c));
+  const ends = isYou(plan) ? endsOf(plan) : null;
+  if (ends) c.things = c.things.map((t) => {
+    const { keys, to, from: begins, eyes, acts, engine } = plan.things.find((x) => x.id === t.id) ?? t;
+    const { facing, ...moved } = ends.moved[t.id] ?? {};
+    return { ...t, keys: ends.moved[t.id] ? [moved] : keys, to, from: begins, eyes, acts, ...(engine !== undefined && { sound: t.sound ?? true }), ...(facing !== undefined && { look: { ...t.look, facing } }) };
+  });
+  const onward = ({ from: _, to: __, ...t }) => {
+    const { then, ...acts } = t.acts ?? {};
+    const looks = t.eyes?.keys?.filter((k) => k.t < c.seconds).at(-1); // where the eyes looked at the end
+    return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
+  };
+  return cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] }, you: ends ? { does: [], start: ends.start, has: ends.has } : undefined });
+}

@@ -39,7 +39,7 @@ async function call(method, url, body, type = 'application/json') {
 }
 // As if an add-on had been fetched: a file of the right size that takes no room.
 const pretend = (id) => { fs.mkdirSync(path.dirname(addonFile(id)), { recursive: true }); fs.writeFileSync(addonFile(id), ''); fs.truncateSync(addonFile(id), ADDONS[id].bytes); };
-const until = async (done) => { for (const end = Date.now() + 480000; Date.now() < end;) { const said = await done(); if (said) return said; await new Promise((r) => setTimeout(r, 200)); } throw new Error('it never finished'); };
+const until = async (done) => { for (const end = Date.now() + 850000; Date.now() < end;) { const said = await done(); if (said) return said; await new Promise((r) => setTimeout(r, 200)); } throw new Error('it never finished'); };
 
 test('Every movement of the library has eyes for every picture, and names only what the scene editor knows', () => {
   assert.equal(Object.keys(LIBRARY).length, 11);

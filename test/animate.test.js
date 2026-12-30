@@ -31,7 +31,8 @@ const { isStill } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const { probe } = await import('../src/film.js');
-const { blankScene, cleanScene } = await import('../public/composite/plan.js');
+const { checkPlan } = await import('../public/composite/check.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const { readDirection } = await import('../public/scene-words.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 const server = createServer().listen(0, '127.0.0.1');
@@ -86,7 +87,7 @@ test('a scene of own files is told in words, and only what is known about it', (
   assert.equal(one.motion, 'The character walks towards the camera, stops and then waves with one hand. The old blue van drives from the left to the right.');
   assert.deepEqual([one.direct.who, one.direct.body, one.direct.camera, one.direct.eyes, one.direct.face, one.direct.then, one.direct.at], ['p-moss', 'told', 'walk', 'me', 'same', 'happy', 3.2]);
   assert.deepEqual([two.direct.body, two.direct.face, two.direct.then], ['wave', 'happy', 'happy'], 'what the scene editor has words of its own for');
-  assert.match(two.motion, /^The old blue van drives from the left to the right and then stops\.$/);
+  assert.match(two.motion, /^The old blue van drives from the left to the right and out of the picture\.$/);
   const says = sceneClipPrompt({ narration: '', durationSec: 4, ...one }, {});
   assert.match(says, /The character has the same look on the face as in the first picture|At first, the character has the same look on the face as in the first picture\./);
   assert.doesNotMatch(says, /Moss|Betsy|stands in place|undefined|hardly moves/, 'nobody stands still and walks at the same time');
@@ -115,6 +116,39 @@ test('a scene of own files is told in words, and only what is known about it', (
   assert.deepEqual([{ kind: 'still' }, { kind: 'breath' }, { kind: 'walk', go: 2 }, { kind: 'walk', go: -2 }, { kind: 'push', go: 1 }, { kind: 'turn' }, { kind: 'own', keys: [{ t: 0, y: 0 }, { t: 3, y: -0.7 }] }].map(camera), ['stand', 'stand', 'walk', 'back', 'lean', 'over', 'kneel']);
 });
 
+// A viewer with hands and legs, see public/composite/you.js. The scene is as long as what they do. Everybody in it is a cut-out picture of that size.
+const cut = (id, name, type, width, height, more) => ({ id, kind: 'picture', name, width, height, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, original: [{ file: `${id}.png` }], from: { id: `p-${id}`, name, type }, ...more });
+const YOURS = { can: cut('can', 'Petrol can', 'prop', 400, 520), betsy: cut('betsy', 'Betsy', 'vehicle', 900, 450), wren: cut('wren', 'Wren', 'character', 300, 900, { eyes: [{ x: 0.4, y: 0.1 }, { x: 0.6, y: 0.1 }] }) };
+const does = (list, things, more = {}) => {
+  const s = scene(things, { view: { horizon: 0.44, eye: 1.62, fov: 70 }, camera: { kind: 'you' }, you: { does: list.map((a, i) => ({ id: `a${i + 1}`, ...a })) }, ...more });
+  return { ...s, seconds: more.seconds ?? Math.ceil(planOf({ id: '', kit: YOURS }, s).you.seconds * 10) / 10 };
+};
+const CAN = { asset: 'can', tall: 0.36, keys: [at(0, 0.6, 2.4)] };
+const BRINGS = [CAN, { asset: 'betsy', tall: 1.6, keys: [at(0, -0.8, 5)] }, { asset: 'wren', keys: [at(0, 1, 4)] }];
+
+test('what the hands of the viewer do is told as well, and each clip goes on where the one before ended', () => {
+  const words = (s, from, to) => inWords({ kit: YOURS }, s, { from, to, described: { 'p-can': 'A red petrol can', 'p-betsy': 'An old blue van with a dent' } });
+  const parts = (s) => cutIn(s.seconds).map(({ from, to }) => words(s, from, to));
+  const car = parts(does([{ what: 'take', thing: 't0' }, { what: 'give', thing: 't0', to: 't1' }, { what: 'back' }, { what: 'drives', thing: 't1' }], BRINGS));
+  const all = car.map((c) => c.motion).join(' ');
+  // One after the other, and each of them once, also where one clip ends in the middle of it.
+  const order = ['The viewer walks up to the red petrol can.', 'The viewer\'s right hand reaches down to the red petrol can, closes around it and lifts it up.', 'The viewer walks up to the old blue van.', 'puts the red petrol can into the old blue van, and then the hand is empty.', 'The viewer takes a slow step back.', 'The old blue van drives from the left to the right and out of the picture.'];
+  const found = order.map((text) => all.indexOf(text));
+  assert.ok(found.every((n, i) => n >= 0 && (!i || n > found[i - 1])), `${found} in ${all}`);
+  assert.equal(all.match(/lifts it up/g).length, 1);
+  assert.equal(all.match(/hand is empty/g).length, 1);
+  assert.doesNotMatch(all, /Betsy|Wren|undefined|null/, 'the video model knows no names');
+  assert.deepEqual([car[0].direct.camera, car.at(-1).motion.includes('drives')], ['walk', true]);
+  assert.match(car[0].visual, /Petrol can is on the right, about 2 metres away\./);
+  assert.ok(car.some((c) => /Petrol can is in my right hand/.test(c.visual)), 'a clip can begin with it in the hand');
+  // Somebody gets it, and it stays with them. A spot on the ground has no name.
+  const wren = parts(does([{ what: 'wave', to: 't2' }, { what: 'give', thing: 't0', to: 't2', then: 'stays' }, { what: 'looks', thing: 't2' }, { what: 'walk', to: { side: -1, far: 4 } }], BRINGS)).map((c) => c.motion).join(' ');
+  assert.match(wren, /^The viewer's right hand waves at the character at the edge of the picture\..*holds the red petrol can out to the character, who takes it\..*The viewer walks a few steps forward\.$/);
+  // Without anything to do it is a viewer who stands there, and one who only holds something holds it.
+  assert.deepEqual([words(does([], [CAN], { seconds: 4 }), 0, 4)].map((w) => [w.motion, w.direct.camera]), [['', 'stand']]);
+  assert.equal(words(does([], [CAN], { seconds: 4, you: { does: [], has: { left: 't0' } } }), 0, 4).motion, 'The viewer\'s left hand holds the red petrol can the whole time.');
+});
+
 test('the choices that only a picture can answer are never given to the writer, and no sentence is taken for them', () => {
   const { system } = sceneWriterPrompt({ idea: 'x', count: 2, seconds: 5 });
   assert.doesNotMatch(system, /same \(|told \(|over \(|as in the picture|only what I describe/i);
@@ -132,6 +166,19 @@ test('a long scene becomes several clips, and of a very long one only the beginn
   assert.deepEqual(p.later.map((s) => s.id), ['b']);
   const three = { scenes: [5, 2.5, 4].map((n, i) => ({ id: `${i}`, durationSec: n, composite: { ...blankScene(), seconds: n } })) };
   assert.deepEqual(shorten(three, 8).scenes.map((s) => s.composite.seconds), [5, 2.5], 'half a second of a scene is no scene');
+  // Of what the viewer does, only that stays for which there is time, and of a step that is too long its beginning.
+  const short = (list, seconds) => { const c = does(list, BRINGS); const v = shorten({ id: 'x', kit: YOURS, scenes: [{ id: 'y', durationSec: c.seconds, composite: c }] }, seconds); return v.scenes[0].composite; };
+  const steps = (c) => c.you.does.map((a) => `${a.what} ${typeof a.to === 'string' ? a.to : a.thing ?? ''}`.trim());
+  const story = [{ what: 'take', thing: 't0' }, { what: 'give', thing: 't0', to: 't1' }, { what: 'back' }];
+  const whole = does(story, BRINGS).seconds;
+  assert.ok(whole > 9, `${whole}`);
+  assert.deepEqual(steps(short(story, whole - 1.5)), ['take t0', 'give t1']);
+  assert.deepEqual(steps(short(story, 5.5)), ['take t0']);
+  assert.deepEqual(steps(short([story[1]], 5.5)), ['take t0'], 'what should be brought is at least picked up');
+  assert.deepEqual(steps(short([story[1]], 3.5)), ['walk t0']);
+  const after = shorten({ id: 'x', kit: YOURS, scenes: [{ id: 'a', durationSec: 5.5, composite: { ...blankScene(), seconds: 5.5 } }, { id: 'b', durationSec: 11, composite: does(story, BRINGS) }] }, 8);
+  assert.deepEqual(after.scenes.map((s) => s.id), ['a'], 'a scene in which there is no time for anything is no scene');
+  for (const seconds of [3.5, 5.5, whole - 1.5]) assert.ok(!checkPlan(planOf({ id: 'x', kit: YOURS }, short(story.slice(1), seconds))).found.some((f) => ['cut off', 'impossible'].includes(f.kind)), `nothing is cut off after ${seconds}`);
 });
 
 // ---------- In the AI Lab ----------
@@ -173,6 +220,11 @@ test('what the video AI may not or can not animate is said before anything begin
   for (const { change, label } of choicesFor('camera', own).slice(1)) assert.deepEqual(differences(own, applyChange(structuredClone(own), change)), ['the movement'], label);
   const walks = applyChange(structuredClone(own), choicesFor('camera', own).find((c) => c.change.walks === 'walk').change).scenes[0].composite.camera;
   assert.deepEqual([walks.kind, walks.go], ['walk', 1.5]);
+  // Where the viewer does something, the camera is their own eyes, so there is no other one. How all of it is animated can be compared.
+  const mine = structuredClone(own);
+  mine.scenes[0].composite = { ...mine.scenes[0].composite, camera: { kind: 'you' }, you: { does: [{ id: 'a1', what: 'back' }] } };
+  const open = Object.fromEntries((await variablesFor({ mode: 'composite', project: mine })).map((v) => [v.id, v.not]));
+  assert.deepEqual([open.way, open.camera], [null, 'In these scenes you do something yourself, and the camera is your own eyes. So there is no other one.']);
   assert.equal(fs.readdirSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', own.id), { recursive: true }).length, files);
   assert.equal(getProject(own.id).options.kind, 'composite');
 });

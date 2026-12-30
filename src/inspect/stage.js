@@ -4,7 +4,9 @@
 //
 // Only what was right when somebody looked at the pictures is used. What check.js says about cameras with something in front of them, faces
 // outside of the picture and shots that look alike was wrong most of the time, so it is left out.
-//
+import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { isYou } from '../../public/composite/you.js';
+
 // kind in check.js: [the check in catalogue.js, how large it has to be, at how many of the moments it has to be there (ten in a second), what is
 // said about it]. The words of a video of the town can't be moved by themselves, so there the director is asked for another idea ("as").
 const s = (many) => (many ? '' : 's');
@@ -31,10 +33,15 @@ export const wasMeasured = (e) => !!(e.town || e.own) && !!e.scenes?.length && e
 const OWN = {
   sliding: ['feet', 0.06, 3, 0.9], hurry: ['walking', 0.05, 3, 0.8], 'sudden jump': ['walking', 0, 1, 0.9], floating: ['floating', 0.05, 6, 0.6], sinking: ['floating', 0.05, 6, 0.8],
   collision: ['touch', 0.5, 3, 0.8], hidden: ['gone', 0, 1, 0.95], frozen: ['frozen', 0, 1, 0.9],
+  // What the viewer should do and can't, or what the scene has no time for any more.
+  impossible: ['gone', 0, 1, 0.95], 'cut off': ['gone', 0, 1, 0.9],
 };
-// When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different.
-export function newIn({ things }) {
-  const at = [];
+// When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different, or the viewer does something. video: whose
+// scene it is, because what the viewer does has to be played through first, see public/composite/you.js.
+export function newIn(scene, video = null) {
+  const plan = scene.camera?.kind === 'you' && video ? planOf(video, cleanScene(scene)) : scene;
+  const { things } = plan;
+  const at = isYou(plan) ? plan.you.does.filter((d) => !['wait', 'say'].includes(d.what)).map((d) => d.from) : [];
   for (const { keys, acts, from = 0 } of things) {
     if (from > 0) at.push(from);
     keys.forEach((k, i) => { const next = keys[i + 1]; if (next && Math.hypot(next.side - k.side, next.far - k.far) > 0.3) at.push(k.t); });

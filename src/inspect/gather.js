@@ -77,7 +77,7 @@ export function plannedFor(project, film) {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
         file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, sight: shown?.sight ?? null, ...(shown !== picture && (picture?.eyes || picture?.sight) && { began: { hints: [], ...picture.eyes, sight: picture.sight ?? null } }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
-        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite) }),
+        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project) }),
       };
     }),
   };

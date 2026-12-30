@@ -113,7 +113,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you. The same goes for experiments with your own videos, and for the rest of a story after its test.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
-- **My own characters** is one of its kinds of video. Whoever stands in your library plays, in one of three ways that you choose once in the settings, or anew for every video: your files moved, the video AI, or both together (see "Three ways to animate them" below). With your files, the app puts one of nine small meetings together by itself: who, where, in which light, what you say, and what the character does. Nobody does more than their file can: only a 3D file with a skeleton walks up to you, and a flat picture looks at you when you have marked its eyes once. With the video AI alone, it thinks up a small story, and paints and films it after your pictures. Somebody out of a game, and a photo of a real person, only play in a video that starts by itself when you ticked them for it.
+- **My own characters** is one of its kinds of video. Whoever stands in your library plays, in one of three ways that you choose once in the settings, or anew for every video: your files moved, the video AI, or both together (see "Three ways to animate them" below). With your files, the app puts one of eleven small meetings together by itself: who, where, in which light, what you say, and what the character does. In two of them you do something yourself: you pick something up and hand it to your character, or you bring a can to a vehicle and its engine starts. For these the library needs a small thing that can be carried, and whoever gets it has to be sharp from close by. Nobody does more than their file can: only a 3D file with a skeleton walks up to you, and a flat picture looks at you when you have marked its eyes once. With the video AI alone, it thinks up a small story, and paints and films it after your pictures. Somebody out of a game, and a photo of a real person, only play in a video that starts by itself when you ticked them for it.
 - **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
 - **What it learned** has a report for every day, what goes wrong most often, which repairs helped, how often you made the story that the app had chosen, and suggestions that you can take over. This is counting: no AI model is trained.
 
@@ -167,7 +167,7 @@ A face that is only a little off, Gemma notices better, so there both look. Two 
 
 **AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending of a finished video. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is. Of a long finished video only the first seconds are compared, unless its ending is what is different, and the page says before how long it takes. Every version has the same voice: when a voice from ElevenLabs may not be asked for another line, a free one speaks in all of them.
 
-With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together.
+With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together. Of a finished scene it can compare the camera as well, unless you do something in it yourself, because then the camera is your own eyes. A test only shows the first seconds, and nothing begins in it that would be cut off.
 
 The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
 
@@ -309,9 +309,9 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **One file is enough.** The AI needs pictures of somebody, to know how they look. When you gave only a flat picture or a 3D file for the scenes, the app makes them out of it: on plain grey, a 3D figure from the front and a little from the side. They stand in your library then, and you can take them away or add better ones.
 - **When the AI gets it wrong.** The app moves the same seconds from your files as well, while it prepares a scene for the AI. When the AI did not get the scene right in three tries, that clip takes its place, if less is wrong with it. Both stay next to each other in the review, and you choose. **Compare the two** there shows it at any time. A scene that is longer than one clip of the AI has none.
 - **The first picture stays yours.** It comes straight out of your scene, so nothing paints over it by itself. When the Autopilot finds a mistake, it only films again.
-- **What the scene says in words** is read off from where everybody stands and goes. What the app doesn't know, such as the look on a painted face, it leaves to the picture and doesn't make up.
+- **What the scene says in words** is read off from where everybody stands and goes, and from what your own hands do in it. What the app doesn't know, such as the look on a painted face, it leaves to the picture and doesn't make up.
 - **A real person is never animated by the AI.** Whoever is marked as one can only be moved as a file.
-- **The report knows both kinds.** In a scene of your own files it works out who slides, floats, stands inside somebody else or can't be seen, from where everything stands. What the AI filmed is looked at like any other clip.
+- **The report knows both kinds.** In a scene of your own files it works out who slides, floats, stands inside somebody else or can't be seen, and what you should do there and can't, from where everything stands. What the AI filmed is looked at like any other clip.
 - How the video AI does with your own characters, nobody has seen yet: both of its ways were tried with stand-ins and wait for the Mac.
 
 A video keeps its own copy of the files it uses, so the library can change without touching it. What was tried only with plain test shapes, and what needs the real Mac: 3D files of real programs, the Mac's own way of finding what stands out, and full size (1080x1920, 48 pictures a second) at the speed of its graphics chip.
@@ -466,7 +466,8 @@ src/imports.js       What kind of file it is, and the working copy that the page
 src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
 src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for
 src/animate/         The three ways to animate own characters. convert.js: a scene of own files becomes one that the video AI films, words.js: what happens
-                     in it, in words, looks.js: the pictures that the AI needs, made out of one file, meetings.js: the small meetings of the Autopilot
+                     in it, in words, steps.js: what the viewer does in it, step by step, looks.js: the pictures that the AI needs, made out of one file,
+                     meetings.js: the small meetings of the Autopilot
 src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
 src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
 src/motion-test.js   The same eight seconds in three ways, side by side
@@ -528,7 +529,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
                      (plan.js: what a scene is, moves.js: where everybody is when, light.js, eyes.js and find-eyes.js: eyes of flat pictures,
                      you.js: what the viewer does there, ways.js: how they get there, body.js: their body, check.js: what looks wrong,
-                     meetings.js: the meetings that the Autopilot can put together)
+                     meetings.js: the meetings that the Autopilot can put together, onward.js: how a scene goes on from the one before)
   composer-you.js    The list of what you do in a scene, in the scene builder
   figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming

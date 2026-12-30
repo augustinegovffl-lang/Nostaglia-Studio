@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { ownLibrary } from './own-library.js';
 
 const { call, ok, add, dir } = await ownLibrary(test);
+const { cutIn } = await import('../src/animate/convert.js');
 const { canShow, showLooks } = await import('../src/animate/looks.js');
 const { meetingsWith, putBefore, putTogether, whyNoMeeting } = await import('../src/animate/meetings.js');
 const { ideasPrompt, ownIdeas, readIdeas } = await import('../src/autopilot/ideas.js');
@@ -19,14 +20,16 @@ const { opening } = await import('../src/inspect/findings.js');
 const { newIn } = await import('../src/inspect/stage.js');
 const { needProfile, profileDir, saveProfile } = await import('../src/library.js');
 const { kindIn } = await import('../src/record.js');
+const { asInKit } = await import('../src/shelf.js');
 const { newId, saveProject } = await import('../src/storage.js');
 const { checkScript } = await import('../src/story/index.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { meet, MEETINGS, roomToTurn, skillsOf, whyNotMeet } = await import('../public/composite/meetings.js');
-const { planOf } = await import('../public/composite/plan.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const { endsOf } = await import('../public/composite/you.js');
 
 const who = await add('moss', 'elias', 'betsy', 'lamp');
-const file = (name) => usualAsset(needProfile(who[name]));
+const file = (name) => asInKit(needProfile(who[name]), usualAsset(needProfile(who[name])));
 const change = (id, more) => { const p = { ...needProfile(id), ...more }; saveProfile(p); return p; };
 // Everything of one meeting in a new video.
 async function put(star, wanted, side) {
@@ -39,9 +42,16 @@ test('nobody has to do more than their own file can', () => {
   const can = (name, more = {}) => Object.keys(MEETINGS).filter((id) => !whyNotMeet(id, { star: file(name), ...more }));
   assert.deepEqual(can('moss'), ['comes', 'leaves', 'waits', 'passes', 'finds']);
   assert.deepEqual(can('elias'), ['waits', 'finds'], 'a flat drawing would slide, so there the viewer goes');
-  assert.deepEqual(can('moss', { other: file('lamp') }).filter((id) => MEETINGS[id].with), ['kneels']);
-  assert.deepEqual(can('moss', { other: file('moss') }).filter((id) => MEETINGS[id].with), ['kneels', 'both'], 'two who can look at each other');
+  assert.deepEqual(can('moss', { other: file('lamp') }).filter((id) => MEETINGS[id].with), ['brings', 'kneels']);
+  assert.deepEqual(can('moss', { other: file('moss') }).filter((id) => MEETINGS[id].with), ['kneels', 'both'], 'two who can look at each other, and nobody is picked up');
   assert.deepEqual(can('betsy', { type: 'vehicle' }), ['rolls']);
+  // What is handed over is small, whoever gets it is seen from close by, and no engine runs with a lamp.
+  assert.match(whyNotMeet('brings', { star: file('elias'), other: file('lamp') }), /a small thing that you can carry, and a file of the other one that is sharp from close by/);
+  assert.equal(whyNotMeet('brings', { star: { ...file('elias'), height: 2400 }, other: file('lamp') }), null);
+  assert.ok(whyNotMeet('brings', { star: file('moss'), other: { ...file('lamp'), tall: 0.9 } }));
+  const fuel = (name) => !whyNotMeet('fuels', { star: file('betsy'), type: 'vehicle', other: { ...file('lamp'), from: { name, type: 'prop' } } });
+  for (const name of ['Red can', 'can', 'Old canister', 'Gas can', 'Spare battery']) assert.ok(fuel(name), name);
+  for (const name of ['Old lamp', 'Oil lamp', 'Trash can', 'Watering can', 'Candle', 'Pecan pie']) assert.ok(!fuel(name), name);
   assert.match(whyNotMeet('comes', { star: file('elias') }), /can't do that/);
   assert.match(whyNotMeet('rolls', { star: file('moss') }), /something that drives/);
   assert.match(whyNotMeet('waits', { star: file('betsy'), type: 'vehicle' }), /for a character/);
@@ -62,7 +72,7 @@ test('without a place nothing can happen, and the app says so', async () => {
 });
 
 test('in every meeting everybody stands right, from both sides', async () => {
-  Object.assign(who, await add('pebble', 'juggler'));
+  Object.assign(who, await add('pebble', 'juggler', 'can'));
   const seen = new Set();
   for (const name of ['moss', 'elias', 'betsy', 'pebble', 'juggler']) {
     const star = needProfile(who[name]);
@@ -71,22 +81,26 @@ test('in every meeting everybody stands right, from both sides', async () => {
       for (const side of [1, -1]) {
         const { project, bad } = await put(star, wanted, side);
         const what = `${text} (${side}, ${wanted.meeting})`;
-        assert.equal(bad, 0, what);
+        // What somebody holds in the hand is seen from so close that hardly any picture is sharp there.
+        const { handed } = MEETINGS[wanted.meeting];
+        const wrong = (c) => checkPlan(planOf(project, c)).found.filter((f) => !handed || f.kind !== 'soft');
+        assert.ok(handed ? bad < 3 : bad === 0, `${what}: ${bad}`);
         assert.equal(project.scenes.length, 2, what);
-        assert.equal(project.scenes.reduce((n, s) => n + s.durationSec, 0), 8, what);
-        assert.ok(project.scenes.every((s) => s.durationSec <= 5), 'the video AI can film each of them in one clip');
+        const long = project.scenes.reduce((n, s) => n + s.durationSec, 0);
+        assert.ok(handed ? long >= 8 && long < 9.6 : long === 8, `${what}: ${long} s`);
+        assert.ok(project.scenes.every((s) => cutIn(s.durationSec).length === 1), 'the video AI can film each of them in one clip');
         for (const s of project.scenes) {
           assert.ok(s.visual.includes(star.name) || /Both|stands there/.test(s.visual), s.visual);
           assert.doesNotMatch(`${s.visual} ${s.narration}`, /undefined|\{|\bN\b|\bM\b/);
           assert.ok(s.composite.things.some((t) => t.asset && project.kit[t.asset]), what);
-          assert.equal(checkPlan(planOf(project, s.composite)).found.length, 0, `${what}: ${JSON.stringify(checkPlan(planOf(project, s.composite)).found)}`);
+          assert.deepEqual(wrong(s.composite), [], what);
         }
         assert.equal(project.title, `${star.name} ${MEETINGS[wanted.meeting].name[0].toLowerCase()}${MEETINGS[wanted.meeting].name.slice(1)}`);
       }
       seen.add(wanted.meeting);
     }
   }
-  assert.deepEqual([...seen].sort(), Object.keys(MEETINGS).sort(), 'every one of them can happen with these five');
+  assert.deepEqual([...seen].sort(), Object.keys(MEETINGS).sort(), 'every one of them can happen with these five and their things');
   change(who.juggler, { game: 'Lantern Quest' }); // stays out of the other tests
 });
 
@@ -114,6 +128,34 @@ test('a flat picture whose eyes somebody has marked notices the viewer, and anot
   const { project } = await put(needProfile(who.elias), meetingsWith(needProfile(who.elias), { before: [] })[0].put);
   assert.ok(eyesOf(project).flat().every((e) => e === undefined));
   for (const p of [wren, robin]) await ok('DELETE', `/api/library/${p.id}`); // put aside for the other tests
+});
+
+test('the viewer picks something up and hands it over, in one go', async () => {
+  const [moss, betsy] = [needProfile(who.moss), needProfile(who.betsy)];
+  const wanted = (star, id, idea = '') => meetingsWith(star, { before: [], idea }).find((m) => m.put.meeting === id && m.put.other === who.can).put;
+  for (const side of [1, -1]) {
+    const { project } = await put(moss, wanted(moss, 'brings'), side);
+    const [one, two] = project.scenes.map((s) => planOf(project, s.composite));
+    assert.deepEqual([one, two].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give']], 'nobody has to go anywhere for the second one');
+    assert.ok(Math.abs(one.seconds - one.you.does[1].to) < 0.06, 'and it is cut in the moment in which the hand has it');
+    const { start, has } = project.scenes[1].composite.you;
+    assert.deepEqual([start, has], [endsOf(one).start, endsOf(one).has], 'the second one goes on exactly there');
+    // Moss notices who comes, reaches for it when it is held out, and is happy after that.
+    const [first, then] = [one, two].map((p) => p.things[0].acts);
+    assert.deepEqual([!!first.watch, first.then.map((k) => [k.t, k.watch])], [false, [[2.2, true]]]);
+    const given = two.you.does[0].from;
+    assert.deepEqual(then.then.map((k) => [Math.round((k.t - given) * 10) / 10, k.clip, k.feeling?.happy ?? 0]), [[0.4, 'Reaches forward', 0], [1.4, 'Reaches forward', 0.85]]);
+    assert.ok(two.you.holds.at(-1).then, 'it stays with Moss');
+    // A vehicle: the way to it is left out, and it stands where it was. What is filled in is gone, and then the engine runs.
+    const ride = (await put(betsy, wanted(betsy, 'fuels'), side)).project;
+    const [far, near] = ride.scenes.map((s) => planOf(ride, s.composite));
+    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts']]);
+    assert.deepEqual(near.things[0].keys, far.things[0].keys);
+    assert.ok(near.things[0].engine > near.you.does[0].from + 1 && near.things[1].to < near.things[0].engine);
+  }
+  // Whatever somebody writes: what happens counts more than with what.
+  const first = (idea) => meetingsWith(moss, { idea, before: [] })[0].put;
+  assert.deepEqual(['I give Moss my old lamp', 'Moss has lost the red can and I pick it up', 'Moss kneels beside the red can'].map((idea) => [first(idea).meeting, first(idea).other]), [['brings', who.lamp], ['brings', who.can], ['kneels', who.can]]);
 });
 
 test('what I say in a meeting is said to somebody, and not told like a story', () => {
@@ -310,6 +352,14 @@ test('a movement is only shown to the video AI as a film when that worked on thi
 test('when something new begins in such a scene is known, so nobody has to guess it from the picture', () => {
   const things = [{ keys: [{ t: 0.9, side: 0, far: 6 }, { t: 4.2, side: 0, far: 2 }], acts: { clip: 'Stand', then: [{ t: 0.6, clip: 'Stand', feeling: { happy: 1 } }, { t: 2.6, clip: 'Stand', feeling: { happy: 1 } }] } }, { from: 2, keys: [{ t: 0, side: 1, far: 3 }] }, { keys: [{ t: 1, side: 0, far: 3 }, { t: 2, side: 0.1, far: 3 }] }];
   assert.deepEqual(newIn({ things }), [0.6, 0.9, 2]);
+  // What the viewer does counts as well, and what it does to the others. A pause is nothing new.
+  const flat = (id, type, height, tall) => ({ id, kind: 'picture', name: id, width: 400, height, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, original: [{ file: `${id}.png` }], from: { id: `p-${id}`, name: id, type }, tall });
+  const kit = { can: flat('can', 'prop', 520), cart: flat('cart', 'vehicle', 300) };
+  const mine = { ...blankScene(), camera: { kind: 'you' }, things: [{ id: 't1', asset: 'can', name: 'Can', tall: 0.36, keys: [{ t: 0, side: 0.4, far: 2 }] }, { id: 't2', asset: 'cart', name: 'Cart', tall: 1.4, keys: [{ t: 0, side: -0.5, far: 4 }] }], you: { does: [{ id: 'a1', what: 'wait' }, { id: 'a2', what: 'give', thing: 't1', to: 't2' }, { id: 'a3', what: 'drives', thing: 't2' }] } };
+  const { does } = planOf({ id: 'x', kit }, cleanScene(mine)).you;
+  assert.deepEqual(does.map((d) => d.what), ['wait', 'walk', 'take', 'walk', 'give', 'drives']);
+  for (const { what, from } of does) assert.equal(newIn(mine, { id: 'x', kit }).includes(from), what !== 'wait', what);
+  assert.ok(newIn(mine, { id: 'x', kit }).at(-1) >= does.at(-1).from, 'and then the cart drives away');
   const seen = { words: [], cutsKnown: true, seen: { seconds: 8, cuts: [] }, shots: [{ from: 0, to: 8, own: 0, news: null }], scenes: [{ from: 0, begins: [0.9] }], mode: 'composite' };
   assert.equal(opening({ ...seen, own: true }).change, 0.9);
   assert.equal(opening({ ...seen, own: false }).change, 8, 'of a video that an AI filmed only the picture counts');

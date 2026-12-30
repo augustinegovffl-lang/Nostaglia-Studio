@@ -7,20 +7,27 @@
 // Every meeting has two shots: one from further away, in which it happens, and one from close by, in which the face is seen. The first line of the
 // viewer asks something, and what happens then answers it.
 import { cropOf, focal, RAD } from './moves.js';
-import { usualActs, VIEW, widthOf } from './plan.js';
+import { onwardFrom } from './onward.js';
+import { cleanScene, planOf, usualActs, VIEW, widthOf } from './plan.js';
+import { isSmall } from './you.js';
 
 const ASPECT = 9 / 16;
 const round = (v) => Math.round(v * 100) / 100;
 
-// What a file can do: { flat, stand, walk, wave, kneel, reach, rolls, looks, feels }. asset: from the kit of a video.
+// What an engine runs with, by its name in the library: a red can, but no trash can and no oil lamp.
+const FUEL = /\b(canister|jerry ?can|gasoline|petrol|fuel|diesel|battery)\b|\b(gas|oil) can\b|^((old|red|green|yellow|blue|black|small|little|big|full|metal|rusty) )*can$/i;
+// What a file can do: { flat, stand, walk, wave, kneel, reach, rolls, looks, feels }. asset: from the kit of a video. fine: sharp enough for somebody who
+// stands right in front of it. light: somebody can pick it up and carry it. fills: a vehicle runs with it again.
 export function skillsOf(asset) {
   const figure = asset?.kind === 'model' ? asset.figure : null;
-  const called = (what) => figure?.clips?.find((c) => what.test(c.label ?? c.name))?.name;
+  const clip = (what) => figure?.clips?.find((c) => what.test(c.label ?? c.name))?.name;
   const taught = (name) => (figure?.moves?.includes(name) ? name : undefined);
   const { clip: stand, walk } = figure ? usualActs(figure) : {};
   return {
     flat: !figure, busy: !figure && ((asset?.frames ?? 1) > 1 || !!asset?.seconds), stand, walk,
-    wave: called(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? called(/\bkneel/i), reach: called(/\breach/i) ?? taught('Reaches forward'),
+    wave: clip(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? clip(/\bkneel/i), reach: clip(/\breach/i) ?? taught('Reaches forward'),
+    fine: !!figure || ((asset?.box?.[3] ?? 1) * (asset?.height ?? 0)) / (asset?.tall ?? 1.7) >= 600,
+    light: !!asset && (asset.tall ?? 1.7) <= 0.6 && isSmall(asset, asset.tall), fills: FUEL.test(asset?.from?.name ?? ''),
     rolls: !!(asset?.wheels?.length || figure?.can?.roll), looks: figure ? !!figure.can?.look : asset?.kind === 'picture' && !!asset.eyes?.length, feels: !!figure?.can?.feelings,
   };
 }
@@ -79,11 +86,20 @@ function down(me, other) {
   return { seconds: 3, camera: breath, view: { eye }, star: { keys: [{ t: 0, side: round((-side * apart) / 2), far }], look: { facing: side * 25 }, ...acts(s, { clip: s.kneel, ...seesMe(s), ...then({ t: 0.6, ...seesMe(s), ...feeling(s, 'happy') }) }) }, other: beside(other, { side: (side * apart) / 2, far: far - 0.1 }) };
 }
 
+// The viewer walks up to something that lies on the ground, at the lower edge of the picture, picks it up, and looks up again. All of that in five seconds.
+// Gives how far away it lies, and the shot without anybody in it. hand: left when it is handed to somebody small on that side, or the arm would be across them.
+function pickedUp({ view }, hand) {
+  const at = (low) => (focal(view) * view.eye) / Math.max(0.2, low - view.horizon);
+  const lies = round(Math.min(at(0.94), Math.max(3.15, at(0.99))));
+  const pace = round(Math.min(2, Math.max(1.2, (lies - 0.62) / 1.3)));
+  return { lies, up: { rest: 0, view: {}, you: { wait: 0.2, does: [{ what: 'walk', to: 'other', pace }, { what: 'take', thing: 'other', ...(hand && { hand }) }, { what: 'look', to: 'star', seconds: 0.2 }] } } };
+}
+
 // ---------- The meetings ----------
 // says({ N, M }): the idea in one sentence. N is whoever plays, and M is somebody or something else in it. shows({ N, M }): the same for each shot, as
 // somebody would tell it who has seen them. words: what the viewer says in the first shot and in the second one. fits: the words of an idea that mean this.
-// can(skills, other): whether these files can do it. with: 'prop' or 'character' when it needs a second one.
-// shots(me, other): me and other are { skills, tall, wide, view, side, turns }, and side is 1 or -1, so the same meeting can also happen the other way around.
+// can(skills, other): whether these files can do it. with: 'prop' or 'character' when it needs a second one. handed: the viewer gives it something.
+// shots(me, other): me and other are { asset, skills, tall, wide, view, side, turns }, and side is 1 or -1, so the same meeting can also happen the other way around.
 export const MEETINGS = {
   comes: {
     name: 'Comes up to you', says: ({ N }) => `${N} sees me from far away and walks straight up to me.`,
@@ -151,6 +167,26 @@ export const MEETINGS = {
       return [{ seconds: 4, camera: { kind: 'turn', much: 1, a: -side * turns, b: side * turns }, star: { keys: [{ t: 0, side: round(side * Math.tan(at * RAD) * far), far }], ...alive(s), ...acts(s, seesMe(s)) } }, close(me, { does: 'wave', seconds: 4 })];
     },
   },
+  brings: {
+    name: 'Gets something back from you', says: ({ N, M }) => `${N} has lost the ${M}. I pick it up and hand it over.`,
+    shows: ({ N, M }) => [`You walk up to ${N} and pick up the ${M} from the ground.`, `You hand the ${M} to ${N}, who looks at you.`],
+    fits: /\b(bring|give|hand|return|deliver|lose|drop)(s|es|ed|ing|ped|ping)?\b|\b(gave|brought|lost|gift|present)\b|\bpick(s|ing)? up\b/i,
+    words: [['Wait. Is this yours?', 'Here. Don\'t lose it again.'], ['Did you drop your {M}?', 'I knew that you would miss it.']],
+    with: 'prop', handed: true, can: (s, other) => s.fine && other.light,
+    shots(me, other) {
+      const { skills: s, side, tall } = me;
+      const small = tall < 1.3;
+      const { lies, up } = pickedUp(me, small && side > 0 ? 'left' : null);
+      // Whoever has lost it stands right behind it, so the viewer only has one way, and then gives it from where they are. Their body already points there.
+      const apart = Math.max(0.42, me.wide / 2 + other.wide / 2 + 0.06);
+      const facing = side * 20;
+      const far = round(lies - 0.62 + (s.flat ? 0.87 : 0.95 + widthOf(me.asset, me.tall, facing + 90) / 2));
+      return [
+        { ...up, star: { keys: [{ t: 0, side: round(-0.4 * side * apart), far }], ...(s.flat ? alive(s) : { look: { facing } }), ...acts(s, then({ t: 2.2, ...seesMe(s), ...feeling(s, 'surprised', 0.6) }), -side) }, other: { keys: [{ t: 0, side: round(0.6 * side * apart), far: lies }] } },
+        { onward: true, you: { wait: 0.2, does: [{ what: 'give', thing: 'other', to: 'star', then: 'stays', ...(small && { spot: { x: 0.5, y: 0.35 } }) }] }, star: (given) => (s.flat ? glances(s, { watch: true }) : acts(s, { ...seesMe(s), ...feeling(s, 'surprised', 0.6), ...then({ t: round(given + 0.4), clip: s.reach, ...seesMe(s) }, { t: round(given + 1.4), clip: s.reach, ...seesMe(s), ...feeling(s, 'happy') }) })) },
+      ];
+    },
+  },
   kneels: {
     name: 'Kneels beside something of yours', says: ({ N, M }) => `${N} kneels beside my ${M}. When I come closer, ${N} looks up at me.`,
     shows: ({ N, M }) => [`You walk up to ${N}, who kneels beside your ${M}.`, `${N} looks up at you.`],
@@ -212,6 +248,28 @@ export const MEETINGS = {
       return [{ seconds: 5, camera: breath, hits: [{ t: 4, name: 'car-horn' }], star: { keys: [{ t: 0.4, side: round(-side * from), far }, { t: 3.4, side: 0, far }], ...(flat ? {} : { acts: { turns: true } }), rolls: 1 } }, { seconds: 3, camera: { kind: 'push', much: 1, go: 0.5 }, star: { keys: [{ t: 0, side: 0, far: round(near(front) + 0.7) }], ...(flat ? {} : { look: { facing: side * 35 } }), rolls: 1, sound: true } }];
     },
   },
+  fuels: {
+    name: 'Runs again', says: ({ N, M }) => `${N} doesn't start any more. I bring the ${M}, and the engine comes back to life.`,
+    shows: ({ N, M }) => [`You pick up the ${M}, and ${N} stands there and waits.`, `You fill ${N} up, and the engine starts.`],
+    fits: /\b(gas|fuel|petrol|empty|engine|breaks?|broken|broke)\b|\bstart(s|ing)?\b|\b(bring|fill)(s|ing)?\b/i,
+    words: [['Out of gas again, old friend?', 'Listen to that. You still run!'], ['Did you wait here for me?', 'There. Now take me home.']],
+    drives: true, with: 'prop', handed: true, can: (s, other) => s.fine && other.light && other.fills,
+    shots(me) {
+      const { side, skills: s, view, tall } = me;
+      const { lies, up } = pickedUp(me);
+      // All of it is in the picture first. A 3D one shows its side, and then stands with it before the viewer.
+      const facing = side * 75;
+      const [wide, deep] = s.flat ? [me.wide, 0] : [widthOf(me.asset, tall, facing), widthOf(me.asset, tall, facing + 90) / 2];
+      const far = round(Math.max(lies + 2.4, (focal(view) * wide) / ASPECT / 0.88 + deep));
+      const star = { keys: [{ t: 0, side: round(-0.12 * side), far }], ...(s.flat ? {} : { look: { facing } }) };
+      const other = { keys: [{ t: 0, side: round(0.3 * side), far: lies }] };
+      // The rest of the way is left out, and everything stays where it is.
+      return [
+        { ...up, star, other },
+        { you: { wait: 0.3, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 1.3 }] }, view: {}, star, other },
+      ];
+    },
+  },
 };
 
 // Why these files can't do it, in one sentence, or null. star and other: assets of the kit. type: what the star is in the library.
@@ -220,16 +278,39 @@ export function whyNotMeet(id, { star, other = null, type = 'character' }) {
   if (!m) return 'There is no such meeting.';
   if (!!m.drives !== (type === 'vehicle')) return m.drives ? 'This is for something that drives.' : 'This is for a character.';
   if (m.with && !other) return m.with === 'prop' ? 'This needs one of your things as well.' : 'This needs a second character.';
-  return m.can(skillsOf(star), other && skillsOf(other)) ? null : 'The file can\'t do that. A 3D file with a skeleton can.';
+  if (m.can(skillsOf(star), other && skillsOf(other))) return null;
+  return m.handed ? 'This needs a small thing that you can carry, and a file of the other one that is sharp from close by.' : 'The file can\'t do that. A 3D file with a skeleton can.';
 }
 
 // Puts one together: a list of shots, each { seconds, camera, view, hits, star, other }. star and other hold what changes in a thing of a scene: keys, acts, look,
-// sway, rolls, sound. tall, wide: how large they are in metres, wide is worked out from the file when it is not given. turns: how many degrees the viewer
+// sway, rolls, sound. A shot in which the viewer does something has you instead of seconds and camera, see scenesOf. tall, wide: how large they are in metres, wide is worked out from the file when it is not given. turns: how many degrees the viewer
 // can look to each side before the picture of the place ends, see roomToTurn.
 export function meet(id, { star, other = null, side = 1, view = VIEW, turns = 5.5 }) {
-  const about = ({ asset, tall = asset.tall ?? 1.7, wide = widthOf(asset, tall) }) => ({ skills: skillsOf(asset), tall, wide, long: asset.figure ? widthOf(asset, tall, 90) : wide, points: asset.figure ? 0 : (asset.box?.[3] ?? 1) * (asset.height ?? 0), view, side, turns: Math.min(10, turns) });
+  const about = ({ asset, tall = asset.tall ?? 1.7, wide = widthOf(asset, tall) }) => ({ asset, skills: skillsOf(asset), tall, wide, long: asset.figure ? widthOf(asset, tall, 90) : wide, points: asset.figure ? 0 : (asset.box?.[3] ?? 1) * (asset.height ?? 0), view, side, turns: Math.min(10, turns) });
   const me = about(star);
   return MEETINGS[id].shots(me, other && about(other)).map((shot) => ({ ...lower(me, 1.3), ...shot }));
+}
+// The shots as scenes. video: { id, kit }. base: a scene of the place with its light, in which the star stands first and then the other one, see placeNew.
+// background: the one for a shot in which the viewer looks around, see roomToTurn.
+//   you       what the viewer does, as in you.js, only that 'star' and 'other' stand for the two. The scene is as long as that takes, and rest seconds more
+//   onward    it goes on exactly where the shot before has ended
+//   star      also a function: of the second in which the star is given something
+export function scenesOf(video, base, shots, { background = base.background } = {}) {
+  const ids = { star: base.things[0].id, other: base.things[1]?.id };
+  const all = [];
+  for (const { you, onward, rest = 0.6, hits, seconds, camera, view, ...who } of shots) {
+    const from = onward ? onwardFrom(video, all.at(-1)) : { ...base, view: { ...base.view, ...view }, things: base.things.map(({ sway, play, look, ...stays }) => stays) };
+    const cast = (star) => from.things.map((t) => ({ ...t, ...(t.id === ids.star ? star : t.id === ids.other ? who.other : {}) }));
+    const sound = hits && { sound: { ...from.sound, hits: hits.map((h, i) => ({ id: `h${i + 1}`, who: ids.star, ...h })) } };
+    if (!you) { all.push(cleanScene({ ...from, seconds, camera, ...(camera.kind === 'turn' && { background }), things: cast(who.star), ...sound })); continue; }
+    const has = you.has && Object.fromEntries(Object.entries(you.has).map(([hand, id]) => [hand, ids[id] ?? id]));
+    const does = you.does.map((a, i) => ({ id: `a${i + 1}`, ...a, ...['thing', 'to'].reduce((o, k) => (ids[a[k]] ? { ...o, [k]: ids[a[k]] } : o), {}) }));
+    const mine = { ...from, seconds: 60, camera: { kind: 'you' }, you: { ...from.you, ...you, ...(has && { has }), does }, ...sound };
+    const { does: steps, seconds: long } = planOf(video, cleanScene({ ...mine, things: cast(typeof who.star === 'function' ? {} : who.star) })).you;
+    const star = typeof who.star === 'function' ? who.star(steps.find((s) => s.what === 'give')?.from ?? 0) : who.star;
+    all.push(cleanScene({ ...mine, seconds: Math.round((long - 0.6 + rest) * 10) / 10, things: cast(star) }));
+  }
+  return all;
 }
 // A place that is only as wide as the video is shown a little larger while somebody looks around, or its edge would come into the picture. Gives the
 // background for that shot, with the horizon where it was, and how far the viewer can turn. size: [width, height] of the picture of the place.

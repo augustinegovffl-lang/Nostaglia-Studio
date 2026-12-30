@@ -4,8 +4,11 @@
 //
 // It gives what the scene editor needs for a scene, see src/direct.js: visual (the first picture, with the names of the library), motion (what
 // happens, in words that a video model knows) and direct (how it is acted, and what the viewer does).
-import { facingAt, seenAt, thingAt, toPictureFrom, highAt, eyesAt } from '../../public/composite/moves.js';
+import { facingAt, focal, seenAt, thingAt, toPictureFrom, highAt, widthOf } from '../../public/composite/moves.js';
+import { planOf } from '../../public/composite/plan.js';
+import { eyesOf, isYou, whereOf } from '../../public/composite/you.js';
 import { cleanDirect } from '../../public/scene-words.js';
+import { stepsOf } from './steps.js';
 
 const ASPECT = 9 / 16;
 const WENT = 0.3; // metres: whoever goes less than that stays where they are
@@ -75,13 +78,14 @@ const goes = (kit, thing, way) => {
 };
 
 // Everything that one of them does between two moments, as the parts of a sentence without its subject: ["walks towards the camera", "stops"].
-function deeds(kit, thing, from, to) {
+// gone: at the end of it nothing of it is in the picture any more.
+function deeds(kit, thing, from, to, gone = false) {
   const all = [];
   const way = wayOf(thing, from, to);
   const clips = [{ t: from, clip: actsAt(thing, from).clip }, ...(thing.acts?.then ?? []).filter((k) => k.t > from + 0.05 && k.t < to - 0.2 && k.clip).map(({ t, clip }) => ({ t, clip }))];
   if (way.goes) {
-    all.push({ t: way.starts, text: `${goes(kit, thing, way)} ${whither(way)}` });
-    if (way.stops < to - 0.4) all.push({ t: way.stops, text: 'stops' });
+    all.push({ t: way.starts, text: `${goes(kit, thing, way)} ${whither(way)}${gone ? ' and out of the picture' : ''}` });
+    if (way.stops < to - 0.4 && !gone) all.push({ t: way.stops, text: 'stops' });
   }
   for (const { t, clip } of clips) {
     const what = doing(labelOf(kit, thing, clip));
@@ -93,10 +97,16 @@ function deeds(kit, thing, from, to) {
 const listed = (parts) => (parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(', ')} and then ${parts.at(-1)}`);
 
 // ---------- What the viewer does ----------
-export function cameraIn(camera, from, to, seconds) {
-  const [a, b] = [eyesAt(camera, from, seconds), eyesAt(camera, to, seconds)];
+// plan: a cleaned scene, or what planOf() says about one in which the viewer has hands, see public/composite/you.js.
+export function cameraIn(plan, from, to) {
+  const [a, b] = [eyesOf(plan, from), eyesOf(plan, to)];
   const [z, y, yaw] = [b.z - a.z, b.y - a.y, b.yaw - a.yaw];
-  if (z >= 0.35) return camera.kind === 'push' ? 'lean' : 'walk';
+  if (isYou(plan)) {
+    // They may turn to every side while they walk, so it counts how long they walk, and whether that is backwards.
+    const walks = plan.you.walks.map((w) => ({ back: !!w.back, long: Math.min(to, w.to) - Math.max(from, w.from) })).filter((w) => w.long > 0.5).sort((p, q) => q.long - p.long);
+    return walks.length ? (walks[0].back ? 'back' : 'walk') : Math.abs(yaw) >= 12 ? 'over' : 'stand';
+  }
+  if (z >= 0.35) return plan.camera.kind === 'push' ? 'lean' : 'walk';
   if (z <= -0.35) return 'back';
   if (y <= -0.3) return 'kneel';
   if (Math.abs(yaw) >= 6) return 'over';
@@ -105,13 +115,18 @@ export function cameraIn(camera, from, to, seconds) {
 
 // ---------- What is where ----------
 const WHERE = [[0.36, 'on the left'], [0.64, 'in front of me'], [Infinity, 'on the right']];
-const metres = (far) => (far < 1.3 ? 'an arm\'s length away' : `about ${Math.round(far)} metres away`);
-function placed(scene, thing, t) {
-  const at = thingAt(thing, t);
-  const eyes = eyesAt(scene.camera, t, scene.seconds);
-  const p = toPictureFrom(scene.view, eyes, at, ASPECT);
-  const top = p.y - highAt(scene.view, at.tall, Math.max(0.35, p.away));
-  return { ...at, x: p.x, high: Math.min(1, p.y) - Math.max(0, top), away: Math.max(0.35, p.away), there: seenAt(thing, t) > 0.5 && p.x > -0.05 && p.x < 1.05 && p.y > 0 && top < 1 && at.far - eyes.z > 0.2 };
+const metres = (far) => (far < 1.3 ? 'an arm\'s length away' : far < 1.5 ? 'about a metre away' : `about ${Math.round(far)} metres away`);
+function placed(plan, kit, thing, t) {
+  const at = whereOf(plan, thing, t);
+  const eyes = eyesOf(plan, t);
+  const p = toPictureFrom(plan.view, eyes, at, ASPECT);
+  const top = p.y - highAt(plan.view, at.tall, Math.max(0.35, p.away));
+  // some: whether any of it is in the picture. Whoever walks up to a car has only a part of it before them, so for a viewer with legs that counts.
+  const half = (focal(plan.view) * widthOf(kit?.[thing.asset], at.tall, at.facing ?? thing.look?.facing)) / (2 * Math.max(0.35, p.away) * ASPECT);
+  const [left, right] = [Math.max(0, p.x - half), Math.min(1, p.x + half)];
+  const some = seenAt(thing, t) > 0.5 && right - left > 0.02 && p.y > 0 && top < 1 && p.away > 0.05;
+  const middle = seenAt(thing, t) > 0.5 && p.x > -0.05 && p.x < 1.05 && p.y > 0 && top < 1 && at.far - eyes.z > 0.2;
+  return { ...at, x: isYou(plan) ? (left + right) / 2 : p.x, high: Math.min(1, p.y) - Math.max(0, top), away: Math.max(0.35, p.away), some, there: isYou(plan) ? some : middle };
 }
 const stands = (kit, thing, t) => (/sits/.test(doing(labelOf(kit, thing, actsAt(thing, t).clip))?.[1] ?? '') ? 'sits' : kindOf(kit, thing) === 'prop' ? 'is' : 'stands');
 
@@ -130,29 +145,68 @@ function callers(kit, things, described) {
   }));
 }
 
+// ---------- What the hands of the viewer do ----------
+// The steps of the viewer that fall into a part of the scene, as sentences: [{ t, text }]. name: how something is called, or nothing for a spot on the
+// ground. The one moment of a step that counts is the one in which the hand closes or opens. A step that only begins at the end of this part is begun, and
+// the next clip goes on with it.
+function handsIn(plan, name, from, to) {
+  const said = [];
+  for (const { what, from: begins, to: ends, hand: which = 'right', a, thing, goal, at } of stepsOf(plan, plan.list ?? [])) {
+    if (ends <= from + 0.15 || begins >= to - 0.3) continue;
+    const [is, where, hand] = [name(thing), name(goal), `The viewer's ${which} hand`];
+    const say = (text) => { said.push({ t: Math.max(from, begins), text }); };
+    const soon = at >= to - 0.1; // only begun in this part
+    if (what === 'walk') say(where ? `The viewer walks up to ${where}.` : 'The viewer walks a few steps forward.');
+    else if (what === 'back') say('The viewer takes a slow step back.');
+    else if (what === 'look' && a.at === 'feet') say('The viewer looks down at the own shoes.');
+    else if (what === 'look' && where) say(`The viewer looks at ${where}.`);
+    else if (what === 'wave') say(`${hand} waves${where ? ` at ${where}` : ''} at the edge of the picture.`);
+    else if (what === 'touch') say(`${hand} comes to rest softly on ${where}.`);
+    else if (what === 'starts') say(`The engine of ${is} starts.`);
+    else if (!['take', 'put', 'give'].includes(what) || at < from) continue; // the others do it, or it was done before
+    else if (what === 'take') say(`${hand} reaches down to ${is}${soon ? '' : ', closes around it and lifts it up'}.`);
+    else if (what === 'put') say(soon ? `${hand} goes down to the ground with ${is}.` : `${hand} sets ${is} down on the ground and lets go of it.`);
+    else if (soon) say(`${hand} holds ${is} out to ${where}.`);
+    else say(a.then === 'stays' ? `${hand} holds ${is} out to ${where}, who takes it.` : `${hand} puts ${is} into ${where}, and then the hand is empty.`);
+  }
+  return said;
+}
+
 // ---------- All of it ----------
-// video: { kit }. scene: a cleaned composite. from, to: the part of it that one clip shows, in seconds. described: see callers.
-export function inWords({ kit }, scene, { from = 0, to = scene.seconds, described = {}, place = '' } = {}) {
+// video: { id, kit }. scene: a cleaned composite. from, to: the part of it that one clip shows, in seconds. described: see callers.
+export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds, described = {}, place = '' } = {}) {
+  // What the viewer does to things is worked into them, so everything below reads it off the same way.
+  const plan = scene.camera?.kind === 'you' ? { ...planOf({ id, kit }, scene), list: scene.you?.does ?? [] } : scene;
   const middle = (from + to) / 2;
-  const there = scene.things.map((thing) => ({ thing, at: placed(scene, thing, from), later: placed(scene, thing, middle), end: placed(scene, thing, to - 0.01) })).filter(({ at, later, end }) => at.there || later.there || end.there);
+  // In which hand of the viewer it is.
+  const held = (thing, t) => (isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id && t >= h.from && t < (h.to ?? Infinity)) ? whereOf(plan, thing, t).held : null);
+  const there = plan.things.map((thing) => ({ thing, at: placed(plan, kit, thing, from), later: placed(plan, kit, thing, middle), end: placed(plan, kit, thing, to - 0.01) })).filter(({ thing, at, later, end }) => at.there || later.there || end.there || held(thing, from));
   // Whoever is largest in the picture is the one that it is about.
   const large = (x) => Math.max(x.at.there ? x.at.high : 0, x.later.there ? x.later.high : 0, x.end.there ? x.end.high : 0);
   const characters = there.filter(({ thing }) => kindOf(kit, thing) === 'character').sort((a, b) => large(b) - large(a));
   const others = there.filter(({ thing }) => kindOf(kit, thing) !== 'character').sort((a, b) => large(b) - large(a));
   const [main] = characters;
-  const called = callers(kit, [...characters, ...others].map((x) => x.thing), described);
+  const seenHere = [...characters, ...others].map((x) => x.thing);
+  const called = callers(kit, [...seenHere, ...(isYou(plan) ? plan.things.filter((x) => !seenHere.includes(x)) : [])], described);
 
-  const seen = [...characters, ...others].filter((x) => x.at.there).map(({ thing, at }) => {
+  const seen = [...characters, ...others].filter((x) => x.at.there || held(x.thing, from)).map(({ thing, at }) => {
     const where = WHERE.find(([most]) => at.x < most)[1];
+    if (held(thing, from)) return `${capital(nameOf(kit, thing))} is in my ${held(thing, from)} hand${at.there ? '' : ', below the edge of the picture'}.`;
     return `${capital(nameOf(kit, thing))} ${stands(kit, thing, from)} ${where}, ${metres(at.away)}.`;
   });
   const visual = [...(seen.length ? seen : ['Nobody is in the picture yet.']), place && `The place: ${place.replace(/[.\s]+$/, '')}.`].filter(Boolean).join(' ');
 
   const said = [];
+  const mine = handsIn(plan, (id) => called.get(id) ?? null, from, to);
   let direct = { who: main ? kit?.[main.thing.asset]?.from?.id ?? '' : 'nobody', face: 'calm', then: 'calm', body: 'still' };
-  for (const { thing } of [...characters, ...others]) {
-    const { way, all } = deeds(kit, thing, from, to);
+  for (const { thing, end } of [...characters, ...others]) {
     const who = called.get(thing.id);
+    if (isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id)) {
+      // What the hands of the viewer do with it is said there. In between it only has to stay in the hand.
+      if (held(thing, from) && held(thing, to - 0.01) && !mine.some((m) => m.text.includes(who))) mine.push({ t: from, text: `The viewer's ${held(thing, from)} hand holds ${who} the whole time.` });
+      continue;
+    }
+    const { way, all } = deeds(kit, thing, from, to, !end.some);
     const sees = seesSince(kit, thing, to - 0.05);
     const notices = sees > from + 0.05 && seesSince(kit, thing, from) === null;
     if (thing !== main?.thing) {
@@ -175,6 +229,7 @@ export function inWords({ kit }, scene, { from = 0, to = scene.seconds, describe
     if (direct.eyes === 'same' && kit?.[thing.asset]?.figure && Math.abs(facingAt(thing, from)) < 25 && !way.goes) direct.eyes = 'me';
   }
   // late: who only comes into the picture later. A video model that sees the first picture alone can't know how they look.
-  const late = there.filter((x) => !x.at.there).map(({ thing }) => nameOf(kit, thing));
-  return { visual, motion: said.join(' '), direct: cleanDirect({ ...direct, camera: cameraIn(scene.camera, from, to, scene.seconds) }), late };
+  const late = there.filter((x) => !x.at.there && !held(x.thing, from)).map(({ thing }) => nameOf(kit, thing));
+  const motion = [...mine.sort((a, b) => a.t - b.t).map((m) => m.text), ...said].join(' ');
+  return { visual, motion, direct: cleanDirect({ ...direct, camera: cameraIn(plan, from, to) }), late };
 }

@@ -5,7 +5,7 @@
 // The scene that it was made from is never touched, because this only ever works on a copy.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanScene } from '../../public/composite/plan.js';
+import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { secondsOf, stillAt } from '../composite/film.js';
 import { layScenes } from '../composite/sound.js';
 import { placeAsSet } from '../direct.js';
@@ -17,6 +17,7 @@ import { cleanFrame, setBase } from '../scene-maker.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { makeLooks } from './looks.js';
+import { doneBy } from './steps.js';
 import { drawTwin } from './twin.js';
 import { inWords } from './words.js';
 
@@ -26,7 +27,8 @@ const short = (id) => id.replaceAll('-', '').slice(0, 8);
 // ---------- How long ----------
 // A clip can only be so long, so a longer scene becomes several that go on from each other: [{ from, to }].
 export const cutIn = (seconds, most = LIMITS.maxDuration) => { const n = Math.max(1, Math.ceil(seconds / most - 0.02)); return Array.from({ length: n }, (_, i) => ({ from: round((seconds * i) / n), to: round((seconds * (i + 1)) / n) })); };
-// Leaves only the first seconds of a video of own files. A walk of the viewer goes on at the same speed, and not the whole way in less time.
+// Leaves only the first seconds of a video of own files. A walk of the viewer goes on at the same speed, and not the whole way in less time. Of a list of
+// what they do, only that stays for which there is time, see steps.js.
 const LEAST = 2; // seconds: less of a scene than that is no scene
 export function shorten(project, seconds) {
   let left = seconds;
@@ -39,6 +41,11 @@ export function shorten(project, seconds) {
       const { camera } = c;
       const go = camera.go ?? { walk: 1.5, push: 1 }[camera.kind];
       if (go !== undefined) camera.go = round((go * left) / long);
+      if (camera.kind === 'you' && c.you?.does.length) {
+        const does = doneBy(planOf(project, c), c.you.does, left);
+        if (!does.length && keeps.length) break; // no time for anything
+        c.you.does = does.length ? does : c.you.does.slice(0, 1);
+      }
       if (camera.kind === 'turn') camera.b = round((camera.a ?? -8) + (((camera.b ?? 8) - (camera.a ?? -8)) * left) / long);
       s.composite = cleanScene({ ...c, seconds: left });
       s.durationSec = left;

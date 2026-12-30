@@ -128,6 +128,7 @@ export function whyNotVary(id, project, more = {}) {
   if (project && isComposite(project.options) && (id === 'style' || id === 'length')) return id === 'style' ? 'Your own files are shown as they are, so there is no other style of them.' : 'How long this scene is belongs to the movement in it. Change it where you put it together.';
   if (id === 'style' && project?.scenes.some((s) => s.start === 'mine')) return 'These scenes begin with a picture that is given, so there is no other style of them.';
   if (v.moves && project?.scenes.some((s) => s.end === 'mine')) return 'These scenes end on a picture that is given, so the camera has to go there.';
+  if (v.moves && project?.scenes.some((s) => s.composite?.camera?.kind === 'you')) return 'In these scenes you do something yourself, and the camera is your own eyes. So there is no other one.';
   if (v.moves && project?.scenes.some((s) => s.guide)) return 'These scenes follow a movement, and the camera belongs to it. Compare how the movement is given instead.';
   if (v.moves && !(project ? project.scenes.every((s) => s.plan || s.composite || (isScenes(project.options) && s.direct)) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';
   if (v.planned && !(project ? project.scenes.every((s) => s.plan) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';

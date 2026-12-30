@@ -1,5 +1,5 @@
 // A small library of somebody's own characters, for the tests: Moss is made of boxes and Pebble is a smaller one of the same kind, Elias and Fern are flat
-// drawings, Wren and Robin are flat too and can move their eyes, Betsy is an old cart, and then there are a lamp and a hill. All of them are drawn here.
+// drawings, Wren and Robin are flat too and can move their eyes, Betsy is an old cart, and then there are a lamp, a red can and a hill. All of them are drawn here.
 // The app runs beside it, with stand-ins for the AI models.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -99,6 +99,7 @@ export async function ownLibrary(t, answer = {}) {
     robin: () => withEyes('Robin', [70, 130, 120]),
     betsy: () => bring(shape('Betsy.glb', cart()), 'vehicle'),
     lamp: () => bring(painted('Old lamp.png', 80, 240, (x, y) => (Math.hypot(x - 40, (y - 35) * 1.1) < 28 ? [250, 220, 140, 255] : Math.abs(x - 40) < 5 && y > 60 ? [60, 60, 70, 255] : CLEAR)), 'prop'),
+    can: () => bring(painted('Red can.png', 600, 800, (x, y) => ((y > 170 && y < 790 && x > 40 && x < 560) || (y > 20 && y < 190 && x > 130 && x < 470 && !(y > 70 && y < 150 && x > 190 && x < 410)) ? [196, 44, 36, 255] : CLEAR)), 'prop'),
     hill: () => bring(painted('Hill.png', 540, 960, (x, y) => (y < 432 ? [110, 150, 210, 255] : Math.abs(x - 270) < 20 + (y - 432) / 3 ? [180, 140, 100, 255] : [70, 110, 60, 255])), 'place'),
   };
   // Two pictures that show how somebody looks, which the picture model needs. Nothing is in them but a colour.
