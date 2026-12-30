@@ -61,7 +61,7 @@ export function part(props, draw) {
 const CREDITS = 18; // for a second of a video, with the directions for the voice
 export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the pictures.';
 export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
-const planTakes = (plan, credits) => `That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.`;
+export const planTakes = (plan, credits) => `That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.`;
 export const voiceWords = (plan, mode, on, credits) => (plan.silent.includes(mode) ? 'Nobody speaks in it, only the words are on the screen. That is how you saved the settings for this kind of video.'
   : !plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on && plan.names[mode] ? `${plan.names[mode]} from your ElevenLabs plan speaks. ${planTakes(plan, credits)}` : 'The free voice of this Mac speaks. It uses no credits.');
 // The same for the versions of a finished video. says: who has to say something new, see saysAgain in src/lab/index.js.

@@ -6,8 +6,8 @@
 //   and every rule that the scene breaks already as it was put together, see direction.js
 // What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
 import path from 'node:path';
-import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { filmToSee, saidOf } from '../animate/along.js';
+import { planNow } from '../approval/does.js';
 import { secondsOf } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
 import { stateOf } from '../review.js';
@@ -128,7 +128,7 @@ export function scenesNow(project) {
     const rows = [...broken.filter((r) => r.scene === scene.id).map(({ scene: _, ...r }) => r), ...rowsOf(i, clip, i ? currentClip(project, project.scenes[i - 1]) : null)];
     return {
       scene: scene.id, n: i + 1, name: scene.title || `Scene ${i + 1}`, state: !clip ? (project.media?.[scene.id]?.clips?.length ? 'changed' : 'new') : said === 'kept' ? 'kept' : said === 'wrong' ? 'wrong' : 'look',
-      file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planOf(project, cleanScene(scene.composite)).seconds : scene.durationSec,
+      file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planNow(project, scene).seconds : scene.durationSec,
     };
   });
 }

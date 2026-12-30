@@ -8,13 +8,15 @@
 // "stranded": somebody sits in a vehicle that has run out of fuel. The viewer gets out of their own car, walks over, picks up a can and fills it up. The one in
 // the vehicle never moves, except for one glance to the side, and drives off.
 import { narrowInWords } from '../../public/composite/check.js';
-import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { cleanScene } from '../../public/composite/plan.js';
 import { eyesSeen, narrowAt } from '../../public/composite/seen.js';
 import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
-import { currentClip } from '../media.js';
+import { planNow } from '../approval/does.js';
+import { fitsIn } from '../composite/words.js';
+import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
-import { isComposite } from '../storyboard.js';
+import { fingerprint, isComposite } from '../storyboard.js';
 
 const once = (n) => Math.round(n * 10) / 10;
 const large = (text) => text[0].toUpperCase() + text.slice(1);
@@ -46,7 +48,7 @@ const nameIn = (project, id) => { const asset = project.kit?.[id]; return (asset
 function playedIn(project) {
   let from = 0;
   return project.scenes.filter((s) => s.composite).map((scene) => {
-    const plan = planOf(project, cleanScene(scene.composite));
+    const plan = planNow(project, scene);
     const one = { scene, n: project.scenes.indexOf(scene) + 1, plan, from, seconds: plan.seconds };
     from += plan.seconds;
     return one;
@@ -212,8 +214,9 @@ function planned(project, direction, rule) {
   // The words, in the order of the scenes.
   const lines = scenes.map((s) => ({ s, text: (s.scene.narration ?? '').trim() })).filter((l) => l.text);
   const twice = lines.filter((l, i) => lines.findIndex((x) => plain(x.text) === plain(l.text)) < i);
+  const hurried = lines.filter((l) => fitsIn(project, l.s.scene) === false); // the voice still speaks while the next thing happens, see composite/words.js
   if (!lines.length) for (const id of ['lines', 'silence']) open(id, 'There are no words yet.');
-  else answer('lines', twice.map((l) => say(l.s, 0, `You say "${l.text}" a second time.`)), `${lines.length === 1 ? 'One scene has' : `${lines.length} scenes have`} words, and no line comes twice.`);
+  else answer('lines', [...twice.map((l) => say(l.s, 0, `You say "${l.text}" a second time.`)), ...hurried.map((l) => say(l.s, 0, `Your words in scene ${l.s.n} take longer than the time they have there.`))], `${lines.length === 1 ? 'One scene has' : `${lines.length} scenes have`} words, and no line comes twice.`);
   return Object.fromEntries(Object.entries(answers).filter(([id]) => rule[id]));
 }
 const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -269,7 +272,7 @@ export function glanceSeen(plan, thing, { from, to }) {
 export function glancesIn(project, scene) {
   const direction = directionOf(project);
   if (!direction?.driver || !scene.composite) return [];
-  const plan = planOf(project, cleanScene(scene.composite));
+  const plan = planNow(project, scene);
   return plan.things.filter((x) => x.asset === direction.driver).flatMap((thing) => asideIn(thing, plan.seconds).map((l) => ({ ...l, seen: glanceSeen(plan, thing, l) })));
 }
 // What is not where it was when one scene goes over into the next: sentences.
@@ -313,10 +316,24 @@ function same(answers, project, scenes, { driver, vehicle, fuel }, answer, open)
   return answer('same', items, `Every scene uses the same ${known.length === 1 ? 'file' : `${known.length} files`} of yours: ${list(known.map((id) => nameIn(project, id)))}.`);
 }
 
+// The same as planned(). It takes about a tenth of a second for seven scenes, and the page asks again and again. So what came out of it last is kept for a video,
+// for as long as nothing that it is made of is another one: its scenes, its files, its words with the voice that says them, and its direction.
+const worked = new Map(); // id of the video: { of, answers }
+function plannedNow(project, direction) {
+  const of = fingerprint(direction, project.kit, project.options.captions, project.scenes.map((s) => [s.id, s.composite, s.narration, currentSpeech(project, s)?.seconds]));
+  const last = worked.get(project.id);
+  const answers = last?.of === of ? last.answers : planned(project, direction, DIRECTIONS[direction.id].rules);
+  worked.delete(project.id);
+  worked.set(project.id, { of, answers });
+  if (worked.size > 8) worked.delete(worked.keys().next().value); // the one that nobody has asked about for the longest time
+  return structuredClone(answers);
+}
+
 // Whether its last scene is there, so that all of them can be joined: the one in which it drives away.
 export function hasItsEnd(project) {
-  if (!directionOf(project)) return false;
-  return isPlayed(project) ? doesIn(playedIn(project), 'drives').length > 0 : (project.direction.planned.drives?.state ?? 'open') !== 'open';
+  const direction = directionOf(project);
+  if (!direction) return false;
+  return ((isPlayed(project) ? plannedNow(project, direction) : direction.planned).drives?.state ?? 'open') !== 'open';
 }
 
 // ---------- In the finished film ----------
@@ -373,7 +390,7 @@ export function takenOver(project) {
   const direction = directionOf(project);
   if (!direction || !isPlayed(project)) return direction;
   const all = [direction.driver, direction.vehicle, direction.fuel].filter(Boolean);
-  return { ...direction, names: Object.fromEntries(all.map((id) => [id, nameIn(project, id)])), planned: planned(project, direction, DIRECTIONS[direction.id].rules) };
+  return { ...direction, names: Object.fromEntries(all.map((id) => [id, nameIn(project, id)])), planned: plannedNow(project, direction) };
 }
 // The app moves somebody's files exactly as planned. The video AI may do something else, so what was right in the plan is for a person to look at. The words
 // and the voice are still laid over it by the app itself.
@@ -386,7 +403,7 @@ export function checkDirection(project, report = null) {
   const direction = directionOf(project);
   if (!direction) return null;
   const { name, rules } = DIRECTIONS[direction.id];
-  const now = isPlayed(project) ? planned(project, direction, rules) : asPlanned(direction.planned);
+  const now = isPlayed(project) ? plannedNow(project, direction) : asPlanned(direction.planned);
   const then = report ? seenIn(project, direction, report.evidence, report.findings) : {};
   return { id: direction.id, name, rules: Object.entries(rules).map(([id, text]) => {
     // What is wrong in the scenes is wrong, also when the film was made before that.

@@ -570,6 +570,15 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .film-scenes .kept .story-n { border-color: var(--accent); color: var(--accent); }
 .film-scenes .next .story-n { border-color: var(--accent); background: var(--accent); color: #000; }
 .film-scenes .wrong .story-n { border-color: var(--orange); color: var(--orange); }
+/* What a voice has said: every line with its sound beside it, so that a short film's lines are all seen at once. The buttons stay in sight. */
+.said-lines { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.said-lines > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.7rem; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--line); }
+.said-lines p { margin: 0; }
+.said-lines audio { width: 220px; height: 34px; }
+.said-lines .row { grid-column: 2 / -1; margin: 0.3rem 0; scroll-margin-bottom: 5.6rem; } /* above the buttons that stay in sight */
+.said-lines .row input { flex: 1; min-width: 12rem; margin: 0; }
+.said-lines + .row { position: sticky; bottom: 0; margin: 0; padding: 0.7rem 0 0.2rem; background: var(--card); }
+@media (max-width: 800px) { .said-lines > li { grid-template-columns: auto minmax(0, 1fr); } .said-lines > li > * { grid-column: 2; justify-self: start; } .said-lines .story-n { grid-column: 1; } }
 .pilot-work p { margin: 0.4rem 0 0; }
 .pilot-work .between { flex-wrap: wrap; }
 .make-one textarea { background: var(--card); }

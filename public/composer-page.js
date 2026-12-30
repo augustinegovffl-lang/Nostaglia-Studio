@@ -9,12 +9,13 @@ import { guessCap } from './composite/cap.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
 import { CAMERAS, clamp, focal, RAD, seenAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } from './composite/moves.js';
-import { cleanScene, farOf, joinFilm, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
+import { cleanScene, farOf, joinFilm, letGo, planOf, widthOf } from './composite/plan.js';
 import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
+import { hasTime, looksOf, secondsToSay, timed } from './composite/spoken.js';
 import { goesOn, inTime, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
-import { firstPart, secondsToSay, youPart } from './composer-you.js';
+import { youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
@@ -96,7 +97,7 @@ export function composerPage(box, hooks) {
     const before = JSON.stringify(s.composite);
     const draft = structuredClone(s.composite);
     fn(draft);
-    const after = fit(cleanScene(draft));
+    const after = fit(cleanScene(draft), looksOf(cleanScene(draft)) === looksOf(s.composite));
     if (JSON.stringify(after) === before) return;
     const steps = past.get(s.id) ?? { back: [], on: [] };
     if (!hold || grip !== `${s.id} ${hold}`) steps.back.push(before);
@@ -121,18 +122,13 @@ export function composerPage(box, hooks) {
     say();
     soonHeard();
   }
-  // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words.
-  function fit(s) {
-    if (s.camera.kind !== 'you' || !s.you?.does.length) return s;
-    const long = project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration);
-    for (const a of s.you.does) if (a.what === 'say') {
-      if (long) a.seconds = two(long + 0.2); else delete a.seconds;
-      if (a.upTo && scene().narration?.trim()) a.upTo = firstPart(scene().narration);
-    }
-    return { ...s, seconds: clamp(Math.ceil(planOf(project(), s).you.seconds * 10) / 10, 1, MOST_SECONDS) };
-  }
+  // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
+  // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it.
+  const wordsNow = () => ({ words: scene().narration, long: project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration) });
+  const isFinished = () => !!project().shots?.[scene().id]?.ready;
+  const fit = (s, stays = false) => (stays && isFinished() && hasTime(project(), s, wordsNow()) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
-  function refit() { const s = scene(); const after = fit(cleanScene(s.composite)); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
+  function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
   // The cap on the tank of a vehicle, and how whoever sits in it is seen from beside it, are the same in all scenes, so that nothing changes where one goes on
   // from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
@@ -1216,7 +1212,9 @@ export function composerPage(box, hooks) {
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
-    // With version C of the movement test the video AI can film the scenes, see src/animate/along.js. The window of the Autopilot asks for that.
+    // Then their words get a voice, see src/autopilot/lines.js. The window of the Autopilot asks for that, and says before whose voice it is and what it takes.
+    if (project().openLines) return said('You said yes to every scene. Now your words need a voice. You see first whose voice it is and what it takes, and afterwards you hear every line.', button('Go on', toPilot({}), { class: 'big primary', disabled: busy }));
+    // With version C of the movement test the video AI can film the scenes, see src/animate/along.js. That window asks for this too.
     const canFilm = project().steps?.movement === 'c';
     return done ? said('Your film shows all scenes as you said yes to them.') : said(canFilm ? 'You said yes to every scene. Next you see whether the video AI can film them the way you chose in the movement test. You can also have them joined as they are.'
       : 'You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button(canFilm ? 'Go on' : 'Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
