@@ -31,7 +31,15 @@ function inOrder({ text, pieces = [] }) {
     return all;
   }, []);
 }
-const direction = (say) => (say ? `[${say.replace(/[[\]]/g, '')}] ` : '');
+// What the voice gets for a line: the note about how to say it, right before the words. In "gentle, then warm" the second half is for what comes after the first
+// sentence, because a note counts for the words that follow it.
+const FIRST = /^(.*?[^.…\s](?:[!?]+|\.)["'”’)]*)\s+(\S.*)$/s; // three dots are no end of a sentence
+export function asked({ say = '', text }) {
+  const note = (how) => `[${how.replace(/[[\]]/g, '').trim()}] `;
+  const [, now, later] = /^(.+?),? (?:and )?then (.+)$/is.exec(say) ?? [];
+  const [, first, rest] = (later && FIRST.exec(text)) || [];
+  return rest ? `${note(now)}${first} ${note(later)}${rest}` : say ? note(say) + text : text;
+}
 
 // lines: all lines of the video in order, [{ text, say, pieces, file, notes }], with pieces from delivery.js. Saves the sound of every
 // line that is missing in its file, and { seconds, words, rest, db, pace } in its notes. voice: { id, name }. pace: words a second it
@@ -51,7 +59,7 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
   const letters = take.replace(/mp3$/, 'json');
   if (units.length) {
     // The take is kept until it is cut, so when only the cutting goes wrong it isn't paid for twice.
-    if (!isKept({ file: take, notes: letters })) await perform(units.map((u) => direction(u.say) + u.text).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively, notes: letters });
+    if (!isKept({ file: take, notes: letters })) await perform(units.map(asked).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively, notes: letters });
     const made = JSON.parse(fs.readFileSync(letters, 'utf8'));
     credits = made.credits ?? 0; // also for one that was asked for before, and is only cut now
     const texts = units.map((u) => u.text);
@@ -79,6 +87,8 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
     fs.rmSync(played, { force: true });
   }
   const cuts = times.length ? cutsOf(sound, times) : [];
+  const spoken = cuts.map((cut) => partOf(sound, cut));
+  const heardOf = calm ? heardWell(spoken) : spoken;
   const [least, most] = REST[calm ? 'calm' : 'quick'];
   for (const { line, parts } of all) {
     const words = [];
@@ -98,7 +108,7 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
         const move = at - cuts[i].from / RATE;
         const mine = heard.filter((w) => w.start >= times[i].start - 0.001 && w.end <= times[i].end + 0.001).map((w) => ({ ...w, start: w.start + move, end: w.end + move }));
         words.push(...matchWords(wordsOf(spokenOnly(p.text)), mine, at, at + long));
-        sounds.push(partOf(sound, cuts[i]));
+        sounds.push(heardOf[i]);
         rest = cuts[i + 1] ? (cuts[i + 1].from - cuts[i].to) / RATE : most;
         at += long;
       }
@@ -119,6 +129,20 @@ export function tidyLines(dir, used) {
   const old = fs.readdirSync(dir).filter((f) => f.endsWith('.wav') && !used.has(f.slice(0, -4)))
     .map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at);
   for (const { f } of old.slice(Math.max(0, KEEP - used.size))) for (const ending of ['.wav', '.json']) fs.rmSync(path.join(dir, f.replace('.wav', ending)), { force: true });
+}
+
+// Somebody who tells a story calmly may say one line almost without a voice, and then the wind and whatever goes on around them is louder. So none is much softer
+// than the usual one. It still sounds like a quiet one, because a voice is another one when it is held back.
+const SOFTEST = 5; // dB
+export function heardWell(lines) {
+  const loud = lines.map(loudOf);
+  const usual = [...loud].sort((a, b) => a - b)[Math.floor(loud.length / 2)];
+  return lines.map((x, i) => {
+    const more = usual - SOFTEST - loud[i];
+    if (!(more > 0)) return x;
+    const gain = Math.min(10 ** (more / 20), 0.85 / x.reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6));
+    return x.map((v) => v * gain);
+  });
 }
 
 // How loud somebody speaks, in dB, without the silences.

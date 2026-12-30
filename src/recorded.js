@@ -7,6 +7,9 @@ const db = (v) => 10 ** (v / 20);
 const smooth = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
 const [SOFT, OUT] = [0.3, 0.25]; // how long a background takes to come and go, and a sound that is cut off, in seconds
 
+// It has stepped back when the first word is said, and comes again after the last one.
+const stepsBack = ({ from, to, by }, t) => 1 - (1 - db(-by)) * smooth((t - from) / OUT + 1) * smooth((to - t) / OUT + 1);
+
 // The same sound with less of what lies above that many Hz. What goes on and on still flows from its end into its beginning.
 export const dull = (x, channels, hz) => {
   const out = Float32Array.from(x);
@@ -43,9 +46,10 @@ function through(sides, keys) {
 // loops: [{ name, gain, at, to, from, wide, soft }]  a background from second `at` to second `to` of the film, or all the time. from: where in
 //                                                 the recording it begins, so that a clip can go on from the one before. wide: false for
 //                                                 what sounds from one spot, such as a clock, which would tick twice as often. soft: as for hits
-// hits:  [{ name, at, gain, pan, pitch, lasts, soft }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
+// hits:  [{ name, at, gain, pan, pitch, lasts, soft, back }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
 //                                                 lasts: the seconds after which it has faded out. soft: above how many Hz it gets
-//                                                 quieter and quieter, such as a step on grass
+//                                                 quieter and quieter, such as a step on grass. back: { from, to, by }, it steps
+//                                                 back by so many dB while somebody talks
 // ready: [{ sides, at, gain }]                    a sound that is already there for both ears, such as something that drives past
 // inside: how much of all that gets into the car in which the viewer sits, see through. What has `near: true` is in there with them.
 // fades: [{ from, to, comes }]                    everything gets quieter from one second to the other, until nothing is left, or comes out of nothing
@@ -77,7 +81,7 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
       for (const c of [0, 1]) mix[c][i] += x[((start + i - begin + c * apart) % long) * channels + (channels > 1 ? c : 0)] * much;
     }
   }
-  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity, soft = null, near = false } of hits) {
+  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity, soft = null, near = false, back = null } of hits) {
     const to = near ? beside : mix;
     const { x, channels } = await load(name, soft);
     const long = x.length / channels;
@@ -89,7 +93,7 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
       const left = lasts - (i / RATE - begin);
       if (k >= long - 1 || left <= 0) break;
       // One that began before the film does comes in softly.
-      const much = (begin < 0 ? smooth(i / (0.03 * RATE)) : 1) * (left < OUT ? smooth(left / OUT) : 1);
+      const much = (begin < 0 ? smooth(i / (0.03 * RATE)) : 1) * (left < OUT ? smooth(left / OUT) : 1) * (back ? stepsBack(back, i / RATE) : 1);
       for (const c of [0, 1]) {
         const s = channels > 1 ? c : 0;
         to[c][i] += (x[k * channels + s] * (k + 1 - p) + x[(k + 1) * channels + s] * (p - k)) * sides[c] * much;

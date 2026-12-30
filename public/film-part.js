@@ -29,6 +29,11 @@ function whoSays({ lines, open, by, plan, credits, left, why, offline, other, jo
   return [what, plan ? `${by} from your ElevenLabs plan says ${them}${all && open.length > 1 ? ' in one go, so that the feeling runs through' : ''}. ${planTakes({ left }, credits)}` : `${by} says ${them}. That is a free voice on this Mac, so it uses no credits.`];
 }
 
+// What the voice is told about how to say them, for whoever wants to read that before it speaks.
+const toldHow = ({ lines, open, by }) => el('details', {}, [el('summary', { textContent: `How ${by} is asked to say ${open.length === 1 ? 'it' : 'them'}` }), el('ol', { class: 'said-lines' }, lines.filter((l) => open.includes(l.n)).map((l) => el('li', {}, [
+  el('span', { class: 'story-n', textContent: l.n, title: `Scene ${l.n}` }), el('div', {}, [el('p', { textContent: `"${l.text}"` }), hint(l.how ? upper(l.how) : 'As the voice thinks best')]),
+])))]);
+
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
 const ORDER = ['found', 'open', 'fine'];
 export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map(({ state, text, at }) => ({ level: state === 'found' ? 'warn' : 'info', text: `${MARK[state]} ${text}${state === 'found' && at && !/\bseconds?\b/.test(text) ? ` At ${at} s.` : ''}` }));
@@ -78,6 +83,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
           : why || waits || stuck ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
       shoots ? hint(takes(next.minutes)) : null,
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
+      speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,
       next?.does === 'join' && !voice ? hint('Nobody says anything in it yet. If you want to, write your words into the scenes first, under "What you say".') : null,
       // Whoever wants to know early what the video AI makes of a scene, or wants it after all.
       !why && !shoots && !said && !films?.busy && films?.open.length ? button(DOES.film({ n: films.open[0] }), () => shoot(scenes[films.open[0] - 1].scene), { class: 'text' }) : null,

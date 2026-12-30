@@ -82,7 +82,8 @@ export function stepsOf(camera, seconds) {
 const START = 0.9; // seconds from the engine that is turned on to the wheels that turn
 const RUNS = 0.5; // seconds after which it runs
 const idle = 0.82;
-const TYRES = -1; // dB, beside the engine at 2
+// An engine is clearly louder than the wind while it is near, and gets lost in it when it is about forty metres away. How loud each of its recordings is, in dB.
+const [ENGINE, STARTS, TYRES] = [10, -1, 4];
 const FADES = 3.4; // seconds in which an engine fades away behind the top of a hill. The empty place is seen for a little longer, with only the wind in it
 // When an engine is heard: { from, to, starts }. starts: the moment at which it is turned on, when it stood there before.
 export function engineOf(thing, asset, seconds) {
@@ -105,6 +106,7 @@ const heardFrom = (plan, thing, t) => {
 };
 
 const HANDS = 4; // dB that what the viewer does with their hands is louder than its recording
+const WHILE_TALKING = 9; // dB that what runs on in their hands steps back while they say something, so that quiet words are heard too
 
 // ---------- In the viewer's own car ----------
 // How much of what is out there gets in, from 0 with the door closed to 1: [[t, much], ...]. The first gap of the door lets most of it in.
@@ -122,10 +124,10 @@ function letIn(plan) {
 // ---------- All of it ----------
 const db = (v) => (v > 0 ? 20 * Math.log10(v) : -100);
 const round = (v, by = 1000) => Math.round(v * by) / by;
-// plan: from planOf. words: what is known about the place, for 'auto'.
+// plan: from planOf. words: what is known about the place, for 'auto'. talks: whether the viewer says anything in it.
 // Gives { loops, hits, moving, film, inside }: the lists for layRecordings in src/recorded.js, what goes by, whether the film itself is heard, and how
 // much of all that gets into the car of the viewer. near: a hit that is right beside them, also in there.
-export function soundsOf(plan, { words = '' } = {}) {
+export function soundsOf(plan, { words = '', talks = false } = {}) {
   const { place = 'auto', loud = 1, steps = 'grass', hits: own = [] } = plan.sound ?? {};
   const film = place === 'own' || (place === 'auto' && plan.background.speaks && !plan.background.hushed) ? { from: plan.background.from ?? 0, speed: plan.background.speed ?? 1, loop: plan.background.loop ?? 'once', gain: round(db(loud)) } : null;
   if (loud <= 0) return { loops: [], hits: [], moving: [], film: null, place };
@@ -176,10 +178,10 @@ export function soundsOf(plan, { words = '' } = {}) {
       const much = mix(0.6, 1, soft(clamp((rate - idle) / 0.35))) * there * (1 - 0.4 * behind);
       way.push({ at: round(now - engine.from), rate: round(rate), much: round(much), ...Object.fromEntries(Object.entries({ metres: metres + speed * late, ...from }).map(([k, v]) => [k, round(v, 100)])), ...(behind && { behind: round(behind) }) });
     }
-    moving.push({ id: thing.id, name: 'engine', from: round(engine.from), to: round(engine.to), gain: round(2 + db(loud), 10), way });
+    moving.push({ id: thing.id, name: 'engine', from: round(engine.from), to: round(engine.to), gain: round(ENGINE + db(loud), 10), way });
     // Its tyres, where the place has a dirt road: nothing as long as it stands, and more and faster the faster it goes.
     if (plan.background?.road && rolls.some((r) => r.much > 0.05)) moving.push({ id: `${thing.id} tyres`, name: 'tyres-dirt', from: round(engine.from), to: round(engine.to), gain: round(TYRES + db(loud), 10), way: way.map((w, i) => ({ ...w, ...rolls[i] })) });
-    if (engine.starts !== null) moving.push({ id: `${thing.id} starts`, name: 'engine-start', once: true, from: round(engine.starts), to: round(Math.min(engine.to, engine.starts + 2.4)), gain: round(-8 + db(loud), 10), way: [{ at: 0, rate: 1, much: 1, ...Object.fromEntries(Object.entries(heardFrom(plan, thing, engine.starts)).map(([k, v]) => [k, round(v, 100)])) }] });
+    if (engine.starts !== null) moving.push({ id: `${thing.id} starts`, name: 'engine-start', once: true, from: round(engine.starts), to: round(Math.min(engine.to, engine.starts + 2.4)), gain: round(STARTS + db(loud), 10), way: [{ at: 0, rate: 1, much: 1, ...Object.fromEntries(Object.entries(heardFrom(plan, thing, engine.starts)).map(([k, v]) => [k, round(v, 100)])) }] });
   }
   // What the viewer does with things is heard as well.
   if (isYou(plan)) for (const x of plan.you.sounds) {
@@ -187,7 +189,8 @@ export function soundsOf(plan, { words = '' } = {}) {
     if (x.near && x.t < plan.seconds) hits.push({ name: x.name, at: x.t, near: true, gain: round(HANDS + db(x.loud) + db(loud), 10), pan: x.pan });
     if (!who || who.sound === false || x.t >= plan.seconds) continue;
     const at = heardFrom(plan, who, x.t);
-    hits.push({ name: x.name, at: x.t, ...(x.lasts && { lasts: x.lasts }), gain: round(HANDS + db(x.loud) + db(loud), 10), pan: round(clamp(Math.sin(at.angle * RAD), -1, 1) * 0.45, 100) });
+    const says = talks && x.lasts && plan.you.does.find((d) => d.what === 'say' && d.from < x.t + x.lasts && d.to > x.t);
+    hits.push({ name: x.name, at: x.t, ...(x.lasts && { lasts: x.lasts }), ...(says && { back: { from: round(says.from), to: round(says.to), by: WHILE_TALKING } }), gain: round(HANDS + db(x.loud) + db(loud), 10), pan: round(clamp(Math.sin(at.angle * RAD), -1, 1) * 0.45, 100) });
   }
   for (const h of own) {
     const who = plan.things.find((x) => x.id === h.who);

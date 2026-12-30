@@ -13,6 +13,7 @@ process.env.NOSTALGIA_SCENES = '144x256x12x1';
 process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
 const { all } = await import('../src/autopilot/db.js');
 const { linesOf } = await import('../src/autopilot/lines.js');
+const { noteFor } = await import('../src/composite/how-said.js');
 const { giveTime, onlyForWords } = await import('../src/composite/words.js');
 const { currentClip, currentSpeech } = await import('../src/media.js');
 const { directionNow } = await import('../src/inspect/index.js');
@@ -47,6 +48,7 @@ const made = async (body) => {
 const aboutLines = (p) => directionNow(p).direction.rules.find((r) => r.id === 'lines');
 const kept = () => project().scenes.map((s) => stateOf(project(), s).state === 'kept' && !!currentClip(project(), s));
 const WORDS = ['Hello there, old cart.', 'I did not think that I would ever see you again.'];
+let note; // how the story asks for the words of the opening
 
 test('A film of three scenes with a yes to each of them, and words in two', { skip }, async () => {
   const who = await add('betsy', 'can');
@@ -99,7 +101,10 @@ test('Whose voice it is and what it takes is said first, and it is never begun b
 
   await ok('PUT', '/api/voices', { key: KEY });
   const { voice } = await film();
-  const letters = WORDS.reduce((n, w) => n + w.length + 1, 0);
+  note = noteFor(project(), scene(1));
+  assert.deepEqual([!!note, voice.lines.map((l) => l.how)], [true, [note, '']], 'the page shows how he will be asked to say them');
+  assert.deepEqual(project().scenes.map((s) => s.say), [undefined, undefined, undefined], 'only looking changes nothing');
+  const letters = WORDS.reduce((n, w) => n + w.length + 1, note.length + 3);
   assert.deepEqual([voice.by, voice.why, voice.left, voice.other], ['Sean', null, 100000, false]);
   assert.ok(voice.credits >= letters && voice.credits < letters + 10, `${voice.credits} for ${letters} letters`);
   assert.equal(eleven.asked.length, 0);
@@ -111,7 +116,7 @@ test('After one press all lines are said in one go, and only the scene whose wor
   const [{ id: job }] = jobs('lines');
   const row = await over(job);
   assert.deepEqual([row.state, row.step], ['asking', 'lines-ok'], row.error ?? row.note);
-  assert.deepEqual(eleven.asked.map((a) => [a.voice, a.text]), [['v1', WORDS.join('\n\n')]]);
+  assert.deepEqual(eleven.asked.map((a) => [a.voice, a.text]), [['v1', `[${note}] ${WORDS.join('\n\n')}`]]);
   assert.equal(row.note, 'Sean has said your 2 lines. Listen to them. In scene 2 the words need more time than there was, so that scene is made again, and you see it once more. The others stay as you said yes to them.');
 
   const p = project();
