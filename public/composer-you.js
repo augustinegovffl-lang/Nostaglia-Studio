@@ -4,7 +4,9 @@
 import { skillsOf } from './composite/meetings.js';
 import { clamp, widthOf } from './composite/moves.js';
 import { LONG } from './composite/seat.js';
-import { isSmall, isYou } from './composite/you.js';
+import { isSmall, isYou as isThere } from './composite/you.js';
+
+const isYou = (plan) => plan?.camera?.kind === 'you' && isThere(plan); // only then there is a list of what they do
 import { el } from './dom.js';
 
 const two = (v) => Math.round(v * 100) / 100;

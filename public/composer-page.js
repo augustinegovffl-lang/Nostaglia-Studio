@@ -906,7 +906,7 @@ export function composerPage(box, hooks) {
       ]),
       fold('camera', 'You', camera.kind === 'you' ? you.inShort() : CAMERAS[camera.kind], () => [
         ...you.parts(),
-        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => (k !== 'own' || camera.kind === 'own') && (k !== 'film' || (back?.made && isMoving(back)))), camera.kind, (v) => edit((d) => { seeWith(d, { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }); if (v === 'you') d.you ??= { does: [] }; })),
+        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => (!['own', 'led'].includes(k) || camera.kind === k) && (k !== 'film' || (back?.made && isMoving(back)))), camera.kind, (v) => edit((d) => { seeWith(d, { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }); if (v === 'you') d.you ??= { does: [] }; })),
         ...(camera.kind === 'walk' ? [
           slider('How far you walk', camera.go ?? 1.5, [-3, 8, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m${v < 0 ? ', backwards' : ''}` }),
           slider('You start after', camera.from ?? 0.4, [0, Math.max(0.5, s.seconds - 1), 0.1], (v, hold) => edit((d) => { d.camera.from = v; }, hold), { as: seconds }),

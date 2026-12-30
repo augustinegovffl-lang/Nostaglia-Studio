@@ -333,7 +333,7 @@ The window **Animate something** has the three ways to animate a picture, a libr
 
 **Add a reference video** reads the path of the camera in 3D, its pace, its pauses and its cuts. It doesn't read hands, bodies or faces, and nobody and nothing in the video is ever given to a model. A film that turns too fast or shows too little detail gets no 3D path, and the page says so. In the scene editor, **Follow a movement** uses any of them, and the app measures afterwards how well the clip followed. That number is about the camera only.
 
-The test films the same eight seconds three times, once in each way, in an original garden. It measures time and memory on this Mac. **Save as the way to go** keeps the settings that worked.
+The test films the same eight seconds three times, once in each way: just out of the car at a roadside in a red sunset, a few steps through the grass, and a look to the right. Choose your own vehicle, driver and gas can from the library, or leave a spot empty. The app shows your originals beside the first picture, and nothing is filmed before you say yes to it. Size, place, light and shadow can be changed in the scene builder. It measures time and memory on this Mac. **Save as the way to go** keeps the settings that worked.
 
 ## Install or update on a Mac
 

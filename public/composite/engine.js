@@ -13,6 +13,7 @@ import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
 import { carAt, eyesOf, goesAlong, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
@@ -273,6 +274,25 @@ function eyeTexture({ size, data, eyes }) {
   const t = new THREE.DataTexture(mipmaps[0].data, size * 4, size * eyes.length, THREE.RGBAFormat, THREE.HalfFloatType);
   return Object.assign(t, { mipmaps, generateMipmaps: false, colorSpace: THREE.NoColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
 }
+// The numbers that further pictures of the place need in its shader, see nearer.js. As long as there are none it is one point of one picture.
+function nearerNumbers() {
+  const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
+  const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
+  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)) };
+}
+// All of these pictures in one, each as large as the first.
+function stackOf(pictures) {
+  const { width, height } = pictures[0];
+  const data = new Uint8Array(width * height * 4 * pictures.length);
+  pictures.forEach((picture, i) => {
+    const pen = canvasOf(width, height).getContext('2d', { willReadFrequently: true });
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(picture, 0, 0, width, height);
+    data.set(pen.getImageData(0, 0, width, height).data, i * width * height * 4);
+    picture.close?.();
+  });
+  return Object.assign(new THREE.DataArrayTexture(data, width, height, pictures.length), { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
+}
 // A part of a picture on a canvas of its own, not larger than the graphics chip can take.
 function cutOut(image, [x, y, w, h], most) {
   const s = Math.min(1, most / Math.max(w, h));
@@ -320,6 +340,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   const most = Math.min(8192, renderer.capabilities.maxTextureSize);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, width / height, 0.05, 600);
+  let aspect = width / height; // of the scene. Only a picture of the place from another spot can have another shape, see nearer.js
   const base = new THREE.Matrix4();
   const target = (samples = 0) => new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: true, colorSpace: THREE.NoColorSpace, samples });
   let [one, sum] = [target(), target()];
@@ -330,8 +351,9 @@ export async function createComposition(canvas, { width, height, clear = false }
   // The place itself, wherever one looks: see surroundings.js.
   const nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   nothing.needsUpdate = true;
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: { value: V4() }, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() } };
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: { value: V4() }, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
+  let nearer = { key: '[]', stack: null }; // the same place from other spots, see nearer.js
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
@@ -397,18 +419,38 @@ export async function createComposition(canvas, { width, height, clear = false }
     back.view = view;
   }
   function crop(b) {
-    shared.crop.value.set(...cropOf(b, back.size, width / height));
+    shared.crop.value.set(...cropOf(b, back.size, aspect));
     shared.fine.value = Math.max(0, Math.log2((shared.crop.value.z * back.picture.width) / width));
+  }
+  // The other pictures of the place. All of them are one texture, so that they need the room of only one on the graphics chip.
+  async function layNearer(list) {
+    const key = JSON.stringify(list.map((n) => n.url));
+    if (key !== nearer.key) {
+      const stack = list.length ? stackOf(await Promise.all(list.map((n) => loadPicture(n.url)))) : null;
+      nearer.stack?.dispose();
+      nearer = { key, stack };
+      own.nearer.value = stack ?? own.nearer.none;
+    }
+  }
+  // Where their eyes were.
+  function placeNearer({ background, view }) {
+    const list = background.nearer ?? [];
+    list.forEach((n, i) => {
+      own.nearTurn.value[i].set(...turnOf(n));
+      own.nearSpot.value[i].set(n.x ?? 0, view.eye + (n.y ?? 0), -(n.z ?? 0));
+      own.nearLens.value[i].set(...lensOf(n));
+    });
+    own.many.value = nearer.stack ? list.length : 0;
   }
   // How the place goes on beyond the picture, and its ground from close by. It is worked out when the viewer moves for the first time, and again when
   // somebody has changed the background or where its horizon is.
   function lookAround() {
     const { view } = plan;
-    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, width / height]);
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect]);
     if (key === around.key) return;
     around.key = key;
     for (const t of around.laid) t.dispose();
-    const at = coveredBy(view, shared.crop.value.toArray(), width / height);
+    const at = coveredBy(view, shared.crop.value.toArray(), aspect);
     const picture = clean.texture?.image ?? back.picture;
     const [w, h] = [picture.width, picture.height];
     const rows = (y, many) => { const strip = canvasOf(w, many); const pen = strip.getContext('2d', { willReadFrequently: true }); pen.drawImage(picture, 0, y, w, many, 0, 0, w, many); return pen.getImageData(0, 0, w, many).data; };
@@ -600,7 +642,9 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   // A new plan, or a changed one. Only what is new in it is loaded.
   async function lay(next) {
+    aspect = next.aspect ?? width / height;
     await layBackground(next.background, next.view);
+    await layNearer(next.background.nearer ?? []);
     const used = new Set(next.things.map((t) => t.asset));
     for (const id of used) await loadAsset(next.assets[id]);
     for (const [id, had] of loaded) if (!used.has(id)) { drop(had); loaded.delete(id); }
@@ -621,10 +665,13 @@ export async function createComposition(canvas, { width, height, clear = false }
     const fine = models.length || isYou(next) || inCar ? 4 : 0;
     if (one.samples !== fine) { one.dispose(); one = target(fine); }
     plan = next;
+    placeNearer(plan);
   }
   // A plan in which only numbers have changed.
   function set(next) {
     plan = next;
+    aspect = next.aspect ?? width / height;
+    placeNearer(next);
     crop(next.background);
     placePieces(next.front ?? []);
   }
@@ -662,7 +709,6 @@ export async function createComposition(canvas, { width, height, clear = false }
   function boxOf(thing, t, eyes = null) {
     const where = whereOf(plan, thing, t);
     const had = loaded.get(thing.asset);
-    const aspect = width / height;
     const { view } = plan;
     const toPicture = (_, p) => (eyes ? toPictureFrom(view, eyes, p, aspect) : toPictureOf(view, p, aspect));
     if (!had?.cut) {
@@ -694,7 +740,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const eyes = eyesOf(plan, t);
     const points = loaded.get(thing.asset)?.model ? figures?.outline(thing.id) : null;
     if (!points?.length) return boxOf(thing, t, eyes);
-    const seen = points.map(({ x, y, z }) => toPictureFrom(plan.view, eyes, { side: x, above: y, far: -z }, width / height));
+    const seen = points.map(({ x, y, z }) => toPictureFrom(plan.view, eyes, { side: x, above: y, far: -z }, aspect));
     const [a, b] = [['x', 'y'].map((k) => Math.min(...seen.map((p) => p[k]))), ['x', 'y'].map((k) => Math.max(...seen.map((p) => p[k])))];
     return [a[0], a[1], b[0] - a[0], b[1] - a[1]];
   }
@@ -703,7 +749,6 @@ export async function createComposition(canvas, { width, height, clear = false }
   // film: which picture of the background is shown, and in parts of one how far before or after it, so that what stands in a film gets as soft as the film.
   function place(t, { only = 'all', seed = 0, film = backAt(t) }) {
     const { view, light } = plan;
-    const aspect = width / height;
     const along = goesAlong(plan);
     // Seen from where the background was seen. The lens is moved up and down instead of the head, so what stands upright stays upright.
     camera.fov = view.fov;
@@ -716,13 +761,20 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld(true);
     base.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const e = eyesOf(plan, t, film);
+    // seen: the place from another spot and through another lens, as somebody has to see it who paints it from there, see nearer.js.
+    const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
     if (!along && Object.values(e).some(Boolean)) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
     camera.updateMatrixWorld(true);
     if (along) base.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    own.even.value = plan.seen?.even ?? 0;
+    if (plan.seen) {
+      camera.fov = plan.seen.fov;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
     around.mesh.visible = only !== 'things';
     const car = figures?.car ? carAt(plan, t) : null;
     if (car) lookAround(); // its mirror shows what is behind the viewer
@@ -957,6 +1009,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const x of [one, sum, glass]) x?.dispose();
     [one, sum, glass] = [target(figures?.size ? 4 : 0), target(), null];
     puddle.material.uniforms.size.value.set(w, h);
+    aspect = plan?.aspect ?? w / h;
     if (plan) crop(plan.background);
   }
   function close() {
@@ -967,7 +1020,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     clean.texture?.dispose();
     back.texture?.dispose();
     back.frames?.close();
-    for (const x of [...around.laid, nothing]) x.dispose();
+    for (const x of [...around.laid, nothing, own.nearer.none, nearer.stack]) x?.dispose();
     figures?.close();
     for (const x of [one, sum, glass]) x?.dispose();
     renderer.dispose();
@@ -978,8 +1031,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     get body() { return figures?.body ?? null; }, // the viewer's own, when they are in the scene themselves
     get car() { return figures?.car ?? null; }, // and their own car
     boxOf: (id, t) => { const thing = plan?.things.find((x) => x.id === id); return thing && loaded.has(thing.asset) ? frameOf(thing, t) : null; },
-    groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, width / height),
-    footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, width / height); },
+    groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, aspect),
+    footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, aspect); },
     figureOf: (id) => figures?.of(id) ?? null, // a 3D figure itself, with what it can do in info
     get around() { return around.found ?? null; }, // how the place goes on beyond the picture
     guess: (view) => guessLight(back.facts.light, view),

@@ -1328,7 +1328,7 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 // One button for the three ways to animate: with one's own files, with the video AI, or both.
-$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()) }));
+$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) }));
 
 // ---------- One shot ----------
 const NAMES = {

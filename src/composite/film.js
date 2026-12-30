@@ -98,7 +98,7 @@ const filesOf = (project, { background, things }) => [background.asset, ...thing
 // draw something better: since 2 the place goes on beyond the background, which is seen when the viewer walks, turns or gets closer.
 export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene(scene.composite); if (c.camera.kind !== 'you') delete c.you; return fingerprint(['still', 'breath'].includes(c.camera.kind) ? 'composite 1' : 'composite 2', { ...c, things: c.things.map(({ sound: _, ...t }) => t) }, filesOf(project, c)); };
 export const compositeKey = (project, scene) => fingerprint(drawnKey(project, scene), soundKey(project, scene));
-const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
+const jobOf = (project, scene, more = {}) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: { ...plan, ...more }, compositionKey: `${project.id} ${scene.id}` }; };
 
 // only: 'things' for everybody without the background, with transparency, and 'place' for the background alone. from, to: only these seconds of it.
 const SEE_THROUGH = ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
@@ -115,7 +115,8 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   return { seconds, fps };
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
-export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null } = {}) {
+// seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
+export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null } = {}) {
   let left = Math.max(0, at);
   let scene = project.scenes.find((s) => s.id === sceneId) ?? null;
   if (!scene) for (const s of project.scenes) { scene = s; if (left < secondsOf(s) - 1e-6) break; if (s !== project.scenes.at(-1)) left -= secondsOf(s); }
@@ -124,7 +125,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
-  await drawClip({ ...jobOf(project, scene), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
   return target;
 }
 

@@ -16,6 +16,7 @@ import { clamp, eyesAt, facingAt, focal, mix, RAD, seenAt, thingAt, widthOf } fr
 import { BODY, postureOf } from '../encounter/posture.js';
 import { pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
 import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
+import { ledBody, ledEyes } from './led.js';
 import { findWay, within } from './ways.js';
 
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -769,6 +770,7 @@ const known = new WeakMap(); // the told story -> its functions
 export function youOf(plan) {
   const { you } = plan;
   if (known.has(you)) return known.get(you);
+  if (you.led) { const all = ledBody(plan); known.set(you, all); return all; }
   const seconds = Math.max(plan.seconds, you.seconds) + 1;
   const walk = planWalk({ walks: you.walks, turns: you.turns, seconds, tall: you.tall, gentle: true, since: you.since });
   const start = you.walks.length ? [0, 0] : you.start; // without a way, the walk itself has no place
@@ -830,11 +832,11 @@ export function endsOf(plan) {
 }
 
 // ---------- For everybody who asks ----------
-export const isYou = (plan) => plan?.camera?.kind === 'you' && !!plan.you?.looks;
+export const isYou = (plan) => ['you', 'led'].includes(plan?.camera?.kind) && !!plan.you?.looks;
 // Where the viewer's own car stands at a moment, how far its door is open and its handle pulled, in degrees: { at, size, mirrored, open, pull }.
 export const carAt = (plan, t) => (!plan?.you?.car ? null : isYou(plan) ? youOf(plan).car(t) : { open: 0, pull: 0, near: true, ...plan.you.car });
 // From where everything is seen, whatever kind of camera it is.
-export const eyesOf = (plan, t, shown = null) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds, shown));
+export const eyesOf = (plan, t, shown = null) => (isYou(plan) ? youOf(plan).eyes(t) : plan.camera?.kind === 'led' ? ledEyes(plan, t) : eyesAt(plan.camera, t, plan.seconds, shown));
 // Whether the scene goes along with the camera of a film, see along.js.
 export const goesAlong = (plan) => plan?.camera?.kind === 'film' && !!plan.camera.eyes;
 // Where a thing is, also while the viewer has it.
