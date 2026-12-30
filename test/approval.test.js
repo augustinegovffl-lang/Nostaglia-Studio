@@ -9,7 +9,8 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, comfy, call, ok, painted, add } = await ownLibrary(test);
 const { asksOf, whatGoesIn } = await import('../src/approval/index.js');
-const { hasYes, keepLook, lookKey, momentsOf } = await import('../src/approval/look.js');
+const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn } = await import('../src/approval/look.js');
+const { piecesOfFiles } = await import('../src/approval/pieces.js');
 const { planOf } = await import('../public/composite/plan.js');
 const { drawnKey } = await import('../src/composite/film.js');
 const { needProfile } = await import('../src/library.js');
@@ -17,7 +18,7 @@ const { currentClip } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const DATA = process.env.NOSTALGIA_DATA_DIR;
-const who = await add('elias', 'fern', 'lamp', 'hill');
+const who = await add('elias', 'fern', 'lamp', 'hill', 'robin');
 
 const video = async (uses, more = {}) => (await ok('POST', '/api/composites', { title: 'On the hill', uses: uses.map((profile) => ({ profile })), background: { profile: who.hill }, seconds: 1, ...more })).id;
 const seen = (id) => ok('GET', `/api/projects/${id}`);
@@ -177,10 +178,90 @@ test('every scene is asked about once, all of them before the first is filmed, a
 test('whoever can hardly be seen is named, and what the picture leaves out is not hidden', async () => {
   const plan = (things) => ({ seconds: 4, view: { horizon: 0.42, eye: 1.6, fov: 55 }, camera: { kind: 'still' }, things, assets: { a: { id: 'a', kind: 'picture', width: 200, height: 400, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 } } } });
   const thing = (id, side, more) => ({ id, asset: 'a', name: id, tall: 1.7, keys: [{ t: 0, side, far: 5 }], ...more });
-  assert.deepEqual(momentsOf(plan([thing('Elias', 0)])), { moments: [{ at: 0, shows: ['Elias'] }], never: [] });
+  assert.deepEqual(momentsOf(plan([thing('Elias', 0)])), { moments: [{ at: 0, shows: ['Elias'] }], never: [], unseen: [] });
   const { moments, never } = momentsOf(plan([thing('Elias', 0), thing('Fern', -9, { keys: [{ t: 0, side: -9, far: 5 }, { t: 3, side: -0.5, far: 5 }] }), thing('Robin', 30)]));
   assert.deepEqual([moments.map((m) => m.shows), never], [[['Elias'], ['Fern']], ['Robin']]);
   assert.ok(moments[1].at > 1.5, `${moments[1].at} s`);
+  // Who stands so close that they reach out of the picture on all sides fills it, and nobody would say that they can't be seen.
+  assert.deepEqual(momentsOf(plan([thing('Elias', 0, { tall: 4, keys: [{ t: 0, side: 0, far: 1.2 }] })])).never, []);
+});
+
+// One scene with Robin, whose eyes can move, and with the lamp, edited by edit(composite, robin, lamp, project). Nothing of it is saved.
+async function sceneWith() {
+  const p = getProject(await video([who.robin, who.lamp]));
+  return (edit = () => {}) => { const q = structuredClone(p); const [scene] = q.scenes; const [robin, lamp] = scene.composite.things; edit(scene.composite, robin, lamp, q); return [q, scene]; };
+}
+const does = (...all) => ({ does: all.map((a, i) => ({ id: `d${i}`, ...a })) });
+
+test('what is said about a picture is what the scene does with it, also when the list of the viewer brings it about', { skip: noBrowser }, async () => {
+  const scene = await sceneWith();
+  const said = (edit) => { const [q, one] = scene(edit); const [, robin, lamp] = piecesOfFiles(q, one).map((x) => x.says.join(' ')); return { robin, lamp }; };
+  const asYou = (c, you) => { c.camera = { kind: 'you' }; c.seconds = 12; c.you = you; };
+  const wheels = (q, thing) => { q.kit[thing.asset].wheels = [{ x: 0.2, y: 0.9, r: 0.06 }, { x: 0.8, y: 0.9, r: 0.06 }]; thing.rolls = 1; };
+  // Marked wheels turn when something drives, and not while it stands still.
+  assert.doesNotMatch(said((c, robin, lamp, q) => wheels(q, lamp)).lamp, /wheels|In this scene/);
+  assert.match(said((c, robin, lamp, q) => { wheels(q, lamp); lamp.keys.push({ t: 1, side: 2, far: 5 }); }).lamp, /In this scene it goes to another spot and its wheels turn\. The rest of the drawing stays as it is\.$/);
+  const drives = (way) => said((c, robin, lamp, q) => { wheels(q, lamp); asYou(c, does({ what: 'starts', thing: lamp.id }, { what: 'drives', thing: lamp.id, way })); }).lamp;
+  assert.match(drives('right'), /when the scene begins\..* In this scene it drives away and its wheels turn\. The rest of the drawing/);
+  assert.match(drives('road'), /In this scene it drives away, its wheels turn and it rocks on its springs\./);
+  assert.match(said((c, robin, lamp) => asYou(c, does({ what: 'drives', thing: lamp.id, way: 'closer' }))).lamp, /In this scene it drives closer\. The drawing itself stays as it is\.$/);
+  // A look to the side, and what the app does with the drawing for it.
+  const looks = (at, more, side = 1.5) => said((c, robin) => { robin.keys = [{ t: 0, side, far: 3 }]; asYou(c, does({ what: 'wait', seconds: 1 }, { what: 'looks', thing: robin.id, at, ...more })); }).robin;
+  assert.match(looks('you'), /its eyes look at you/);
+  assert.doesNotMatch(looks('you', {}, 0), /its eyes look|pupils/, 'whoever looks straight ahead in the file looks at somebody who stands there already');
+  assert.match(looks('left'), /its eyes look somewhere else than in your file.*For its eyes the app moves the pupils of your own drawing, and fills the gap with the white around them\./);
+  assert.match(looks('picture', { lid: 0.4 }), /its lids close a little.*Its lids get the colour of the skin above its eyes\./);
+  assert.match(said((c, robin, lamp, q) => { robin.eyes = { blinks: true }; for (const e of q.kit[robin.asset].eyes) e.lid = '#a0522d'; }).robin, /it blinks\. Its lids get the colour that you chose\./);
+  assert.doesNotMatch(looks('picture'), /its eyes look|pupils/);
+  assert.match(said((c, robin) => { robin.eyes = { keys: [{ t: 0.4, x: 1, y: 0 }] }; }).robin, /its eyes look somewhere else than in your file/);
+  assert.doesNotMatch(said((c, robin, lamp, q) => { robin.eyes = { keys: [{ t: 0.4, x: 1, y: 0 }], blinks: true }; q.kit[robin.asset].eyes = []; }).robin, /its eyes|blinks/, 'without marked eyes nothing moves');
+  // How far away it is counts from where the viewer stands when the scene begins, and not from where the first scene began.
+  const far = (you) => said((c, robin, lamp) => { lamp.keys = [{ t: 0, side: 0, far: 6 }]; asYou(c, { ...does({ what: 'wait', seconds: 1 }), ...you }); }).lamp;
+  assert.match(far({}), /40 cm tall here and 6 m away\./);
+  assert.match(far({ start: { side: 0, far: 4, turn: 0 } }), /40 cm tall here and (1\.9|2|2\.1) m away\./);
+  assert.match(said((c, robin, lamp) => asYou(c, { ...does({ what: 'put', thing: lamp.id }), has: { right: lamp.id } })).lamp, /40 cm tall here and in your hand\..*In this scene you put it down\. The drawing itself stays as it is\.$/);
+  // Somebody turns along with a viewer who walks around them, unless they don't react to the viewer.
+  const around = (ignores) => said((c, robin, lamp) => { robin.ignores = ignores; asYou(c, does({ what: 'walk', to: lamp.id })); });
+  assert.match(around().robin, /it keeps its front turned to you/);
+  assert.doesNotMatch(`${around(true).robin} ${around().lamp}`, /keeps its front/);
+  // How it stands there, and what lies over it.
+  const stands = said((c, robin, lamp) => { Object.assign(lamp, { slope: 8.5, yaw: -20, tip: 5, lean: -3, sink: 0.05, mirror: 0.4, look: { soft: 1 } }); }).lamp;
+  for (const words of ['It is tilted by 8.5°, because the ground rises there.', 'It is turned in depth by 20°, so it looks narrower than in your file.', 'It leans 5° back and 3° to the left.', 'It is a little softer than in your file.', 'The ground hides its lowest 5 cm.', 'It is mirrored in the wet ground.']) assert.ok(stands.includes(words), `${words} is missing in: ${stands}`);
+});
+
+test('a face whose eyes are to look elsewhere is shown beside the original, and a yes to the usual face is none to that', { skip: noBrowser }, async () => {
+  const scene = await sceneWith();
+  const glance = (seconds, at = 'left', wait = 1) => (c, robin) => { c.camera = { kind: 'you' }; c.seconds = 6; c.you = does({ what: 'wait', seconds: wait }, { what: 'looks', thing: robin.id, at, seconds }, { what: 'looks', thing: robin.id, at: 'ahead', seconds: 0.5 }); };
+  const momentsIn = (edit) => { const [q, one] = scene(edit); return momentsOf(planOf(q, one.composite)); };
+  // It is shown while they look there, and once.
+  const { moments, unseen } = momentsIn(glance(1.2));
+  assert.deepEqual([moments.map((m) => [m.shows, m.looks]), unseen], [[[['Robin', 'Old lamp'], undefined], [[], ['Robin']]], []]);
+  assert.ok(moments[1].at > 1.1 && moments[1].at < 3.2, `${moments[1].at} s`);
+  assert.equal(momentsIn(glance(1.2, 'picture')).moments.length, 1, 'eyes as in the file need no picture of their own');
+  assert.deepEqual(momentsIn((c, robin) => { robin.eyes = { keys: [{ t: 0, x: 1, y: 0 }] }; }).moments.map((m) => m.looks), [['Robin']], 'the first picture shows it already');
+  // Nobody can see it when the face is outside of the picture, and the question says so.
+  const [far, one] = scene((c, robin) => { robin.eyes = { keys: [{ t: 0.3, x: 1, y: 0 }] }; robin.tall = 7; robin.keys[0].far = 1.6; });
+  assert.match(oddIn(far, one).map((o) => o.text).join(' '), /The eyes of Robin look elsewhere in this scene, but they are outside of the picture then, so nobody sees it\./);
+
+  // Drawn for real, and what a yes is good for.
+  const id = await video([who.robin]);
+  await film(id);
+  await sayYes(id);
+  const edit = (how) => change(id, (c) => how(c, c.things[0]));
+  let p = await edit(glance(1));
+  assert.ok(!hasYes(p, p.scenes[0]), 'the face with the look to the side was not seen yet');
+  const { asks: [ask] } = await film(id);
+  assert.deepEqual(ask.result.more.map((m) => [m.shows, m.looks]), [[[], ['Robin']]]);
+  assert.match(ask.pieces.find((x) => x.name === 'Robin').says.join(' '), /its eyes look somewhere else than in your file/);
+  const [usual, aside] = await Promise.all([ask.result.url, ask.result.more[0].url].map(fetched));
+  assert.ok(aside.length > 500 && !aside.equals(usual), 'it is another picture');
+  assert.equal((await answer(id, ask.id, { answer: 'yes' })).status, 200);
+  await rests(id);
+  p = await edit(glance(2.4, 'left', 2));
+  assert.ok(hasYes(p, p.scenes[0]), 'when it happens and how long is only a movement');
+  p = await edit((c) => { c.you = does({ what: 'wait', seconds: 2 }); });
+  assert.ok(hasYes(p, p.scenes[0]), 'and the face as it is in the file was seen as well');
+  assert.equal(currentLook(p, p.scenes[0]), null, 'but its pictures show something that is not in the scene any more');
 });
 
 test('a place that an AI has painted once more from another spot belongs to the yes, and so does where the eyes begin', { skip: noBrowser }, async () => {

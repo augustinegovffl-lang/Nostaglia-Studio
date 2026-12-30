@@ -5,20 +5,18 @@
 // { profile, asset }, a picture that the app has put together out of two of somebody's own files. Without a mark it is their own file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanScene } from '../../public/composite/plan.js';
+import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { listProfiles } from '../library.js';
 import { ROADSIDE } from '../roadside.js';
 import { assetDir, kitDir } from '../shelf.js';
 import { mediaDir } from '../shot-files.js';
 import { projectDir } from '../storage.js';
+import { doneWith, KIND, listed } from './does.js';
 
-const metres = (v) => (v < 0.95 ? `${Math.round(v * 100)} cm` : `${Math.round(v * 10) / 10} m`);
-const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '');
 // The kinds of the library, in the five that somebody chooses a way for. A look (style) has none.
 export const SORT = { character: 'character', vehicle: 'vehicle', prop: 'prop', place: 'place', style: 'style' };
 // The place of the movement test comes with the app, which has had it painted.
 const isPainted = (asset) => !!asset.painted || (!asset.from && asset.id === ROADSIDE);
-const KIND = { picture: 'picture', sheet: 'sheet of pictures', sequence: 'row of pictures', clip: 'film', model: '3D file' };
 
 // The file as it came. It lies in the library, locked, and in the video when it is not there any more.
 export function originalOf(project, asset, { profiles = listProfiles() } = {}) {
@@ -46,27 +44,9 @@ function preparedOf(project, asset) {
   return { name: asset.cut ? 'Without its background' : 'Turned upright', url: `/files/${project.id}/kit/${asset.id}/${asset.shown}`, file: path.join(kit, asset.shown), says: asset.cut ? 'Only the background was taken away. What is left was not touched.' : 'The same picture, saved so that every browser can open it.' };
 }
 
-// What is done with somebody or something that stands in the scene.
-function doneWith(thing, asset) {
-  const [first] = thing.keys;
-  const { look = {} } = thing;
-  const moves = [
-    thing.eyes?.keys?.length && 'its eyes look somewhere else', thing.eyes?.blinks && 'it blinks',
-    asset.kind === 'model' && 'it moves as its 3D file can', ['clip', 'sequence', 'sheet'].includes(asset.kind) && 'it moves as in your file', thing.rolls && asset.wheels?.length && 'its wheels turn',
-  ].filter(Boolean);
-  const more = [look.bright && `${look.bright > 0 ? 'brighter' : 'darker'}`, look.warm && `${look.warm > 0 ? 'warmer' : 'cooler'}`].filter(Boolean);
-  return [
-    isPainted(asset) ? `This ${KIND[asset.kind]} was newly painted by an AI. It is not your picture.` : asset.joined ? 'The app put it together out of two of your own pictures. Neither of them is painted again.'
-      : asset.kind === 'model' ? 'Your 3D file, drawn from where the viewer stands.' : `Your own ${KIND[asset.kind]}. Nothing in it is painted again.`,
-    asset.cut && 'The app took its background away.',
-    `It is ${metres(thing.tall)} tall here and ${metres(first.far)} away${thing.turn ? ', turned the other way round' : ''}.`,
-    look.asIs ? 'Its colours stay exactly as in your file.' : `The light of the place lies over it${more.length ? `, and you made it ${listed(more)}` : ''}${thing.shadow === false ? '.' : ', and it throws a shadow.'}`,
-    moves.length && `Later in the scene ${listed(moves)}. The rest of the drawing stays still.`,
-  ].filter(Boolean);
-}
-
 export function piecesOfFiles(project, scene) {
   const c = cleanScene(scene.composite);
+  const plan = planOf(project, c); // with everything that the list of the viewer brings about
   const profiles = listProfiles();
   const piece = (asset, more) => {
     const originals = originalsOf(project, asset, { profiles });
@@ -88,7 +68,7 @@ export function piecesOfFiles(project, scene) {
   }
   for (const t of c.things) {
     const asset = project.kit?.[t.asset];
-    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: isPainted(asset) ? 'generated' : 'composited', says: doneWith(t, asset) }));
+    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: isPainted(asset) ? 'generated' : 'composited', says: doneWith(plan, c, plan.things.find((x) => x.id === t.id) ?? t, asset, { painted: isPainted(asset) }) }));
   }
   if (c.camera.kind === 'you' || (c.camera.kind === 'led' && c.camera.body !== false)) pieces.push({ sort: 'prop', name: c.you?.car ? 'Your car from inside, your hands and legs' : 'Your hands and legs', way: 'create', made: 'generated', by: 'app', says: ['They come with the app and are drawn in 3D. Their skin and cloth were painted by an AI when the app was made. They are not from your pictures.'], originals: [], sent: [] });
   return pieces;

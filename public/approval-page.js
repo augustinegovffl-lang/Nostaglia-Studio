@@ -44,10 +44,15 @@ export function asksPanel(box, hooks) {
     hooks.refresh();
   });
   const answer = (ask) => (said, note) => send(`approval/${ask.id}`, { answer: said, note })();
-  // All of them small, so that somebody sees what there is before they say yes to everything.
-  const strip = (asks, now) => el('div', { class: 'side-strip' }, [
-    ...asks.map((a) => el('button', { type: 'button', title: a.name, 'aria-label': a.name, 'aria-pressed': String(a === now), onclick: () => { open = a.id; panel.refresh(false); } }, [el('img', { src: (a.result ?? a.originals[0])?.url, alt: '', loading: 'lazy' })])),
-  ]);
+  // All of them small, so that somebody sees what there is before they say yes to everything. A question can show later moments of its scene as well.
+  const small = (a, now) => {
+    const later = a.result?.more?.length ?? 0;
+    const name = later ? `${a.name}, with ${many(later, 'a later moment', 'later moments')}` : a.name;
+    return el('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(a === now), onclick: () => { open = a.id; panel.refresh(false); } }, [
+      el('img', { src: (a.result ?? a.originals[0])?.url, alt: '', loading: 'lazy' }), ...(later ? [el('span', { class: 'later', textContent: `+${later}` })] : []),
+    ]);
+  };
+  const strip = (asks, now) => el('div', { class: 'side-strip' }, asks.map((a) => small(a, now)));
   function fill(project, asks, ordered) {
     const again = ordered ? el('p', { class: 'hint', textContent: `${many(ordered, 'One picture is', 'pictures are')} made once more after your last answer.` }) : null;
     // What they wanted to be different was cut off, so they start it again.
