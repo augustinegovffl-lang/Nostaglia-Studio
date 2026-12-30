@@ -48,6 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { bringMore } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether } from './src/composite/meeting.js';
 import { stepsOf } from './src/composite/steps.js';
@@ -563,6 +564,7 @@ async function handle(req, res) {
       if (b && !c) {
         if (m === 'GET') {
           await cleanCans(b);
+          if (!activeRun(b)) { const project = store.getProject(b); if (project?.kit && bringMore(project)) store.saveProject(project); }
           return send(res, 200, view(needProject(b)));
         }
         if (m === 'PUT') {

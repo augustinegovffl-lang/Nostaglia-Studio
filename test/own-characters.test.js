@@ -28,6 +28,7 @@ const { meet, MEETINGS, roomToTurn, skillsOf, whyNotMeet } = await import('../pu
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const { toPictureFrom } = await import('../public/composite/moves.js');
 const { endsOf, eyesOf: eyesAt, tiltAt, TIMES, whereOf } = await import('../public/composite/you.js');
+const { usedTo } = await import('../public/composite/dark.js');
 
 const who = await add('moss', 'elias', 'betsy', 'lamp');
 const file = (name) => asInKit(needProfile(who[name]), usualAsset(needProfile(who[name])));
@@ -143,8 +144,9 @@ test('the viewer picks something up and hands it over, in one go', async () => {
     const [one, two] = project.scenes.map((s) => planOf(project, s.composite));
     assert.deepEqual([one, two].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give']], 'nobody has to go anywhere for the second one');
     assert.ok(Math.abs(one.seconds - one.you.does[1].to) < 0.06, 'and it is cut in the moment in which the hand has it');
-    const { start, has } = project.scenes[1].composite.you;
+    const { start: { used = 0, ...start }, has } = project.scenes[1].composite.you;
     assert.deepEqual([start, has], [endsOf(one).start, endsOf(one).has], 'the second one goes on exactly there');
+    assert.ok(Math.abs(used - usedTo(one, one.seconds)) < 0.01, 'and their eyes are used to the dark as before');
     // Moss notices who comes, takes it with one hand when it is held out, and is happy after that.
     const [first, then] = [one, two].map((p) => p.things[0].acts);
     assert.deepEqual([!!first.watch, first.then.map((k) => [k.t, k.watch])], [false, [[2.2, true]]]);

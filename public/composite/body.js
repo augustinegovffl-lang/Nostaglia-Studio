@@ -5,10 +5,15 @@ import * as THREE from 'three';
 import { Viewer, cloth } from '../encounter/body.js';
 import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
 import { clamp, ease, reachEase } from '../encounter/walk.js';
-import { gripAt, tiltAt } from './you.js';
+import { capAt, handOnCap } from './cap.js';
+import { easedAt, gripAt, shownAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
 const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
+
+// Before the fingers close around the edge of a cap.
+const AROUND = mixPose(HANDS.lid, HANDS.open, 0.45);
+const EASY = 46; // degrees that a wrist bends at most while it holds up something heavy
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const PICTURES = '/composite/you/';
@@ -53,6 +58,7 @@ export async function makeBody({ tall }) {
     const was = mesh.material;
     // Skin lets a little light in, so its shaded side is never grey.
     mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: was.bumpMap, bumpScale: 0.55, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
+    own(viewer.hands[side].withArm());
     was.map.dispose();
     was.dispose();
     const meshes = [];
@@ -87,6 +93,7 @@ export async function makeBody({ tall }) {
     const dir = (a, up, front) => [cos * a + sin * front, up, sin * a - cos * front];
     return { along: dir(-0.1 * out, -0.55, 0.83), back: dir(0.45 * out, 0.72, 0.52) };
   };
+  const easyAt = (h, t) => ({ easy: EASY + (180 - EASY) * (1 - easedAt(h, t)) });
   const reaching = (h, p, w, size) => (p[1] > 0.55 * size ? heldOut(h.hand, w) : fromAbove(h.hand, w));
   // What is tipped takes the hand along. To the other side no arm turns that far, it would only lie before what it holds.
   const tipped = (way, h, t, w) => {
@@ -108,7 +115,7 @@ export async function makeBody({ tall }) {
     const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
     const pull = {};
     for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2) };
-    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])) };
+    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), shows: Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) };
     // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
     viewer.set({ ...more, hands: {} });
     // Who sits in the car or gets out of it has the hands on something all the time, see seat.js.
@@ -130,8 +137,8 @@ export async function makeBody({ tall }) {
         const u = last ? reachEase((t - last.at) / last.over) : 0;
         const before = h.acts[h.acts.indexOf(last) - 1];
         const up = Array.isArray(before?.to); // it was there already, so the arm doesn't have to go there again
-        if (!last || last.to === 'hang') jobs[h.hand] = { at: p, ...tipped(up ? between(reaching(h, before.to, w, you.size), fromAbove(h.hand, w), ease(u * 1.5)) : fromAbove(h.hand, w), h, t, w), fist: true, much: 1 - ease((u - 0.35) / 0.65), pose: 'grip', close: 1 };
-        else jobs[h.hand] = { at: last.opens ? before.to : p, ...tipped(reaching(h, last.opens ? before.to : p, w, you.size), h, t, w), fist: true, much: last.opens || up ? 1 : ease(u * 1.7), pose: last.opens ? mixPose(HANDS.grip, HANDS.open, ease(u * 1.6)) : 'grip', close: 1 };
+        if (!last || last.to === 'hang') jobs[h.hand] = { at: p, ...tipped(up ? between(reaching(h, before.to, w, you.size), fromAbove(h.hand, w), ease(u * 1.5)) : fromAbove(h.hand, w), h, t, w), ...easyAt(h, t), fist: true, much: 1 - ease((u - 0.35) / 0.65), pose: 'grip', close: 1 };
+        else jobs[h.hand] = { at: last.opens ? before.to : p, ...tipped(reaching(h, last.opens ? before.to : p, w, you.size), h, t, w), ...easyAt(h, t), fist: true, much: last.opens || up ? 1 : ease(u * 1.7), pose: last.opens ? mixPose(HANDS.grip, HANDS.open, ease(u * 1.6)) : 'grip', close: 1 };
         if (last?.opens) held.get(h.thing).goes = true;
       } else {
         // It has let go, and the hand comes back.
@@ -141,10 +148,18 @@ export async function makeBody({ tall }) {
       }
     }
     for (const side of ['right', 'left']) for (const h of you.hands[side]) if (t >= h.at && t <= h.to) jobs[side] = over(jobs[side], raised(h, side, state));
+    // The cap of a tank: the hand turns it, and has it in its fingers until it is put back, also while the arm hangs.
+    const caps = new Map();
+    for (const job of you.caps ?? []) {
+      const c = capAt(job, t);
+      if (!c.close) continue;
+      jobs[job.hand] = { ...handOnCap(job, job.hand, c, you.size), much: c.much, pose: mixPose(AROUND, HANDS.lid, c.hold), close: c.close };
+      if (!c.on) caps.set(job.thing, job.hand);
+    }
     const seen = viewer.set({ ...more, hands: jobs });
     // An arm that is too short brings the thing closer instead of letting it hang in the air.
     for (const x of held.values()) if (!x.goes) x.at = viewer.fist(x.hand);
-    now = { t, seen, held };
+    now = { t, seen, held, caps };
     return now;
   }
   // What a hand does instead of something else that it was doing.
@@ -168,6 +183,8 @@ export async function makeBody({ tall }) {
     object, viewer, set, tall,
     get now() { return now; },
     held: (id) => now?.held.get(id) ?? null,
+    // The hand that has the cap of a thing right now: { hand, matrix }, or nothing while it is on.
+    capOf: (id) => { const hand = now?.caps.get(id); return hand ? { hand, matrix: viewer.hands[hand].object.matrix } : null; },
     dispose() {
       object.removeFromParent();
       object.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });

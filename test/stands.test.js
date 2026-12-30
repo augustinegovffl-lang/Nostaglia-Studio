@@ -117,6 +117,10 @@ test('it stands upright from everywhere, and it hides what is behind it', { skip
   const alone = pixelsOf(await draw('alone', 0.5, { only: 'things' }), 'rgba');
   const f0 = Math.round(VIEW.horizon * h + (f * 1) / POST.far); const c0 = Math.round(w / 2 + (f * POST.side) / POST.far);
   assert.equal(alone[(f0 * w + c0) * 4 + 3], 0, 'where the post stands nothing is left');
+  // In two layers, so that a video AI can make the first one anew: it belongs to the first one and leaves a hole in that of the own files.
+  assert.ok(Math.abs(count(pixelsOf(await draw('you', 0.5, { only: 'you' })), blue) - post_) < post_ * 0.03);
+  const files = pixelsOf(await draw('files', 0.5, { only: 'files' }), 'rgba');
+  assert.ok(files[(f0 * w + c0) * 4 + 3] < 3, `the layer of the own files is ${files[(f0 * w + c0) * 4 + 3]} of 255 there where the post stands`);
   // The place alone has it.
   assert.ok(Math.abs(count(pixelsOf(await draw('place', 0.5, { only: 'place' })), blue) - post_) < post_ * 0.03);
   // Whoever paints the place anew from another spot has to see it without it, because it stands there by itself.

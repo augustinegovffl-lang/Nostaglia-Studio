@@ -27,8 +27,10 @@ const thing = (id, asset, name, side, far, tall, more = {}) => ({ id, asset, nam
 const DO = (id, what, more = {}) => ({ id, what, ...more });
 
 // Three scenes of one film: the viewer sees the vehicle, picks the can up, fills it up and steps back, the engine starts, one glance, and it drives off.
-function film({ first = {}, second = {}, third = {}, options = {}, direction = {}, steps = [DO('s', 'back'), DO('l', 'look', { to: 't1', seconds: 0.4 })] } = {}) {
-  const project = { id: '00000000-0000-4000-8000-000000000001', title: 'Stranded', options: sanitizeOptions({ kind: 'composite', captions: false, ...options }), kit: kit(), media: {}, direction: { id: 'stranded', driver: 'rover', vehicle: 'rover', fuel: 'can', ...direction } };
+function film({ first = {}, second = {}, third = {}, options = {}, direction = {}, steps = [DO('s', 'back'), DO('l', 'look', { to: 't1', seconds: 0.4 })], wheels = true } = {}) {
+  const files = kit();
+  if (!wheels) delete files.rover.wheels;
+  const project = { id: '00000000-0000-4000-8000-000000000001', title: 'Stranded', options: sanitizeOptions({ kind: 'composite', captions: false, ...options }), kit: files, media: {}, direction: { id: 'stranded', driver: 'rover', vehicle: 'rover', fuel: 'can', ...direction } };
   const one = cleanScene({
     seconds: 10, view, background: { asset: 'hill' }, camera: { kind: 'you' },
     things: [thing('t1', 'rover', 'Rover', 0.6, 8, 1.9), thing('t2', 'can', 'Fuel can', 1.6, 4.6, 0.42)], you: { wait: 0.2, does: [DO('a', 'walk', { to: 't1', near: 4 })] }, ...first,
@@ -36,7 +38,7 @@ function film({ first = {}, second = {}, third = {}, options = {}, direction = {
   const long = (c) => { c.seconds = Math.ceil(planOf(project, c).you.seconds * 10) / 10; return c; };
   if (!first.seconds) long(one);
   const next = (from, does, more = {}) => { const c = onwardFrom(project, from); return long(cleanScene({ ...c, seconds: 60, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) })); };
-  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1', seconds: 1.6 }), DO('d', 'put', { thing: 't2' }), ...steps], second);
+  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1', seconds: 1 }), DO('d', 'put', { thing: 't2' }), ...steps], second);
   const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', way: 'road', pace: 5 }), DO('i', 'wait', { seconds: 4.6 })], { fade: { out: 2 }, ...third });
   project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Wait... Pip?', 'Hang on.', ''][i] })));
   return project;
@@ -97,6 +99,11 @@ test('However short the wait at the beginning is, a scene goes on with the look 
   }
 });
 
+test('The glance is seen from right before the car as well, because one looks at the face there', () => {
+  const near = rulesOf(film({ steps: [] }));
+  assert.equal(near.glance.state, 'fine', told(near.glance));
+});
+
 test('Each rule that is broken is found, with its scene, and no other rule with it', () => {
   const change = (project, n, edit) => { const c = structuredClone(project.scenes[n].composite); edit(c); project.scenes[n].composite = cleanScene(c); return project; };
   const who = (c, id = 't1') => c.things.find((t) => t.id === id);
@@ -108,8 +115,8 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['glance', () => change(film(), 2, (c) => { does(c, 'f').seconds = 4; c.seconds += 2.6; }), /The glance takes 4 seconds/, ['long']],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => d.id !== 'g'); }), /doesn't look forward again/],
     ['glance', () => change(film(), 0, (c) => { who(c).eyes = { keys: [{ t: 2, x: -0.8, y: 0 }, { t: 3 }] }; }), /looks to the side a second time/],
-    // Whoever stands right before the car looks at its hood, and whoever is far away doesn't see where somebody looks.
-    ['glance', () => film({ steps: [] }), /^found: Nobody can see the glance, because Pip in the Rover is not in the picture at that moment\. Step back, and look there before the engine starts\.$/],
+    // Whoever looks down at their own feet at that moment misses it, and whoever is far away doesn't see where somebody looks.
+    ['glance', () => change(film(), 2, (c) => { who(c).eyes = { keys: [{ t: 1.6, x: -1, y: 0 }, { t: 3 }] }; c.you.does = [does(c, 'e'), DO('f', 'look', { at: 'feet', seconds: 1.8 }), ...c.you.does.slice(3)]; }), /^found: Nobody can see the glance, because Pip in the Rover is not in the picture at that moment\. Step back, and look there before the engine starts\.$/],
     ['glance', () => { const p = film(); for (const e of p.kit.rover.eyes) Object.assign(e, eye(e.x, 0.1)); return p; }, /^found: Nobody can see the glance, because the eyes of Pip in the Rover are too small in the picture\. Go closer before the engine starts\.$/],
     ['can', () => change(film(), 0, (c) => { c.things.push({ ...who(c, 't2'), id: 't9', keys: [{ t: 0, side: -1.5, far: 5 }] }); }), /There are 2 of them in scene 1/, ['joins']],
     ['can', () => change(film(), 0, (c) => { c.you.has = { right: 't2' }; }), /in a hand at the very beginning/, ['joins']],
@@ -120,8 +127,8 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
-    ['drives', () => change(film(), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/],
-    ['drives', () => { const p = film(); delete p.kit.rover.wheels; return p; }, /Its wheels don't turn, because the app doesn't know where they are/],
+    ['drives', () => change(film({ steps: [DO('s', 'walk', { to: { side: -0.6, far: 3 } }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/, ['long']],
+    ['drives', () => film({ wheels: false }), /Its wheels don't turn, because the app doesn't know where they are/],
     ['drives', () => { const p = film(); p.kit.hill.road.line = p.kit.hill.road.line.map(([side, ...more]) => [1.2 - side, ...more]); return p; }, /It does not drive from the left to the right/, ['ending']],
     ['ending', () => change(film(), 2, (c) => { c.seconds -= 1.5; }), /the empty sunset stays for only 1\.\d seconds\. It should stay for three/],
     ['ending', () => change(film(), 2, (c) => { c.seconds -= 6; }), /The film gets dark before it is gone/],

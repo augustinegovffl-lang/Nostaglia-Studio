@@ -95,6 +95,26 @@ export function widthOf(asset, tall, facing = 0) {
   return (tall * w * (asset?.width || 1)) / Math.max(1, h * (asset?.height || 1));
 }
 
+// How a flat picture stands in the world: which way is right, up and out of it, to who stands before it. yaw: its right side is further away. tip: its top
+// leans back.
+export function sidesOf({ yaw = 0, tip = 0 }) {
+  const [c, s, C, S] = [Math.cos(yaw * RAD), Math.sin(yaw * RAD), Math.cos(tip * RAD), Math.sin(tip * RAD)];
+  return { right: [c, 0, -s], up: [-s * S, C, -c * S], out: [s * C, S, c * C] };
+}
+// Where a point of a flat picture is in the world, [x, y, z], as engine.js puts it there. p: from 0 to 1 in the whole of its file. where: from thingAt().
+export function pointOf(thing, asset, where, { x, y }) {
+  const foot = asset?.foot ?? { x: 0.5, y: 1 };
+  const metre = where.tall / Math.max(1e-3, foot.y - (asset?.box?.[1] ?? 0)); // for the whole height of the file
+  const turn = ([a, b], angle) => [Math.cos(angle) * a - Math.sin(angle) * b, Math.sin(angle) * a + Math.cos(angle) * b];
+  const above = where.above ?? 0;
+  const [px, py] = turn([(x - foot.x) * metre * ((asset?.width || 1) / (asset?.height || 1)) * (thing.turn ? -1 : 1), (foot.y - y) * metre], -(thing.lean ?? 0) * RAD);
+  const [along, high] = turn([px, py + above], (where.slope ?? thing.slope ?? 0) * RAD);
+  const { right, up } = sidesOf(thing);
+  return [where.side, (where.ground ?? 0) + above, -where.far].map((v, i) => v + right[i] * along + up[i] * (high - above));
+}
+// The same for a point of what is seen of it, from 0 to 1 from its top left, as somebody clicks on it.
+export const spotOf = (thing, asset, where, { x, y }) => { const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1]; return pointOf(thing, asset, where, { x: bx + x * bw, y: by + y * bh }); };
+
 // ---------- Somebody or something in the scene ----------
 // keys: the spots it passes, [{ t, side, far, above, tall }], in the order of their times. way: steady walks at one speed, smooth starts and
 // stops gently. drive: it goes along a road, see drive.js. Then the ground below it may be higher or lower than the ground of the picture (ground, in metres),
@@ -116,6 +136,8 @@ export function thingAt(thing, t) {
   const drive = thing.drive && driveOf(thing.drive);
   if (!drive || t < drive.begins) return now;
   const { way, speed, side, far, ground, slope, yaw, body, rolled: more } = drive.at(t);
+  // Its engine runs, and it goes nowhere because of that: only its body trembles above its wheels.
+  if (thing.drive.stands) return { ...now, way: 0, slope: thing.slope ?? 0, yaw: thing.yaw ?? 0, body };
   const ahead = [Math.cos(yaw * RAD) * drive.to, Math.sin(yaw * RAD) * drive.to];
   return { ...now, side, far, way, gone: gone + way, rolled: rolled + more, ground, slope, yaw, body, goes: speed > 0.01 ? { side: ahead[0], far: ahead[1] } : null };
 }

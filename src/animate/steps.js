@@ -1,10 +1,11 @@
 // What the viewer does in a scene of own files, step by step, see public/composite/you.js. There the list that somebody wrote is played through, and small
 // steps are put in between. Here every step also says what it is about, so that it can be told in words or cut short.
 import { HEARD, LONG } from '../../public/composite/seat.js';
+import { BACK, TAKE } from '../../public/composite/cap.js';
 import { isYou, TIMES } from '../../public/composite/you.js';
 
 // After so many seconds the hand has closed or opened, or what it holds is tipped, which is the moment that counts.
-const HAND = { take: TIMES.grab, give: TIMES.given, pour: TIMES.tipped, put: TIMES.laid };
+const HAND = { take: TIMES.grab, give: TIMES.given, pour: TIMES.tipped, put: TIMES.laid, open: TAKE.loose, shut: BACK.on };
 // After so much of the time that getting out of the car takes, its door opens.
 export const OPENS = HEARD.find(([name]) => name === 'car-door-open')[1] / LONG;
 
@@ -32,7 +33,7 @@ export function doneBy(plan, list, seconds) {
   const steps = stepsOf(plan, list).filter((s) => s.to <= seconds + 0.1);
   const done = new Set(steps.filter((s) => !s.added).map((s) => s.id));
   const last = list.find((a) => !done.has(a.id));
-  const begun = last ? steps.filter((s) => s.added && s.id === last.id).map((s, i) => ({ id: `${s.id}-${i + 1}`, what: s.what, ...(s.what === 'walk' ? { to: s.goal } : { thing: s.thing }) })) : [];
+  const begun = last ? steps.filter((s) => s.added && s.id === last.id && !['open', 'shut'].includes(s.what)).map((s, i) => ({ id: `${s.id}-${i + 1}`, what: s.what, ...(s.what === 'walk' ? { to: s.goal } : { thing: s.thing }) })) : [];
   // Walking to a thing and picking it up is one step.
   const own = begun.filter((s, i) => !(s.what === 'walk' && begun[i + 1]?.what === 'take'));
   return list.flatMap((a) => (done.has(a.id) ? [a] : a === last ? own : []));

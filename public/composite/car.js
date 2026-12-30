@@ -373,8 +373,8 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   }
   return {
     object, door, lever, CAR, shared, air, AIR, set, lightFrom,
-    // Without it only its shadow is there.
-    show(on) { for (const m of made) m.colorWrite = m.depthWrite = on; },
+    // Without it only its shadow is there. seen: whether it is seen itself, or only hides what is behind it.
+    show(on, seen = true) { for (const m of made) { m.depthWrite = on; m.colorWrite = on && seen; } },
     dispose() {
       object.removeFromParent();
       object.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });

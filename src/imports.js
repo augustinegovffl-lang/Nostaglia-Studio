@@ -175,10 +175,32 @@ export function measureAlpha(alpha, width, height) {
   if (to < 0) [from, to] = [left, right];
   const part = (v) => Math.round(v * 1e5) / 1e5;
   return {
-    clear: part(clear / (width * height)),
+    clear: part(clear / (width * height)), spouts: spoutsIn(alpha, width, height, [left, right, top, bottom]),
     box: [left / width, top / height, (right - left + 1) / width, (bottom - top + 1) / height].map(part),
     foot: { x: part((from + to + 1) / 2 / width), y: part((sole + 1) / height), from: part(from / width), to: part((to + 1) / width) },
   };
+}
+
+// Where something runs out of it when it is tipped to its left or to its right: what reaches furthest to that side and up. For a can that is its spout, and
+// for something plain its upper corner. { left: { x, y }, right: { x, y } }, in parts of the whole picture.
+function spoutsIn(alpha, width, height, [left, right, top, bottom]) {
+  const UP = 0.35; // so much counts how high it is, compared with how far aside
+  const wide = Math.max(1, right - left);
+  const of = (side) => {
+    // The outermost point of every row is enough.
+    const rows = [];
+    for (let y = top; y <= bottom; y += 1) {
+      let x = side > 0 ? right : left;
+      while (x >= left && x <= right && alpha[y * width + x] < 128) x -= side;
+      if (x >= left && x <= right) rows.push({ x, y, far: side * x - UP * y });
+    }
+    if (!rows.length) return { x: side > 0 ? right : left, y: top };
+    // The middle of its end, and not only its most outward point.
+    const most = Math.max(...rows.map((r) => r.far));
+    const end = rows.filter((r) => r.far > most - 0.03 * wide);
+    return { x: end.reduce((sum, r) => sum + r.x, 0) / end.length, y: end.reduce((sum, r) => sum + r.y, 0) / end.length };
+  };
+  return Object.fromEntries([['left', -1], ['right', 1]].map(([name, side]) => { const p = of(side); return [name, { x: Math.round(((p.x + 0.5) / width) * 1e4) / 1e4, y: Math.round(((p.y + 0.5) / height) * 1e4) / 1e4 }]; }));
 }
 
 // Whether a picture is a sheet with many small ones: { columns, rows, count }, or null. The lines between them have to be empty, and what is
@@ -243,7 +265,7 @@ export async function measurePicture(file) {
     if (found.alpha) found.sheet = sheetIn(alpha, size.width, size.height);
   });
   if (!found.box) throw fail('That picture is empty: everything in it is transparent.');
-  return { width, height, turned, alpha: found.alpha, ...(found.alpha ? { box: found.box, foot: found.foot, sheet: found.sheet } : { box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.3, to: 0.7 }, sheet: null }) };
+  return { width, height, turned, alpha: found.alpha, ...(found.alpha ? { box: found.box, foot: found.foot, spouts: found.spouts, sheet: found.sheet } : { box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.3, to: 0.7 }, sheet: null }) };
 }
 
 // ---------- The pictures of a movement ----------
