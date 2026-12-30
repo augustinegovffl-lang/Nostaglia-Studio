@@ -136,6 +136,8 @@ export function thingAt(thing, t) {
   const drive = thing.drive && driveOf(thing.drive);
   if (!drive || t < drive.begins) return now;
   const { way, speed, side, far, ground, slope, yaw, body, rolled: more } = drive.at(t);
+  // Its engine runs, and it goes nowhere because of that: only its body trembles above its wheels.
+  if (thing.drive.stands) return { ...now, way: 0, slope: thing.slope ?? 0, yaw: thing.yaw ?? 0, body };
   const ahead = [Math.cos(yaw * RAD) * drive.to, Math.sin(yaw * RAD) * drive.to];
   return { ...now, side, far, way, gone: gone + way, rolled: rolled + more, ground, slope, yaw, body, goes: speed > 0.01 ? { side: ahead[0], far: ahead[1] } : null };
 }

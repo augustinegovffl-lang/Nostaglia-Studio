@@ -1,0 +1,83 @@
+// What happens in a film that somebody has a direction for (project.direction), one scene after the other, see src/composite/meeting.js. Nothing in here knows
+// who is in it: the direction says which of their files is the one they meet, what that one sits in, and what is brought to them.
+//
+// The next scene always goes on exactly where the last one ended, with everything that somebody has changed there. Its steps are only a beginning: on the
+// page they can be changed like those of any other scene. Only numbers, no page and no server.
+import { RAD } from './moves.js';
+import { onwardFrom } from './onward.js';
+import { cleanScene, planOf } from './plan.js';
+import { endsOf } from './you.js';
+
+// key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
+// A scene that needs something which isn't there gives none. Nobody dawdles in it: each of these scenes is over as soon as everything in it has happened, and
+// the next one begins from there, so all of them together are one single movement.
+const REST = 0.1; // seconds before the first step, and after the last one
+const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
+const STORIES = {
+  stranded: [
+    { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
+    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [{ what: 'walk', to: who, near }] },
+    { name: 'The can', key: 'take', does: ({ can }) => can && [{ what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
+    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'pour', thing: can, to: who, pace: BRISK }] },
+    // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
+    // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
+    { name: 'The engine', key: 'starts', does: ({ who, back }) => who && [{ what: 'back', to: back, thing: who, pace: 1.15 }, { what: 'starts', thing: who, seconds: 1.1, early: 0.6 }, { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 }] },
+    // Up the hill and over its top, then three seconds of the empty place, and two in which it gets dark.
+    { name: 'It drives away', key: 'drives', does: ({ who, road }) => who && [{ what: 'drives', thing: who, ...(road ? { way: 'road', pace: 4.5 } : { way: 'right' }) }, { what: 'wait', seconds: 5.2 }], fade: { out: 2 } },
+  ],
+};
+
+const doneIn = (project) => new Set(project.scenes.flatMap((s) => (s.composite?.you?.does ?? []).map((d) => d.what)));
+// Who and what it is about, in the last scene of a video.
+function partsOf(project) {
+  const { vehicle, driver, fuel } = project.direction;
+  const last = project.scenes.at(-1).composite;
+  const thing = (asset) => (asset ? last.things.find((t) => t.asset === asset)?.id ?? null : null);
+  const { car } = last.you ?? {};
+  return { who: thing(vehicle) ?? thing(driver), can: thing(fuel), road: !!project.kit?.[last.background?.asset]?.road, sits: !!car && !car.out };
+}
+// The scene that comes next in the story of a video, or null when all of them are there: { name, n }.
+export function whatIsNext(project) {
+  const story = STORIES[project?.direction?.id];
+  if (!story || !project.scenes?.at(-1)?.composite) return null;
+  const [done, parts] = [doneIn(project), partsOf(project)];
+  const at = story.findIndex((s) => !done.has(s.key) && s.does({ ...parts, near: 3 }));
+  return at < 0 ? null : { name: story[at].name, n: project.scenes.length + 1, at };
+}
+// The same scene with everything in it: { title, composite }. It is as long as what happens in it.
+export function nextOfStory(project) {
+  const next = whatIsNext(project);
+  if (!next) return null;
+  const { does, fade } = STORIES[project.direction.id][next.at];
+  const from = onwardFrom(project, project.scenes.at(-1).composite);
+  const made = (more) => cleanScene({ ...from, seconds: 60, ...(fade && { fade }), camera: { ...from.camera, kind: 'you' }, you: { ...from.you, wait: REST, does: does({ ...partsOf(project), ...more }).map((d, i) => ({ id: `s${next.n}-${i + 1}`, ...d })) } });
+  const near = STORIES[project.direction.id][next.at].key === 'walk' ? stopsAt(project, made) : undefined;
+  const composite = made({ near, back: awayFrom(project, from) });
+  composite.seconds = Math.ceil((Math.max(...planOf(project, composite).you.does.map((d) => d.to)) + (fade ? 0 : REST)) * 20) / 20;
+  return { title: next.name, composite: cleanScene(composite) };
+}
+// Where one steps back to: towards the spot from which the hill with the road was painted, or else straight back to where one came from.
+const BACK = 2.4; // metres
+function awayFrom(project, { you, background }) {
+  const { side = 0, far = 0 } = you?.start ?? {};
+  const [x, z] = project.kit?.[background?.asset]?.road?.from ?? [side, far - BACK];
+  const k = Math.min(1, BACK / Math.max(1e-6, Math.hypot(x - side, z - far)));
+  return { side: Math.round((side + (x - side) * k) * 100) / 100, far: Math.round((far + (z - far) * k) * 100) / 100 };
+}
+// So far in front of somebody one stops first, in metres: where what is brought to them stands to the right, close enough to reach it in a few steps, and not
+// yet behind oneself. Without anything to bring, it is a good distance to say something.
+const [USUAL, SIDE] = [3.2, 55];
+function stopsAt(project, made) {
+  const { can } = partsOf(project);
+  let best = { near: USUAL, worse: Infinity };
+  if (can) for (let near = 2.4; near <= 9; near += 0.2) {
+    const plan = planOf(project, made({ near }));
+    const { start } = endsOf(plan);
+    const at = plan.things.find((t) => t.id === can).keys[0];
+    const [right, ahead] = [at.side - start.side, at.far - start.far];
+    const turned = Math.atan2(right, ahead) / RAD - start.turn;
+    const worse = Math.abs(((turned + 540) % 360) - 180 - SIDE) + 25 * Math.max(0, Math.hypot(right, ahead) - 2.4) + 40 * Math.max(0, 1 - Math.hypot(right, ahead)) + (plan.you.problems.length ? 1000 : 0);
+    if (worse < best.worse) best = { near: Math.round(near * 10) / 10, worse };
+  }
+  return best.near;
+}

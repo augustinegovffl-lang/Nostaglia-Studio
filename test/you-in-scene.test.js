@@ -230,6 +230,20 @@ test('the others do their part: an engine starts, it drives off, and eyes stay o
   assert.equal(hits.filter((h) => /^step-/.test(h.name)).length, youOf(plan).steps.length);
 });
 
+test('what happens by itself can begin while the viewer still does something, and nobody is held up by it', () => {
+  const list = (early) => [{ what: 'walk', to: 't2', near: 2 }, { what: 'starts', thing: 't2', seconds: 1, ...(early && { early }) }, { what: 'wait', seconds: 1 }];
+  const [usual, soon, much] = [undefined, 0.6, 9].map((early) => planned(list(early), { things: [CART, NED] }));
+  const at = (plan, what) => plan.you.does.find((d) => d.what === what);
+  near(at(usual, 'starts').from, at(usual, 'walk').to, 1e-6);
+  near(at(soon, 'starts').from, at(soon, 'walk').to - 0.6, 1e-6);
+  near(at(soon, 'wait').from, at(soon, 'starts').to, 1e-6, 'what comes next goes by it');
+  near(at(much, 'wait').from, at(much, 'walk').to, 1e-6, 'and never begins before the viewer is there');
+  assert.ok(at(much, 'starts').from >= 0.2, 'nor does anything before the scene');
+  // Nobody walks before they have finished what they do.
+  const steps = planned([{ what: 'wait', seconds: 1 }, { what: 'walk', to: 't2', near: 2, early: 0.5 }], { things: [CART] });
+  near(at(steps, 'walk').from, at(steps, 'wait').to, 1e-6);
+});
+
 test('steps and hands are heard at the moment in which they are seen', () => {
   const plan = planned(STORY);
   const { hits } = soundsOf(plan);

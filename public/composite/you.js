@@ -9,6 +9,7 @@
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
 //   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
 //   way: where it drives. road: along the road of the place, up to the top of the hill, see drive.js.  still: the viewer doesn't look after it
+//   early: so many seconds before the step before it is over it begins, for what happens by itself or is said or looked at
 // What is filled up and has a cap (thing.cap, see cap.js) is opened first, with the free hand, and closed again afterwards.
 //
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
@@ -47,6 +48,8 @@ const PACE = 1.35; // metres in a second, a calm walk
 const CARRIES = 42; // degrees to the side: there one sees the own hand and what hangs from it
 const CORNERS = 0.6; // so many metres before a corner one begins to turn
 const SMALL = 0.8; // metres: what is not taller is picked up, and one stands right before it
+const RAN = -3; // seconds: when an engine that already runs was turned on, long enough ago that nothing shakes from that any more
+const NEVER = 1e6;
 
 // ---------- How tall somebody is, and where they stand in the beginning ----------
 // In the first moment everything is seen as the background was. So the eyes have to be exactly where they were then, and the rest of the body follows.
@@ -308,7 +311,7 @@ export function tell(plan) {
     const [thing, asset, at] = [things.get(a.thing), assetOf(a.thing), where(a.thing, from)];
     const road = roadFrom(plan.background?.road ?? null, [state.at[0], -state.at[1]], { eye: plan.view.eye, wall: FAR });
     const { line, top, hidden } = wayFrom(at, { slope: thing.slope, yaw: thing.yaw, road });
-    const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, engine: out.changes[a.thing].engine, ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
+    const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, engine: runsSince(a.thing), ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
     const all = driveOf(drive);
     const [bx, , bw] = asset?.box ?? [0, 0, 1, 1];
     const foot = asset?.foot?.x ?? bx + bw / 2;
@@ -367,6 +370,10 @@ export function tell(plan) {
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
   const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
   const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
+  // Since when its engine runs. sound: true says that it did so already before this scene. Then it isn't turned on a second time.
+  const runsSince = (id) => out.changes[id]?.engine ?? (things.get(id)?.sound === true ? RAN : undefined);
+  // It trembles on its wheels while it stands, and a little more when it is turned on, see thingAt in moves.js.
+  const trembles = (id, since) => { const [thing, asset] = [things.get(id), assetOf(id)]; if (asset?.kind !== 'model' && asset?.wheels?.length > 1) change(id, { drive: { stands: true, from: NEVER, line: [[0, 0]], axles: axlesOf(thing, asset, where(id, Math.max(0, since)).tall), slope: thing.slope ?? 0, engine: round(since) } }); };
   const heavy = () => ['right', 'left'].some((h) => state.hands[h] && where(state.hands[h], t).tall > 0.25);
 
   // On foot to a place. arrive: which way one faces there. A step or two aside or back is taken without turning around for it. back: backwards, however
@@ -481,7 +488,7 @@ export function tell(plan) {
     heard(ends + 0.12, 'nozzle-out', 0.25);
     heard(back + BACK.tight - 0.06, 'cap-on', 0.4);
     const done = back + BACK.free + 0.1;
-    lookAt(done - 0.1, `thing:${a.to}`);
+    lookAt(back + BACK.on + 0.1, `thing:${a.to}`); // nobody has to look at their hand while it is turned tight
     note({ ...a, what: 'open', added: true }, from, lifts, { hand: free });
     note(a, lifts, ends + 0.3 + TIMES.hang, { hand });
     note({ ...a, what: 'shut', added: true }, back, back + BACK.hangs, { hand: free });
@@ -759,6 +766,7 @@ export function tell(plan) {
     starts(a) {
       if (missing(a.thing)) return say(a, 'What should start is not in the scene any more.');
       change(a.thing, { engine: round(t) });
+      trembles(a.thing, t);
       watch(t, `thing:${a.thing}`);
       const long = a.seconds ?? 1.5;
       note(a, t, t + long);
@@ -766,7 +774,7 @@ export function tell(plan) {
     },
     drives(a) {
       if (missing(a.thing) || inHand(a.thing)) return say(a, 'What should drive away is not in the scene any more.');
-      const runs = out.changes[a.thing]?.engine;
+      const runs = runsSince(a.thing);
       const from = Math.max(t, runs === undefined ? t + 0.9 : runs + 0.9);
       if (runs === undefined) change(a.thing, { engine: round(t) });
       if (a.way === 'road' && assetOf(a.thing)?.kind !== 'model') return alongRoad(a, from); // a 3D file still goes straight on
@@ -821,13 +829,18 @@ export function tell(plan) {
     state.hands[hand] = id;
     out.holds.push({ thing: id, hand, reach: -9, from: -9, stood: only(at), ...(turnsAlong(things.get(id), assetOf(id)) && { who: true }), ...(assetOf(id)?.kind !== 'model' && { flat: true }), spot: V([at.side + grip.side, at.above + grip.above, -at.far]), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, acts: [{ at: -9, over: 0.01, to: 'hang' }], ...(assetOf(id)?.kind === 'model' && { facing: round(hangsAt(assetOf(id), things.get(id).look?.facing ?? 0, state.facing)) }) });
   }
+  for (const { id } of plan.things) if (runsSince(id) === RAN) trembles(id, RAN);
   let many = 0;
   while (queue.length && many < 400) {
     many += 1;
     const a = queue.shift();
     // Whoever wants to do something out there gets out first.
     if (seated && FEET.has(a.what)) { queue.unshift({ what: 'out', id: a.id, added: true }, a); continue; }
+    // What happens by itself doesn't have to wait until the viewer has finished.
+    const over = t;
+    if (a.early && !FEET.has(a.what) && a.what !== 'out') t = Math.max(plan.you?.wait ?? 0.6, t - a.early);
     DO[a.what]?.(a);
+    t = Math.max(t, over);
   }
   delete out.gone;
   out.ends = { has: Object.fromEntries(Object.entries(state.hands).filter(([, v]) => v)), moved: state.moved };

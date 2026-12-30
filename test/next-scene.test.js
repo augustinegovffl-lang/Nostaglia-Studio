@@ -1,0 +1,126 @@
+// The scenes of a film that somebody has a direction for, put together one after the other by the app: what happens in them, that each one goes on exactly
+// where the one before has ended, and that all rules of the direction are kept. Everybody in here is a plain shape with a made-up name, and nothing is drawn.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { sandbox } from './helpers.js';
+
+sandbox();
+const { nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { viewKey } = await import('../public/composite/nearer.js');
+const { eyesOf, whereOf } = await import('../public/composite/you.js');
+const { RAD, thingAt } = await import('../public/composite/moves.js');
+const { soundsOf } = await import('../public/composite/sound.js');
+const { checkDirection } = await import('../src/inspect/direction.js');
+const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
+
+const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, ...more });
+const eye = (x) => ({ x, y: 0.3, rx: 0.02, ry: 0.02, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]] });
+const view = { eye: 1.62, horizon: 0.45, fov: 70 };
+const thing = (id, asset, name, side, far, tall, more = {}) => ({ id, asset, name, tall, keys: [{ t: 0, side, far }], ...more });
+const LINE = [[-3, 9.3, 0], [3, 9.4, 0.3], [8, 11, 0.6], [12, 11.4, 0], [14, 9, 0.6], [15.6, 6, 1.6], [16.3, 4.6, 1.7], [18, 3.2, 1.3], [21, 2.8, -1], [26, 2.8, -3]];
+
+// Somebody sits in their car, a rover stands on the other side of the road, and a can in the grass to the right.
+function opening({ can = true, car = true, road = true, cap = true } = {}) {
+  const kit = {
+    hill: flat('hill', 'Hill', 'place', 900, 1600, { alpha: false, ...(road && { road: { line: LINE, top: 7, from: [-0.5, 3.8], of: viewKey({ view, background: { asset: 'hill' } }) } }) }),
+    rover: flat('rover', 'Pip in the Rover', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)], wheels: [{ x: 0.25, y: 0.85, r: 0.14 }, { x: 0.75, y: 0.85, r: 0.14 }], tall: 2 }),
+    ...(can && { can: flat('can', 'Fuel can', 'prop', 300, 400, { tall: 0.42 }) }),
+  };
+  const scene = cleanScene({
+    seconds: 5, view, background: { asset: 'hill' }, camera: { kind: 'you' }, sound: { place: 'wind' },
+    things: [thing('t1', 'rover', 'Rover', -0.1, 9.3, 2, { ignores: true, slope: 8, ...(cap && { cap: { x: 0.2, y: 0.5 } }) }), ...(can ? [thing('t2', 'can', 'Fuel can', 2.6, 5.1, 0.42)] : [])],
+    you: { ...(car ? { car: { side: 'right' } } : { start: { side: 0, far: 0.4, turn: 0 } }), wait: 0.6, does: [{ id: 'o', what: 'wait', seconds: 3.8 }] },
+  });
+  return { id: '00000000-0000-4000-8000-000000000002', title: 'Stranded', options: sanitizeOptions({ kind: 'composite', captions: false }), kit, media: {}, direction: { id: 'stranded', driver: 'rover', vehicle: 'rover', fuel: can ? 'can' : null }, scenes: sanitizeScenes([{ title: 'The opening', visual: 'a hill', composite: scene, narration: '' }]) };
+}
+const add = (project) => { const next = nextOfStory(project); project.scenes = [...project.scenes, ...sanitizeScenes([{ ...next, visual: next.title, narration: '' }])]; return next; };
+const whole = (project) => { while (whatIsNext(project)) add(project); return project; };
+const whats = (project) => project.scenes.map((s) => s.composite.you.does.map((d) => d.what));
+const plansOf = (project) => project.scenes.map((s) => planOf(project, s.composite));
+
+test('one after the other all scenes of the story are there, each with only what happens in it', () => {
+  const project = opening();
+  const names = [];
+  for (let next = whatIsNext(project); next; next = whatIsNext(project)) { names.push(next.name); assert.equal(next.n, project.scenes.length + 1); assert.equal(add(project).title, next.name); }
+  assert.deepEqual(names, ['Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['walk'], ['look', 'take'], ['pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.equal(nextOfStory(project), null, 'and then there is nothing left to add');
+  assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
+  // Nobody stands around: a scene is over as soon as everything in it has happened. And it gets dark only at the very end.
+  for (const [i, plan] of plansOf(project).slice(1).entries()) {
+    const over = plan.seconds - Math.max(...plan.you.does.map((d) => d.to));
+    assert.ok(over >= -0.01 && over <= 0.151, `scene ${i + 2} goes on for ${over} seconds`);
+  }
+  assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
+});
+
+test('each scene goes on exactly where the one before has ended, and nothing jumps', () => {
+  const project = whole(opening());
+  const plans = plansOf(project);
+  for (let i = 1; i < plans.length; i += 1) {
+    const [before, after] = [plans[i - 1], plans[i]];
+    const [a, b] = [eyesOf(before, before.seconds), eyesOf(after, 0)];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.012, `scene ${i + 1} begins ${Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)} metres away`);
+    for (const key of ['yaw', 'pitch', 'roll']) assert.ok(Math.abs(a[key] - b[key]) < 0.6, `scene ${i + 1}: ${key} ${a[key]} and ${b[key]}`);
+    for (const one of after.things) {
+      const [p, q] = [whereOf(before, before.things.find((x) => x.id === one.id), before.seconds), whereOf(after, one, 0)];
+      assert.ok(Math.hypot(p.side - q.side, p.far - q.far, (p.above ?? 0) - (q.above ?? 0)) < 0.02, `scene ${i + 1}: ${one.name} is somewhere else`);
+    }
+  }
+});
+
+test('the can stands to the right where the viewer stops, and stays in their hand after they have picked it up', () => {
+  const project = whole(opening());
+  const plans = plansOf(project);
+  const [e, can] = [eyesOf(plans[2], plans[2].seconds), plans[2].things.find((x) => x.id === 't2')];
+  const at = whereOf(plans[2], can, plans[2].seconds);
+  const turned = Math.atan2(at.side - e.x, at.far - e.z) / RAD;
+  assert.ok(turned > 40 && turned < 80, `${turned} degrees to the right`);
+  const held = (plan, t) => whereOf(plan, plan.things.find((x) => x.id === 't2'), t);
+  assert.equal(held(plans[0], 1).above, 0);
+  for (const plan of plans.slice(4)) for (const t of [0, plan.seconds / 2, plan.seconds - 0.1]) assert.ok(held(plan, t).above > 0.05, 'it is not on the ground any more');
+});
+
+test('the engine is turned on once and runs until it is out of sight, the glance comes a second later, and then it drives off at once', () => {
+  const project = whole(opening());
+  const plans = plansOf(project);
+  const heard = plans.map((p) => soundsOf(p).moving);
+  assert.equal(heard.flat().filter((m) => m.name === 'engine-start').length, 1);
+  assert.ok(heard[5].some((m) => m.name === 'engine-start'));
+  assert.ok(heard.slice(0, 5).every((all) => !all.some((m) => m.name === 'engine')));
+  const [before, after] = [heard[5].find((m) => m.name === 'engine'), heard[6].find((m) => m.name === 'engine')];
+  assert.ok(Math.abs(before.to - plans[5].seconds) < 0.01 && after.from === 0, 'also from one scene to the next');
+  const [starts, glance] = [plans[5].you.does.find((d) => d.what === 'starts'), plans[5].you.does.find((d) => d.what === 'looks')];
+  assert.ok(glance.from - starts.from > 0.9 && glance.from - starts.from < 1.3);
+  const rover = plans[6].things.find((x) => x.id === 't1');
+  assert.ok(rover.drive.from < 0.3 && thingAt(rover, 2).way > 0.5, 'nobody waits for it');
+});
+
+test('all rules of the direction are kept, only its length is told', () => {
+  const project = whole(opening());
+  const rules = Object.fromEntries(checkDirection(project).rules.map((r) => [r.id, r]));
+  const says = (id) => `${id} ${rules[id].state}: ${rules[id].items.map((i) => i.text).join(' ') || rules[id].how}`;
+  for (const id of ['still', 'silent', 'glance', 'can', 'joins', 'zoom', 'drives', 'ending', 'same']) assert.equal(rules[id].state, 'fine', says(id));
+  assert.equal(rules.long.state, 'found', says('long'));
+  const long = project.scenes.reduce((sum, s) => sum + s.composite.seconds, 0);
+  assert.ok(long < 55, `${long} seconds`);
+});
+
+test('what isn\'t there is left out, and what somebody has already done is not done again', () => {
+  const bare = whole(opening({ can: false }));
+  assert.deepEqual(bare.scenes.slice(1).map((s) => s.title), ['Getting out', 'Walking over', 'The engine', 'It drives away']);
+  const onFoot = whole(opening({ car: false, cap: false }));
+  assert.deepEqual(onFoot.scenes.slice(1).map((s) => s.title), ['Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
+  assert.deepEqual(plansOf(onFoot).flatMap((p) => p.you.problems), []);
+  // Without a road it leaves to the right.
+  assert.equal(whole(opening({ road: false })).scenes.at(-1).composite.you.does[0].way, 'right');
+  // Somebody gets out and walks over in one scene of their own. Then the can comes next.
+  const own = opening();
+  own.scenes = [...own.scenes, ...sanitizeScenes([{ title: 'Over there', visual: 'a hill', narration: '', composite: { ...own.scenes[0].composite, seconds: 12, you: { ...own.scenes[0].composite.you, does: [{ id: 'a', what: 'out' }, { id: 'b', what: 'walk', to: 't1', near: 5 }] } } }])];
+  assert.equal(whatIsNext(own).name, 'The can');
+  // A video without a direction has no story.
+  const plain = opening(); delete plain.direction;
+  assert.equal(whatIsNext(plain), null);
+  assert.equal(nextOfStory({ ...plain, direction: { id: 'something else' } }), null);
+});

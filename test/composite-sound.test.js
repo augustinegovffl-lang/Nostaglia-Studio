@@ -120,6 +120,20 @@ test('the wind goes on over a cut without a gap, and everything is heard at its 
   assert.ok(side(7.6, 8.4) < -1.5, `on the right, ${side(7.6, 8.4).toFixed(1)}`);
 });
 
+test('an engine that still runs in the next scene is one sound, without a gap where the two meet', async () => {
+  const stands = { id: 't1', asset: 'cart', name: 'Cart', tall: 1, sound: true, keys: [{ t: 0, side: 0, far: 3 }] };
+  const [one, two] = [sceneOf({ things: [stands], sound: { place: 'none' }, seconds: 3 }), sceneOf({ things: [stands], sound: { place: 'none' }, seconds: 3 })];
+  const x = await decode((await layScenes(project, [one, two], at('runs.wav'))).file, { channels: 2 });
+  const usual = loud(x, 1, 2.5, 0);
+  assert.ok(usual > -60, 'it is heard');
+  for (let t = 2.8; t < 3.2; t += 0.05) assert.ok(loud(x, t, t + 0.05, 0) > usual - 6, `at ${t.toFixed(2)} s it is ${(usual - loud(x, t, t + 0.05, 0)).toFixed(1)} dB quieter`);
+  // Exactly as if it were one scene.
+  const whole = await decode((await layScenes(project, [sceneOf({ things: [stands], sound: { place: 'none' }, seconds: 6 })], at('whole.wav'))).file, { channels: 2 });
+  let most = 0;
+  for (let i = 0; i < Math.min(x.length, whole.length); i += 1) most = Math.max(most, Math.abs(x[i] - whole[i]));
+  assert.ok(most < 0.02, `${most} apart`);
+});
+
 test('when only the sound changes, the pictures of the clip stay exactly the same', async () => {
   const scene = sceneOf({ things: [drivesOff] });
   const other = { ...scene, composite: cleanScene({ ...scene.composite, sound: { place: 'night' }, things: [{ ...drivesOff, sound: false }] }) };

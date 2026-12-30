@@ -266,6 +266,27 @@ test('whoever steps back to a certain spot keeps the eyes on what drives off nex
   assert.deepEqual(told([drives], { road, start }).you.does.map((x) => x.what), ['drives']);
 });
 
+test('an engine that is turned on shakes its vehicle a little on its wheels, and what already ran before the scene is not turned on again', () => {
+  const plan = told([{ id: 'a1', what: 'wait', seconds: 1 }, { id: 'a2', what: 'starts', thing: 't1' }]);
+  const [thing] = plan.things;
+  const [, starts] = plan.you.does;
+  assert.equal(thingAt(thing, starts.from - 0.1).body, undefined, 'nothing shakes before that');
+  const most = (from, to) => { let m = 0; every(from, to, 0.01, (t) => { const { body } = thingAt(thing, t); m = Math.max(m, Math.abs(body.up) + 1.1 * Math.abs(Math.sin(body.turn))); }); return m; };
+  const [first, later] = [most(starts.from + 0.05, starts.from + 0.8), most(starts.from + 3, starts.from + 4)];
+  assert.ok(first > 0.002 && first < 0.02, `${first} metres when it starts`);
+  assert.ok(later > 0.0005 && later < 0.003, `${later} metres while it runs`);
+  every(0, plan.you.seconds, 0.2, (t) => { const w = thingAt(thing, t); assert.deepEqual([w.side, w.far, w.goes, w.slope ?? 5], [0, 8, null, 5], 'and it stays where it is'); });
+  // In the next scene it still runs.
+  const next = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }], { more: { sound: true } });
+  const [on] = next.things;
+  near(on.drive.from, next.you.does[0].from, 1e-6, 'so nobody waits for it');
+  assert.ok(thingAt(on, 0).body, 'it trembles from the first moment on');
+  assert.deepEqual(soundsOf(next).moving.filter((m) => m.name.startsWith('engine')).map((m) => [m.name, m.from]), [['engine', 0]]);
+  assert.deepEqual(soundsOf(told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }])).moving.filter((m) => m.name.startsWith('engine')).map((m) => m.name).sort(), ['engine', 'engine-start']);
+  // What has no wheels that the app knows doesn't shake, and neither does anything whose engine is off.
+  assert.equal(thingAt(told([{ id: 'a1', what: 'wait' }]).things[0], 1).body, undefined);
+});
+
 test('somebody can stay looking ahead, say how fast it is, and do without a road', () => {
   const still = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road', still: true, pace: 5 }]);
   const calm = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }]);
