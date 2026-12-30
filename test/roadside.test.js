@@ -202,6 +202,26 @@ test('a picture that the AI copies from can stand in a scene too, and is taken o
   assert.equal(firstOf([], 'x'), null);
 });
 
+test('of several pictures of somebody the window begins with one that shows them whole, and not with a face', async () => {
+  const { id } = await ok('POST', '/api/library', { type: 'character', name: 'Ria' });
+  const sizes = [[220, 250], [180, 350], [170, 400]];
+  let pictures;
+  for (const [w, h] of sizes) ({ pictures } = await ok('POST', `/api/library/${id}/pictures`, fs.readFileSync(painted(`Ria ${w}.png`, w, h, (x, y) => (inside(x, y, 20, 20, w - 20, h - 20) ? [90, 160, 90, 255] : CLEAR))), 'image/png'));
+  const choices = choicesOf(await ok('GET', '/api/library'), 'character').filter((c) => c.profile.id === id);
+  const shapes = new Map(choices.map((c, i) => [c.key, sizes[i][1] / sizes[i][0]]));
+  assert.equal(firstOf(choices, id, shapes).picture, pictures[1].file);
+  assert.equal(firstOf(choices, id).picture, pictures[0].file, 'as long as nobody knows how large they are');
+  assert.equal(firstOf(choices.slice(0, 1), id, shapes).picture, pictures[0].file, 'a face is better than nothing');
+  // Whoever has used the face in a scene before begins with it again.
+  await ok('POST', `/api/library/${id}/files/from`, { picture: pictures[0].file });
+  const used = choicesOf(await ok('GET', '/api/library'), 'character').filter((c) => c.profile.id === id);
+  assert.equal(firstOf(used, id, shapes).asset?.reference, pictures[0].file);
+  // A vehicle is needed from the side, so one that is wider than high comes first.
+  const front = { key: 'a', profile: { id: 'v', type: 'vehicle' }, picture: 'front.png' };
+  const side = { ...front, key: 'b', picture: 'side.png' };
+  assert.equal(firstOf([front, side], 'v', new Map([['a', 0.95], ['b', 0.73]])), side);
+});
+
 test('how somebody has placed it is kept: slope, turned, tipped, its shadow and its haze', () => {
   const [t] = cleanScene({ things: [{ id: 't1', asset: 'a1', tall: 2, keys: [{ t: 0, side: 0, far: 5 }], slope: 8.5, yaw: 120, tip: -200, ignores: true, shade: { much: 5, long: -1, soft: 0.4, more: 1 }, look: { haze: 0.2, much: 0.4, bright: -9 } }] }).things;
   assert.deepEqual([t.slope, t.yaw, t.tip, t.ignores, t.shade, t.look], [8.5, 75, -45, true, { much: 2, long: 0, soft: 0.4 }, { bright: -1, much: 0.4, haze: 0.2 }]);
