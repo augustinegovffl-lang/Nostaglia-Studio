@@ -89,7 +89,7 @@ function cleanYou(y) {
     pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
-  const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined) });
+  const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined), used: number(y.start.used, 0, 1, undefined) || undefined });
   // Their own car: which of its doors they sit at, and whether they have already got out.
   const car = y.car && typeof y.car === 'object' ? only({ side: one(y.car.side, ['right', 'left'], 'right'), out: y.car.out === true || undefined }) : undefined;
   return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, 0, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car });

@@ -454,3 +454,23 @@ test('whoever sits in a vehicle is looked at, also from right before it, and wha
   const [side, , far] = spotOf(plan, 't1', plan.seconds);
   assert.ok(9.3 - far > 0.3, `it stands ${(9.3 - far).toFixed(2)} m before the vehicle, at ${side}`);
 });
+
+test('whoever steps back keeps their eyes on whom they step away from', () => {
+  const does = [{ what: 'take', thing: 't1' }, { what: 'pour', thing: 't1', to: 't2' }, { what: 'put' }, { what: 'back', near: 2.4 }];
+  // In one scene, and when the step back is the first thing in the next one.
+  const one = planned(does, { things: [CAN, VAN] });
+  const next = planOf(video, { ...onwardFrom(video, sceneOf(does.slice(0, 2), { things: [CAN, VAN] })), seconds: 20, you: { ...onwardFrom(video, sceneOf(does.slice(0, 2), { things: [CAN, VAN] })).you, does: [{ id: 'z', what: 'back', near: 2.4 }] } });
+  for (const plan of [one, next]) {
+    assert.deepEqual(plan.you.problems, []);
+    const van = thingIn(plan, 't2');
+    const step = plan.you.does.find((d) => d.what === 'back');
+    for (let t = step.from + 1; t <= step.to; t += 0.2) {
+      const face = inPicture(plan, pointOf(van, plan.assets.van, whereOf(plan, van, t), { x: 0.47, y: 0.2 }), t);
+      assert.ok(Math.hypot(face.x - 0.5, face.y - 0.5) < 0.2, `at ${t.toFixed(1)} s their face is at ${face.x.toFixed(2)}, ${face.y.toFixed(2)}`);
+    }
+    const [a, b] = [step.from, step.to].map((t) => eyesOf(plan, t));
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2.2 && step.to - step.from < 3.8, `${Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)} m in ${(step.to - step.from).toFixed(1)} s`);
+  }
+  // Where nobody is met, one just steps back.
+  assert.deepEqual(planned([{ what: 'back' }], { things: [] }).you.problems, []);
+});

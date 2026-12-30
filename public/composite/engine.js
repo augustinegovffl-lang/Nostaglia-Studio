@@ -17,6 +17,7 @@ import { Frames } from './frames.js';
 import { jointsWithin } from './joints.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { BRIGHTER, usedTo } from './dark.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { squareFor, squareOf, STEEP } from './above.js';
@@ -459,7 +460,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   scene.add(around.mesh);
   const pass = (fragmentShader, uniforms, more = {}) => new THREE.ShaderMaterial({ vertexShader: SCREEN, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more });
   const adding = pass('varying vec2 uv_; uniform sampler2D from; uniform float share; void main() { gl_FragColor = texture2D(from, uv_) * share; }', { from: { value: null }, share: { value: 1 } }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
-  const showing = pass(`varying vec2 uv_; uniform sampler2D from; uniform float shown; ${COLOUR} void main() { vec4 c = texture2D(from, uv_); float a = clamp(c.a, 0., 1.); gl_FragColor = a > 0. ? vec4(toShown(c.rgb / a) * a * shown, a) : vec4(0.); }`, { from: { value: null }, shown: { value: 1 } });
+  const showing = pass(`varying vec2 uv_; uniform sampler2D from; uniform float shown, used; ${COLOUR} void main() { vec4 c = texture2D(from, uv_); float a = clamp(c.a, 0., 1.); if (a <= 0.) { gl_FragColor = vec4(0.); return; } vec3 l = c.rgb / a; l *= (1. + used) / (1. + used * clamp(max(l.r, max(l.g, l.b)), 0., 1.)); gl_FragColor = vec4(toShown(l) * a * shown, a); }`, { from: { value: null }, shown: { value: 1 }, used: { value: 0 } });
   const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = textureLod(from, uv_, 0.); }', { from: { value: null } });
   // What wet ground mirrors lies on the ground, so whoever stands in front of it hides it.
   const puddle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
@@ -1321,6 +1322,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     showing.uniforms.from.value = passes === 1 ? one.texture : sum.texture;
     showing.uniforms.shown.value = only === 'all' ? shownAt(plan, t) : 1;
+    showing.uniforms.used.value = BRIGHTER * usedTo(plan, t);
     renderer.setRenderTarget(null);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();

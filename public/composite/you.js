@@ -14,13 +14,13 @@
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
 // that somebody would simply do (go there, pick it up first). What can't happen is said in plain words, and nothing else gets lost by it. A thing is
 // always in one place only: where it stood, in one hand, or where it was handed to.
-import { clamp, eyesAt, facingAt, focal, mix, pointOf, RAD, seenAt, spotOf, thingAt, widthOf } from './moves.js';
+import { clamp, eyesAt, facingAt, FAR, focal, mix, pointOf, RAD, seenAt, spotOf, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
 import { evenEase, pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
 import { flippedAt, handFor, hangingAt, turnsOver } from './joints.js';
 import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
 import { ledBody, ledEyes } from './led.js';
-import { driveOf, goneAt, wayFrom } from './drive.js';
+import { driveOf, goneAt, roadFrom, wayFrom } from './drive.js';
 import { BACK, capOn, handOnCap, tankIn, TAKE, TURNS } from './cap.js';
 import { findWay, within } from './ways.js';
 
@@ -178,6 +178,7 @@ export function tell(plan) {
   const state = { at: start, facing: seated ? 0 : (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
   if (state.facing) out.turns[0].to = round(state.facing);
   if (begins?.since) out.since = begins.since;
+  if (begins?.used) out.used = begins.used;
   const watching = []; // who looks at the viewer, and from when to when
   const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
   let t = plan.you?.wait ?? 0.6;
@@ -305,7 +306,7 @@ export function tell(plan) {
   // turns along once, until the look rests where it will be gone, and from then on nothing moves any more but what drives away.
   const alongRoad = (a, from) => {
     const [thing, asset, at] = [things.get(a.thing), assetOf(a.thing), where(a.thing, from)];
-    const road = plan.background?.road ?? null;
+    const road = roadFrom(plan.background?.road ?? null, [state.at[0], -state.at[1]], { eye: plan.view.eye, wall: FAR });
     const { line, top, hidden } = wayFrom(at, { slope: thing.slope, yaw: thing.yaw, road });
     const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, engine: out.changes[a.thing].engine, ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
     const all = driveOf(drive);
@@ -353,7 +354,16 @@ export function tell(plan) {
     t = gone;
     return undefined;
   };
-  const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); const id = a && (['give', 'pour', 'walk', 'look'].includes(a.what) ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
+  // Whom one has met: what is large and near and more or less before one, the closest to where one looks. Nobody steps back from it without keeping an eye on it.
+  const met = (at) => {
+    const { to, turn = 0 } = out.looks.at(-1);
+    const [own] = typeof to === 'string' && to.startsWith('thing:') ? [to.slice(6)] : [];
+    const looks = to === 'path' ? state.facing + turn * RAD : wayOf(to, at) ?? state.facing;
+    const all = plan.things.filter((x) => !inHand(x.id) && !missing(x.id)).map((x) => ({ id: x.id, way: wayOf(`thing:${x.id}`, at), ...where(x.id, at) }))
+      .filter((x) => x.way !== null && x.seen > 0.5 && x.tall > 0.8 && Math.hypot(x.side - state.at[0], x.far + state.at[1]) < 7 && Math.abs(shortest(x.way - state.facing)) < 100 * RAD);
+    return (all.find((x) => x.id === own) ?? all.sort((p, q) => Math.abs(shortest(p.way - looks)) - Math.abs(shortest(q.way - looks)))[0])?.id ?? null;
+  };
+  const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); if (a?.what === 'back') return met(t); const id = a && (['give', 'pour', 'walk', 'look'].includes(a.what) ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
   const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
   const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
@@ -377,7 +387,7 @@ export function tell(plan) {
     }
     const path = pathOf(points, part);
     const sideways_ = back || part.face !== undefined;
-    const pace = (sideways_ ? 0.75 : a.pace ?? Math.min(PACE, 0.45 + 0.5 * path.length)) * (heavy() ? 0.88 : 1) * size;
+    const pace = (sideways_ ? a.pace ?? clamp(0.5 + 0.2 * path.length, 0.75, 0.95) : a.pace ?? Math.min(PACE, 0.45 + 0.5 * path.length)) * (heavy() ? 0.88 : 1) * size;
     let [rise, fall] = sideways_ ? [0.6, 0.8] : [0.6, 1.25];
     const room = Math.min(1, (2 * path.length) / pace / (rise + fall)); // a short way has no time to get fast
     [rise, fall] = [rise * room, fall * room];
@@ -508,6 +518,8 @@ export function tell(plan) {
       let long = a.near ?? 1.6;
       while (long > 0.3 && behind.some((b) => within(to(0.05), to(long), b) > 0)) long -= 0.1;
       if (long <= 0.3) return say(a, 'Something stands right behind you, so you can\'t step back there.');
+      const from = met(t);
+      if (from) watch(t, `thing:${from}`);
       const went = walk(a, to(long), { back: true });
       note(a, went.from, went.to);
       t = went.to;

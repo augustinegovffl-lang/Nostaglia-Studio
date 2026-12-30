@@ -10,9 +10,9 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { driveOf, dustOf, goneAt, humpsAt, PACE, roadThrough, shownFrom, wayFrom } = await import('../public/composite/drive.js');
+const { driveOf, dustOf, goneAt, humpsAt, PACE, roadFrom, roadThrough, shownFrom, wayFrom } = await import('../public/composite/drive.js');
 const { wheelsApart } = await import('../public/composite/wheels.js');
-const { goingAt, RAD, thingAt, toPictureFrom, widthOf } = await import('../public/composite/moves.js');
+const { FAR, goingAt, RAD, thingAt, toPictureFrom, widthOf } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, planOf, shownAt } = await import('../public/composite/plan.js');
 const { soundsOf } = await import('../public/composite/sound.js');
 const { viewKey } = await import('../public/composite/nearer.js');
@@ -131,6 +131,29 @@ test('the way out of the spot joins the road, to the right and to the left', () 
   const free = wayFrom({ side: 0, far: 6 }, { slope: 0, yaw: 30, long: 12 });
   assert.deepEqual([free.top, free.hidden], [null, null]);
   near(free.line.at(-1)[0], 12 * Math.cos(30 * RAD), 1e-9); near(free.line.at(-1)[1], 6 + 12 * Math.sin(30 * RAD), 1e-9);
+});
+
+test('from wherever somebody looks, it stays on the road as it was painted', () => {
+  const [eye, from] = [1.62, [-0.5, 3]];
+  const road = { ...ROAD, from, rest: [38, 8, -1.7] };
+  assert.equal(roadFrom(road, from, { eye, wall: FAR }), road, 'from there it is the road itself');
+  assert.equal(roadFrom(ROAD, [2, 5], { eye, wall: FAR }), ROAD, 'and so is one of which nobody knows from where it was painted');
+  // Where the place shows a point that somebody at a spot sees: on the ground, or on the wall around them.
+  const shown = (at, p) => { const [dx, dz, up] = [p[0] - at[0], p[1] - at[1], p[2] - eye]; const k = Math.min(FAR / Math.hypot(dx, dz), up < 0 ? eye / -up : Infinity); return [at[0] + dx * k, at[1] + dz * k, eye + up * k]; };
+  for (const at of [[-1.1, 6.2], [0, 0], [2.4, 1], [-6, 3]]) {
+    const other = roadFrom(road, at, { eye, wall: FAR });
+    road.line.slice(0, road.top + 1).forEach((p, i) => {
+      const [now, w] = [other.line[i], shown(at, other.line[i])];
+      const [a, b] = [p, w].map((q) => [Math.atan2(q[0] - from[0], q[1] - from[1]), Math.atan2(q[2] - eye, Math.hypot(q[0] - from[0], q[1] - from[1]))]);
+      a.forEach((v, k) => near(b[k] / RAD, v / RAD, 0.02, `point ${i} seen from ${at}, ${k ? 'up' : 'to the side'}`));
+      assert.equal(now[2], p[2]);
+    });
+    assert.deepEqual(other.line[1].map((v, k) => Math.round((v - road.line[1][k]) * 1e6)), [0, 0, 0], 'what lies on the flat ground stays where it is');
+    // Behind the top nothing is painted, and there it goes on as it is. The last look goes in the same direction.
+    const by = (i) => [0, 1].map((k) => other.line[i][k] - road.line[i][k]);
+    for (let i = road.top; i < road.line.length; i += 1) by(i).forEach((v, k) => near(v, by(road.top)[k], 1e-9));
+    [0, 1].forEach((k) => near(other.rest[k] - at[k], road.rest[k] - from[k], 1e-9));
+  }
 });
 
 test('it is gone when all of it is behind the top of the hill, and not before', () => {
