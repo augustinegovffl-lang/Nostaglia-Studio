@@ -45,6 +45,7 @@ test('A film of seven scenes: a yes after each one, joined, its rules, and four 
   assert.deepEqual(film.notes.filter((n) => !n.ok).map((n) => `${n.name}: ${n.says}`), [], said);
   assert.equal(film.notes.length, 7);
   assert.equal(film.state, 'ok');
+  assert.equal(describeTest().film, '/files/mac-test/film.mp4', 'it stands at the top of the page');
   assert.deepEqual(film.facts.scenes.map((s) => [s.n, s.there]), [1, 2, 3, 4, 5, 6, 7].map((n) => [n, n]), 'before every yes only the scenes up to that one were made');
   assert.deepEqual(film.facts.wrong.map((w) => [w.state, w.again]), Array(4).fill(['found', 'fine']), JSON.stringify(film.facts.wrong));
   assert.deepEqual(film.facts.film.rules.filter((r) => r.state === 'found').map((r) => r.id), ['long']);
