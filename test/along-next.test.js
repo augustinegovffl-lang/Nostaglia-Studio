@@ -64,6 +64,6 @@ test('The film of the next scene goes on from the last pictures of the one befor
   const [last, now, was] = [there.subarray(-one), here.subarray(0, one), here.subarray(-one)];
   const far = (x, y) => x.reduce((n, v, i) => n + Math.abs(v - y[i]), 0) / x.length;
   assert.ok(there.length && there.length % one === 0 && here.length > one);
-  assert.ok(far(last, now) < 2, `${far(last, now)}`);
+  assert.ok(far(last, now) < 1, `${far(last, now)}`);
   assert.ok(far(now, was) > 2 * far(last, now), `and it is no film in which nothing happens: ${far(now, was)}`);
 });

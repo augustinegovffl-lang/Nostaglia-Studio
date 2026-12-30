@@ -215,8 +215,8 @@ export function composerPage(box, hooks) {
         const files = filesOf(plan);
         if (files === laid) engine.set(plan);
         else { veil.hidden = !!laid; if (!laid) veil.textContent = 'Opening the scene'; await engine.lay(plan); laid = files; }
-        veil.hidden = true;
         if (!playing) { await engine.ready(t); if (!dirty) engine.draw(t); marked(); }
+        if (!dirty) veil.hidden = true; // only now, or somebody looks at a black picture until the first one is drawn
       } while (dirty);
       if (!playing) keepSmall();
     } catch (err) {
