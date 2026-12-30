@@ -29,6 +29,9 @@ UNIT = 150.0  # points, so that turning and growing count about as much as movin
 CALM = 3.0  # pictures: over so many everything is evened out while the viewer stands or walks
 QUICK = 0.017  # parts of the width: when a picture goes by so far from one to the next, it is evened out over half as many
 FEW = 0.05
+HOLD = np.array([12.0, 12.0, 3.0, 3.0])  # how much the way of the picture before counts, in the same measure as the lines of a picture. Good ones have hundreds of it
+ENOUGH = 4.0  # in the same measure: with so much around it, the way of a file is known half
+FAR = 0.06  # parts of the width: nothing that follows a drawing is ever so far away from it
 
 
 def size_of(ffmpeg, file):
@@ -70,6 +73,14 @@ def ways(a):
     """In which directions there are lines at every point. Along a line nobody can tell how far it has moved."""
     x, y = cv2.Sobel(a, cv2.CV_32F, 1, 0, ksize=3) / 8, cv2.Sobel(a, cv2.CV_32F, 0, 1, ksize=3) / 8
     return [cv2.GaussianBlur(m, (0, 0), 6)[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel().astype(np.float64) for m in (x * x, x * y, y * y)]
+
+
+def agreeing(a, b):
+    """How much every place of two pictures of lines shows the same, from 0 to 1. Where nothing is to be seen but the sky, or where the film has painted something
+    else, something fits by chance as well, and that must not count: 0.35 is usual then, and 0.8 where they belong together."""
+    even = lambda v: cv2.GaussianBlur(v, (0, 0), 8)
+    fits = even(a * b) / np.sqrt(even(a * a) * even(b * b) + 0.02)
+    return np.clip((fits - 0.45) / 0.3, 0, 1)
 
 
 def fit(x, y, dx, dy, m, before, hold):
@@ -117,7 +128,7 @@ class Following:
         return float(np.hypot(*way))
 
     def look(self, guide, film, boxes):
-        """boxes: where the files are, in parts of the picture. Gives (how well all of it follows, [(x, y, a, b, u, v, same) or None for each of them])."""
+        """boxes: where the files are, in parts of the picture. Gives (how well all of it follows, [(x, y, a, b, u, v, same, sure) or None for each of them])."""
         a, b = lines(guide), lines(film)
         middle = (self.wide / 2, self.high / 2)
         x, y = (self.x - middle[0]) / UNIT, (self.y - middle[1]) / UNIT
@@ -127,9 +138,14 @@ class Following:
             by = [(got[0] * qx - got[1] * qy + got[2]).astype(np.float32), (got[1] * qx + got[0] * qy + got[3]).astype(np.float32)]
             back = cv2.remap(b, self.fx + by[0], self.fy + by[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
             moved = self.flow.calc(seen(a), seen(back), None)
-            m = ways((a + back) / 2)
+            counts = agreeing(a, cv2.remap(back, self.fx + moved[..., 0], self.fy + moved[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel().astype(np.float64) ** 2
+            m = [k * counts for k in ways((a + back) / 2)]
             dx, dy = [(moved[..., k] + by[k])[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel().astype(np.float64) for k in (0, 1)]
-            got = fit(x, y, dx, dy, m, np.zeros(4), np.array([1e-3, 1e-3, 1e-6, 1e-6]))
+            got = fit(x, y, dx, dy, m, self.last, HOLD)
+            if np.hypot(got[2], got[3]) + np.hypot(got[0], got[1]) * self.high / 2 / UNIT > FAR * self.wide:
+                got = self.last  # that can't be, so nothing is known here
+                m = [k * 0 for k in m]
+                break
         self.last = got
         small = lambda p: p[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel()
         each = []
@@ -144,32 +160,33 @@ class Following:
             k = near > FEW
             ox, oy = (cx - middle[0]) / UNIT, (cy - middle[1]) / UNIT
             all_ = np.array([got[0], got[1], got[0] * ox - got[1] * oy + got[2], got[1] * ox + got[0] * oy + got[3]])
-            own = fit((self.x[k] - cx) / UNIT, (self.y[k] - cy) / UNIT, dx[k], dy[k], [q[k] * near[k] for q in m], all_, np.array([6.0, 6.0, 0.4, 0.4]))
-            each.append((cx, cy, *own, alike(small(a)[k], small(back)[k], near[k])))
+            told = [q[k] * near[k] for q in m]
+            own = fit((self.x[k] - cx) / UNIT, (self.y[k] - cy) / UNIT, dx[k], dy[k], told, all_, np.array([6.0, 6.0, 0.4, 0.4]))
+            enough = (told[0] + told[2]).sum() / 2
+            each.append((cx, cy, *own, alike(small(a)[k], small(back)[k], near[k]), enough / (enough + ENOUGH)))
         return alike(small(a), small(back), np.ones(len(self.x))), each
 
 
 def evened(values, sure, quick, calm=CALM):
-    """The same curve without what trembles, and without lagging behind. sure: how much every picture can tell, 0 where nothing is known. Between those and
-    beyond them it goes on as it was. quick: how far the picture goes by. When the head turns quickly the film itself comes a little too late for a moment,
-    and the file has to go along with that."""
+    """The same curve without what trembles, and without lagging behind. sure: how much every picture can tell, 0 where nothing is known. Between those it goes
+    evenly from one to the other, and beyond them it stays. quick: how far the picture goes by. When the head turns quickly the film itself comes a little too
+    late for a moment, and the file has to go along with that."""
     i = np.arange(len(values), dtype=float)
-    good = np.where(sure > 0, np.maximum(0.01, sure), 0)
+    known = np.flatnonzero(sure > 0)
     out = np.zeros_like(values)
-    if not good.any():
+    if not len(known):
         return out
+    good = np.where(sure > 0, np.maximum(0.01, sure), 0)
     quick = np.convolve(np.pad(quick, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
-    for n in range(len(values)):
+    for n in known:
         by = max(0.45, calm / (1 + quick[n] / QUICK))
-        while True:
-            x = i - n
-            w = good * np.exp(-0.5 * (x / by) ** 2)
-            if w.sum() > 1e-4 * good.max():
-                break
-            by *= 2  # nothing is known near it
+        x = i - n
+        w = good * np.exp(-0.5 * (x / by) ** 2)
         s0, s1, s2 = w.sum(), (w * x).sum(), (w * x * x).sum()
         s2 += 0.15 * by ** 2 * s0  # that it goes on in one direction is only believed when it is seen on both sides
         out[n] = (s2 * (w[:, None] * values).sum(0) - s1 * ((w * x)[:, None] * values).sum(0)) / (s0 * s2 - s1 * s1)
+    for c in range(values.shape[1]):
+        out[:, c] = np.interp(i, known, out[known, c])
     return out
 
 
@@ -231,7 +248,7 @@ def main():
     for one, shine in zip(known, lit):
         there = np.array([o is not None for o in one])
         rows = np.array([[*o[:6]] if o else [0] * 6 for o in one], float) / [small[0], small[1], UNIT, UNIT, small[0], small[0]]
-        paths.append({"there": there, "rows": evened(rows, np.array([max(0.01, o[6] - 0.05) if o else 0 for o in one]), quick),
+        paths.append({"there": there, "rows": evened(rows, np.array([o[7] * max(0.05, o[6]) if o and o[7] > 0.1 else 0 for o in one]), quick),
                       "light": np.clip(evened(np.array([c if c else (1, 1, 1) for c in shine], float), there.astype(float), quick * 0, 3 * CALM), *LIGHT)})
     fps, total, lead, shown = job["fps"], 0, job.get("lead", 0), job.get("shown")
     out = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{wide}x{high}", "-r", str(fps), "-i", "-", "-an", "-vf",

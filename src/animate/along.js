@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanScene, planOf, shownAt } from '../../public/composite/plan.js';
+import { coveredBy } from '../../public/composite/seen.js';
 import { goesOn } from '../../public/composite/stories.js';
 import { newSeed } from '../comfy.js';
 import { compositeKey, drawnKey, drawScene, madeWith, secondsOf, stillAt } from '../composite/film.js';
@@ -155,7 +156,7 @@ function placesOf(project, scene, before, { lead, own, rest }) {
   const plan = planOf(project, cleanScene(scene.composite));
   const last = before && planOf(project, cleanScene(before.scene.composite));
   const was = before && Math.round(secondsOf(before.scene) * FPS);
-  const box = (p, thing, n) => { const b = thing && boxOf(p, thing, Math.min(n / FPS, p.seconds)); return b ? [b.left, b.top, b.right, b.bottom] : null; };
+  const box = (p, thing, n) => { const t = Math.min(n / FPS, p.seconds); const b = thing && boxOf(p, thing, t) && (coveredBy(p, thing, t) ?? boxOf(p, thing, t)); return b ? [b.left, b.top, b.right, b.bottom] : null; };
   return plan.things.map((thing) => ({
     id: thing.id, at: [
       ...Array.from({ length: lead }, (_, i) => box(last, last.things.find((t) => t.id === thing.id), was - lead + i)),

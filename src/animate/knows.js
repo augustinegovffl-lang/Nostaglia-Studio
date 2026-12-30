@@ -5,7 +5,7 @@
 // It counts as long as the clip is about the same seconds of the same scene. Whoever writes another movement for it knows more than the app does.
 import { focal, seenAt, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
-import { rootedAt } from '../../public/composite/seen.js';
+import { coveredBy, rootedAt } from '../../public/composite/seen.js';
 import { eyesOf, whereOf } from '../../public/composite/you.js';
 import { leaves } from './words.js';
 
@@ -21,9 +21,12 @@ export function boxOf(plan, thing, t) {
   if (seenAt(thing, t) < 0.05) return null;
   const [at, eyes] = [whereOf(plan, thing, t), eyesOf(plan, t)];
   const [foot, head] = [0, at.tall].map((more) => toPictureFrom(plan.view, eyes, { ...at, above: (at.above ?? 0) + more }, ASPECT));
-  const away = (foot.away + head.away) / 2;
+  const [away, wide] = [(foot.away + head.away) / 2, widthOf(plan.assets[thing.asset], at.tall, at.facing ?? thing.look?.facing)];
+  // From its middle nobody can tell where something is that is wider than it is far away, such as the vehicle that is being filled up.
+  const covered = away < wide ? coveredBy(plan, thing, t, ASPECT) : null;
+  if (covered) return covered;
   if (Math.max(foot.away, head.away) < 0.1) return null;
-  const [x, half] = [(foot.x + head.x) / 2, (focal(plan.view) * widthOf(plan.assets[thing.asset], at.tall, at.facing ?? thing.look?.facing)) / (2 * Math.max(0.2, away) * ASPECT)];
+  const [x, half] = [(foot.x + head.x) / 2, (focal(plan.view) * wide) / (2 * Math.max(0.2, away) * ASPECT)];
   return { left: x - half, right: x + half, top: Math.min(foot.y, head.y), bottom: Math.max(foot.y, head.y), away, near: Math.min(foot.away, head.away) < 0.3 };
 }
 const inside = (from, to, least = 0, most = 1) => Math.min(to, most) - Math.max(from, least);
