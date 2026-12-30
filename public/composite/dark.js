@@ -10,6 +10,7 @@ export const BRIGHTER = 2.2; // so much more light at most: 2.2 is three times a
 const SKY = 0.32; // with so much sky in the picture, in parts of its height, the eyes stay used to that
 const TAKES = [0.3, 0.28]; // seconds until most of it is done: down into the dark, and back into the light
 const EVERY = 0.1; // seconds from one moment that is worked out to the next
+const GETS = 1; // seconds in which they get to where the next scene begins, see dims in you.js
 
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
 // How dark it is where the eyes look, from 0 to 1: how little sky there is above the horizon.
@@ -29,7 +30,9 @@ export function usedTo(plan, t) {
   if (!isYou(plan) || plan.you.led || plan.seen) return 0;
   if (!known.has(plan.you)) known.set(plan.you, workedOut(plan));
   const list = known.get(plan.you);
-  const x = clamp(t / EVERY, 0, list.length - 1);
-  const i = Math.min(list.length - 2, Math.floor(x));
-  return list[i] + (list[i + 1] - list[i]) * (x - i);
+  const by = (s) => { const x = clamp(s / EVERY, 0, list.length - 1); const i = Math.min(list.length - 2, Math.floor(x)); return list[i] + (list[i + 1] - list[i]) * (x - i); };
+  const { dims } = plan.you;
+  if (dims === undefined) return by(t);
+  const long = Math.min(GETS, plan.seconds / 2);
+  return clamp(by(t) + (dims - by(plan.seconds)) * soft((t - plan.seconds) / long + 1));
 }

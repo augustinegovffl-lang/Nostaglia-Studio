@@ -21,7 +21,7 @@ import { whyNotGuide } from '../guide.js';
 import { CAMERAS } from '../../public/composite/moves.js';
 import { PACE } from '../../public/composite/drive.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
-import { restsAt } from '../../public/composite/stories.js';
+import { meets, restsAt } from '../../public/composite/stories.js';
 import { SAID } from '../../public/review-words.js';
 
 const AS_IT_IS = { label: 'As it is', change: {} };
@@ -88,9 +88,8 @@ function changeDoes(project, scene, edit, { first = false } = {}) { // first: th
   const longer = after.seconds - before.seconds + (turnsOn(scene.composite) ? 0 : turnsOn({ ...scene.composite, you }));
   const seconds = round(Math.max(1, scene.composite.seconds + longer), 100);
   const to = first ? (t) => (t ? round(Math.max(0, t + longer), 100) : 0) : timesFrom(before, after);
-  // In one scene of a film the one after it may be there already. That one stays as it is, so wind and breath have to be where they are at its beginning.
-  if (project.until) you.until = project.until;
-  Object.assign(scene, { composite: { ...atTimes(scene.composite, to), you, seconds }, durationSec: seconds });
+  // In one scene of a film the one after it may be there already. That one stays as it is, so wind, breath and light have to be as they are at its beginning.
+  Object.assign(scene, { composite: meets(project, { ...atTimes(scene.composite, to), you, seconds }, project.comes), durationSec: seconds });
   // The words of the viewer begin where their step says so, as on the page of the scene. Without such a step they come sooner or later like everything else.
   if (scene.narration?.trim() || scene.sayAt !== undefined) {
     const at = after.says !== undefined ? round(after.says + 0.1, 100) : scene.sayAt === undefined ? undefined : to(scene.sayAt);

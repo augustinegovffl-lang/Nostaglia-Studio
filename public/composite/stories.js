@@ -3,7 +3,8 @@
 //
 // The next scene always goes on exactly where the last one ended, with everything that somebody has changed there. Its steps are only a beginning: on the
 // page they can be changed like those of any other scene. Only numbers, no page and no server.
-import { RAD } from './moves.js';
+import { usedTo } from './dark.js';
+import { filmTime, RAD } from './moves.js';
 import { onwardFrom } from './onward.js';
 import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
 import { endsOf, youOf } from './you.js';
@@ -118,23 +119,31 @@ export function goOnAgain(project, i) {
     return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
   });
   const { does, wait, stay } = own.you;
-  const until = nextBegins(project, i);
-  return cleanScene({
+  return inTime(project, i, {
     ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
-    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay, until },
+    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
   });
 }
-// The second of the film at which the scene after scene i begins, when that one is there already and goes on from it.
-export function nextBegins(project, i) {
+// Where the scene after scene i begins, when that one is there already and goes on from it, or null: { since, used }, the second of the film, and how much the eyes
+// are used to the dark then.
+export function nextStart(project, i) {
   const [own, next] = [project.scenes[i]?.composite, project.scenes[i + 1]?.composite];
-  return own?.you && next?.you && own.background?.asset === next.background?.asset ? next.you.start?.since : undefined;
+  const start = own?.you && next?.you && own.background?.asset === next.background?.asset ? next.you.start : null;
+  return start?.since === undefined ? null : { since: start.since, used: start.used ?? 0 };
 }
 // Scene i after somebody has changed it: composite, or the way it stands in the video. When it has become longer or shorter, the one after it stays as it is. So
 // wind and breath go a little slower or faster in here, and are at its end where that one begins, see until in you.js. Without this the whole picture would
-// jump there by some points, because the head of somebody who only stands moves a little too.
-export function inTime(project, i, composite = project.scenes[i].composite) {
-  const until = composite?.you && nextBegins(project, i);
-  return until ? cleanScene({ ...composite, you: { ...composite.you, until } }) : composite;
+// jump there by some points, because the head of somebody who only stands moves a little too. For the same reason their eyes are as much used to the dark then as
+// where that one begins, see dims in you.js, or the meadow would be brighter or darker at once.
+export const inTime = (project, i, composite = project.scenes[i].composite) => meets(project, composite, nextStart(project, i));
+// next: where the scene after it begins, see nextStart().
+export function meets(project, composite, next) {
+  if (!composite?.you || !next) return composite;
+  const { until, dims, ...you } = composite.you;
+  const timely = cleanScene({ ...composite, you: { ...you, until: next.since } });
+  const plan = planOf(project, timely);
+  const isThere = Math.abs(filmTime(plan.you, plan.seconds) - next.since) < 0.05; // otherwise the page says that there is a jump, see goesOn()
+  return isThere && Math.abs(usedTo(plan, plan.seconds) - next.used) > 0.006 ? cleanScene({ ...timely, you: { ...timely.you, dims: next.used } }) : timely;
 }
 
 // Where one steps back to: towards the spot from which the hill with the road was painted, or else straight back to where one came from.

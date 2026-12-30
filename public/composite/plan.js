@@ -97,7 +97,7 @@ function cleanYou(y, seconds) {
   // here. So much slower that it would look like slow motion is too much, and then the grass may rather jump a little.
   const runs = (number(y.until, 0, 3600, NaN) - (start?.since ?? 0)) / seconds;
   const until = runs >= 0.5 && runs <= 2 && Math.abs(runs - 1) * seconds > 0.02 ? y.until : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until });
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, dims: number(y.dims, 0, 1, undefined) });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {

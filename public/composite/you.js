@@ -1,10 +1,11 @@
 // You in a scene: what the viewer does there, one thing after the other, with a real body. Walk over to something, look down at it, pick it up, carry
 // it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
 //
-// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car, until }, and scene.camera.kind 'you'
+// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car, until, dims }, and scene.camera.kind 'you'
 //   wait, stay: seconds before the first of it, and how many more than the usual 0.6 after the last.  start, has: how the scene before has ended, see endsOf
 //   car: { side }, when the viewer sits in their own car in the beginning, at its right or left door. With out they have already left it, and it stands there
 //   until: the second of the film at which the scene after it begins, when that one is there already and this one has become longer or shorter since then
+//   dims: how much the eyes are used to the dark where that one begins, when they would be used to it more or less at the end of this one now, see dark.js
 //   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say, and out: they open the door of their car and get out
 //   what happens to a thing in between: starts, drives, looks, comes, goes
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
@@ -185,6 +186,7 @@ export function tell(plan) {
   if (begins?.since) out.since = begins.since;
   if (plan.you?.until !== undefined) out.runs = (plan.you.until - (begins?.since ?? 0)) / plan.seconds;
   if (begins?.used) out.used = begins.used;
+  if (plan.you?.dims !== undefined) out.dims = plan.you.dims;
   const watching = []; // who looks at the viewer, and from when to when
   const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
   let t = plan.you?.wait ?? 0.6;

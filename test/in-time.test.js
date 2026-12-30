@@ -9,7 +9,7 @@ const { blankScene, cleanScene, planOf } = await import('../public/composite/pla
 const { filmTime, focal, RAD } = await import('../public/composite/moves.js');
 const { eyesOf } = await import('../public/composite/you.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
-const { goesOn, goOnAgain, inTime, nextBegins } = await import('../public/composite/stories.js');
+const { goesOn, goOnAgain, inTime, nextStart } = await import('../public/composite/stories.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 
@@ -38,7 +38,7 @@ test('Where a scene has another length now, the next one still begins exactly wh
     const project = film();
     assert.ok(jump(project, i) < 0.5 && goesOn(project, i + 1), 'before anything is changed');
     const { since } = project.scenes[i + 1].composite.you.start;
-    assert.equal(nextBegins(project, i), since);
+    assert.deepEqual(nextStart(project, i), { since, used: 0 });
     project.scenes[i].composite = longer(project.scenes[i].composite, more);
     jumps.push(jump(project, i));
     assert.equal(goesOn(project, i + 1), false, 'nobody has taken care of it yet');
@@ -56,7 +56,7 @@ test('Where a scene has another length now, the next one still begins exactly wh
 test('Nothing is changed where nothing has to be, and wind and breath never become slow motion', () => {
   const project = film();
   for (const i of [0, 1, 2]) assert.deepEqual(inTime(project, i), project.scenes[i].composite);
-  assert.equal(nextBegins(project, 2), undefined, 'nothing comes after the last one');
+  assert.equal(nextStart(project, 2), null, 'nothing comes after the last one');
   const [first] = project.scenes;
   const was = structuredClone(first.composite);
   // As long as before again, and it is the very same scene as before, so its clip still fits it.
@@ -80,7 +80,7 @@ test('Nothing is changed where nothing has to be, and wind and breath never beco
   assert.ok(jump(other, 0) < 0.5 && jump(other, 1) < 0.5);
   // At another place it is meant as a cut, and a scene that nobody walks through has no time of the film.
   project.scenes[1].composite.background.asset = 'field';
-  assert.equal(nextBegins(project, 0), undefined);
+  assert.equal(nextStart(project, 0), null);
   assert.equal(inTime({ kit, scenes: [{ composite: blankScene() }, project.scenes[1]] }, 0).you, undefined);
 });
 
@@ -104,4 +104,11 @@ test('The app does that by itself when somebody saves the scene, and the page of
   assert.equal(JSON.stringify(first.composite), JSON.stringify(inTime(project, 0, now)));
   const [again] = await change(one);
   assert.deepEqual(again.composite, project.scenes[0].composite);
+  // Another sound changes nothing that is seen, also not where the next one was put together by an older version of the app, for other eyes. Another length does.
+  const older = getProject(id);
+  older.scenes[1].composite.you.start.used = 0.3;
+  saveProject(older);
+  const [heard] = await change({ ...one, sound: { ...one.sound, place: 'rain' } });
+  assert.deepEqual([heard.composite.sound.place, heard.composite.you], ['rain', one.you]);
+  assert.equal((await change(now))[0].composite.you.dims, 0.3);
 });

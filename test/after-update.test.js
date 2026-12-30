@@ -8,12 +8,12 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { ok, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '144x256x12x1';
-const { BRIGHTER } = await import('../public/composite/dark.js');
+const { BRIGHTER, usedTo } = await import('../public/composite/dark.js');
 const { RAD } = await import('../public/composite/moves.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { timed } = await import('../public/composite/spoken.js');
-const { goesOn, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { goesOn, inTime, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { eyesOf } = await import('../public/composite/you.js');
 const { hasYes, lookKey } = await import('../src/approval/look.js');
 const { beginAgain } = await import('../src/composite/begins.js');
@@ -44,24 +44,36 @@ function atTheEnd(project, composite) {
 }
 const CALM = 30;
 
-test('Whatever the app makes longer or shorter ends with a head at rest', () => {
+// How much the eyes are used to the dark where this scene goes over into the next one: at the end of the one, and at the beginning of the other.
+const light = (project, composite, next) => { const plan = planOf(project, cleanScene(composite)); return [usedTo(plan, plan.seconds), usedTo(planOf(project, cleanScene(next.composite)), 0)]; };
+const asBright = (what, [a, b]) => assert.ok(Math.abs(a - b) <= 0.007, `${what}: ${a} at the end, and then ${b}`);
+
+test('Whatever the app makes longer or shorter ends with a head at rest, and as bright as the next scene begins', () => {
   assert.equal(whatIsNext(story), null);
   assert.equal(story.scenes.length, 7);
-  let faster = 0;
-  for (const s of story.scenes) {
+  let [faster, dims] = [0, 0];
+  for (const [i, s] of story.scenes.entries()) {
+    const next = story.scenes[i + 1];
     assert.ok(atTheEnd(story, s.composite) < CALM, `${s.title} as it is`);
+    if (next) asBright(`${s.title} as it is`, light(story, s.composite, next));
     for (const what of ['steps', 'gaze', 'glance', 'drive']) for (const { label, change } of choicesFor(what, oneScene(story, s.id)).slice(1)) {
       const p = applyChange(structuredClone(oneScene(story, s.id)), change);
       const turns = atTheEnd(p, p.scenes[0].composite);
       assert.ok(turns < CALM, `${s.title}, ${what} ${label}: ${turns}`);
+      if (next) asBright(`${s.title}, ${what} ${label}`, light(p, p.scenes[0].composite, next));
       if (what === 'steps' && /faster/i.test(label) && p.scenes[0].composite.seconds < s.composite.seconds) faster += 1;
     }
     if (s.composite.you.does.some((d) => d.what === 'say')) for (const long of [1, 2, 3, 5]) {
-      const c = timed(story, s.composite, { words: 'Is it you there? I am coming over.', long });
+      const c = inTime(story, i, timed(story, s.composite, { words: 'Is it you there? I am coming over.', long }));
       assert.ok(atTheEnd(story, c) < CALM, `${s.title} with words of ${long} seconds`);
+      if (next) asBright(`${s.title} with words of ${long} seconds`, light(story, c, next));
+      if (c.you.dims !== undefined) dims += 1;
+      // As long as before again, and it is the very same scene.
+      assert.deepEqual(inTime(story, i, cleanScene({ ...c, seconds: s.composite.seconds, you: { ...c.you, does: s.composite.you.does } })), cleanScene(s.composite));
     }
   }
   assert.ok(faster >= 2, 'walking faster still makes a scene shorter');
+  assert.ok(dims >= 2, 'and the eyes would not have been used to the dark as much by themselves');
 });
 
 test('A scene from an older version begins where the one before it ends, and has time until the head is at rest', () => {

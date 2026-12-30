@@ -109,7 +109,8 @@ export function composerPage(box, hooks) {
   }
   function keep(s, composite) {
     const was = s.composite;
-    s.composite = inTime(project(), project().scenes.indexOf(s), composite);
+    // The server works that out in the same way, see server.js.
+    s.composite = looksOf(was) === looksOf(composite) ? composite : inTime(project(), project().scenes.indexOf(s), composite); // another sound changes nothing that is seen
     s.durationSec = composite.seconds;
     alikeEverywhere(was);
     const { you: told } = planNow();

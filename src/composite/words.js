@@ -29,7 +29,7 @@ export function onlyForWords(project, scene) {
   if (!last || !scene.composite || currentClip(project, scene)) return false;
   const [was, is] = [last, scene.composite].map((composite) => {
     const { seconds, sound, ...s } = cleanScene(composite);
-    const { until, does = [], ...you } = s.you ?? {};
+    const { until, dims, does = [], ...you } = s.you ?? {};
     return JSON.stringify({ ...s, things: s.things.map(({ sound: _, ...t }) => t), you: { ...you, does: does.map(({ seconds: long, upTo, ...d }) => (d.what === 'say' ? { ...d, in: !!upTo } : { long, upTo, ...d })) } });
   });
   return was === is;
