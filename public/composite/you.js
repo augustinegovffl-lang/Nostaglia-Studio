@@ -1005,6 +1005,7 @@ const softened = (list, far) => list.map((_, i) => { const n = Math.min(far, i, 
 function calmLooks(lookAt, seconds, ends) {
   const EVERY = 1 / 30;
   const FAST = 60 * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
+  const MOST = 126 * RAD * EVERY; // and never further than that. For more than a quarter of a circle the head takes its time, also when the feet are quicker
   const REST = 5 * RAD; // in a second
   const n = Math.ceil(seconds / EVERY) + 2;
   let lists = null;
@@ -1016,11 +1017,28 @@ function calmLooks(lookAt, seconds, ends) {
     const much = softened(fast.map((_, i) => { let most = 0; for (let k = Math.max(0, i - 18); k <= Math.min(n - 1, i + 18); k += 1) most = Math.max(most, fast[k]); return most; }), 14);
     much[0] = 0;
     const both = (calm) => near.map((list, q) => list.map((v, i) => mix(v, calm[q][i], much[i])));
+    // Where that is still too fast, because somebody looks at what stands behind their shoulder, the head comes after it as fast as it may, and is there later.
+    const slowly = (all) => {
+      const held = all.map((list) => Float64Array.from(list));
+      const late = new Float64Array(n);
+      for (let i = 1; i < n; i += 1) {
+        const by = held.map((list, q) => all[q][i] - list[i - 1]);
+        const k = Math.min(1, MOST / Math.max(1e-9, Math.hypot(...by)));
+        if (k < 1) held.forEach((list, q) => { list[i] = list[i - 1] + by[q] * k; });
+        late[i] = k < 1 ? 1 : 0;
+      }
+      if (!late.includes(1)) return all;
+      const there = softened(late.map((_, i) => (late.subarray(Math.max(0, i - 12), i + 13).includes(1) ? 1 : 0)), 8);
+      there[0] = 0;
+      return held.map((list, q) => { const round = softened(list, 10); return all[q].map((v, i) => mix(v, mix(list[i], round[i], Math.min(1, i / 10)), there[i])); });
+    };
+    const atRest = (all) => Math.hypot(...all.map((list) => list[end] - list[end - 1])) < REST * EVERY;
     const all = both(wide);
     // The next scene begins with the look in which this one ends. When its length was set before, and the head would still turn there, it is at rest by then.
     const end = Math.min(n - 1, Math.round(ends / EVERY));
-    if (Math.hypot(...all.map((list) => list[end] - list[end - 1])) < REST * EVERY) return all;
-    return both([yaw, pitch].map((list) => [...softened(list.slice(0, end + 1), 20), ...list.slice(end + 1)]));
+    const calm = atRest(all) ? all : both([yaw, pitch].map((list) => [...softened(list.slice(0, end + 1), 20), ...list.slice(end + 1)]));
+    const slow = slowly(calm);
+    return atRest(slow) ? slow : calm;
   };
   return (t) => {
     lists ??= work();
