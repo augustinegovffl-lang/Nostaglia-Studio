@@ -84,6 +84,11 @@ export function openPictures(project) {
     return showsOwn(project, scene).length > 0 && !isSettled(project, scene, picture);
   });
 }
+// Beside a scene stands what it copied. Whoever was drawn once more comes first as they said yes to it, and then the way they came.
+export function theirsOf(project, b, most) {
+  const all = [...(b.drawn ? [[b.drawn, `${b.name}, drawn and approved`]] : []), ...b.pictures.map((file, i) => [file, i ? `${b.name}, another side` : b.drawn ? `${b.name}, your picture` : b.name])];
+  return all.slice(0, b.drawn ? 2 : most).map(([file, name]) => ({ asset: b.id, sort: b.sort, who: b.name, name, ...(file === b.drawn && { made: 'generated' }), ...inMedia(project, file) }));
+}
 export function askAboutPicture(project, scene) {
   const picture = currentPicture(project, scene);
   const mine = showsOwn(project, scene);
@@ -92,7 +97,7 @@ export function askAboutPicture(project, scene) {
   return {
     id: `look-${scene.id}`, about: 'look', sort: 'scene', scene: scene.id, name: scene.title || `Scene ${n}`, made: 'generated',
     says: [`The AI has painted this whole picture anew, with ${mine.length > 1 ? 'your pictures' : 'your picture'} as the example. Nothing in it is your file itself, so compare the face, the shape, the clothes and the colours.`],
-    originals: mine.flatMap((b) => b.pictures.slice(0, mine.length > 2 ? 1 : 2).map((file, i) => ({ name: i ? `${b.name}, another side` : b.name, ...inMedia(project, file) }))),
+    originals: mine.flatMap((b) => theirsOf(project, b, mine.length > 2 ? 1 : 2)),
     result: { ...inMedia(project, picture.file), kind: 'picture' }, words: picture.made?.prompt ?? null,
     pieces: mine.map((b) => pieceOf(project, b)), checks: (picture.checks ?? []).map(({ level, text }) => ({ level, text })),
     ...(last && { before: { said: saidTo(project, last.file).said, ...(saidTo(project, last.file).note && { note: saidTo(project, last.file).note }), ...(there(project, last.file) && { url: inMedia(project, last.file).url }) } }),

@@ -10,7 +10,8 @@
 //   - somebody's own picture of the vehicle does go along since 2026-12-30, alone on its background. Before that the vehicle was only told in words, so it
 //     could not look like theirs. The words say what it is for, and that the outline of the car on the stage stays, because the painting is laid onto it.
 import { looksOf } from '../one-take-story.js';
-import { madeAs, staysSame } from '../approval/ways.js';
+import { madeAs, staysFlat, staysSame } from '../approval/ways.js';
+import { aroundFlat, FLAT } from '../approval/words.js';
 import { heroOf } from '../library.js';
 import { NO_TEXT } from '../storyboard.js';
 
@@ -50,7 +51,7 @@ function heroWords(project, me, image, does) {
   return [
     `The figure in image 1 is only a placeholder. In its place, on the same spot, just as large, in the same pose and turned the same way, is ${image ? `the character from image ${image}` : me.who}${said ? `: ${said}` : ''}.`,
     jaw(project, me),
-    image && staysSame(star) ? `${capital(me.he)} is ${star.drawn ? 'a hand-drawn figure, ' : ''}made in exactly the same style as in image ${image}: the same lines, the same surfaces and the same colours, and ${me.he} stands in the evening light around ${me.him}.`
+    image && staysSame(star) ? `${capital(me.he)} is ${staysFlat(star) ? `${FLAT}, ` : ''}made in exactly the same style as in image ${image}: the same lines, the same surfaces and the same colours, and ${me.he} stands in the evening light around ${me.him}.`
       : star?.drawn ? `${capital(me.he)} stays a hand-drawn figure in a real place.`
       : `${capital(me.he)} is a three-dimensional figure as in a big animation film, with real cloth, real skin and real hair and no drawn outlines, and ${me.he} belongs into the real evening light around ${me.him}.`,
     does,
@@ -82,7 +83,7 @@ const carWords = (me) => {
 // Fenders that nobody names become dark, rusty pipes, and a bonnet whose colour nobody names gets that of the sky above it.
 const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth, clean ${me.colour ? `${me.colour} ` : ''}paint.`;
 // Somebody's own picture of it, as image n. What it says about paint and parts, the words don't say as well.
-const theirCar = (me, n, same) => `Image ${n} shows the ${me.kind} that stands there. The ${me.kind} in image 1 becomes exactly this one: the same colours in the same places, the same lamps, wheels, windows and other parts, ${same ? `made in exactly the same style as in image ${n}, with the same lines and the same surfaces` : 'as a real one of metal, glass and rubber'}. It keeps the outline, the spot, the size and the direction that it has in image 1. Leave out the background of image ${n}.`;
+const theirCar = (me, n, { same, flat }) => `Image ${n} shows the ${me.kind} that stands there. The ${me.kind} in image 1 becomes exactly this one: the same colours in the same places, the same lamps, wheels, windows and other parts, ${same ? `made in exactly the same style as in image ${n}, with the same lines and the same surfaces${flat ? `, ${FLAT}` : ''}` : 'as a real one of metal, glass and rubber'}. It keeps the outline, the spot, the size and the direction that it has in image 1. Leave out the background of image ${n}.`;
 // Not a word about glass, or it becomes a white, frosted board. The stage leaves the pane out as well, see draw in encounter.js.
 const WINDSCREEN = 'Through the windscreen one sees the same grass as beside it.';
 
@@ -108,12 +109,15 @@ export function wishFor(id, note, name = null) {
   return !where || where.includes(id) ? wish : null;
 }
 
-// shown: there is a picture of the hero, as image 2. theirs: a picture of the vehicle goes along too, after that one: { same }, whether it stays as it is there.
+// shown: there is a picture of the hero, as image 2. theirs: a picture of the vehicle goes along too, after that one: { same, flat }, whether it stays as it is there, and is a flat drawing.
 // note: what somebody wants to be different, wherever it belongs. wish: the same for this very picture.
 export function paintWords(project, me, id, { shown = false, theirs = null, note = '', wish: own = '' } = {}) {
   const hero = shown && wantsHero(id) ? 2 : null;
   const car = carWords(me);
-  const paint = theirs && wantsCar(id) ? theirCar(me, hero ? 3 : 2, theirs.same) : paintOf(me);
+  const car3 = hero ? 3 : 2;
+  // Their own flat drawings in a place that looks real, see src/approval/words.js.
+  const drawn = [hero && staysFlat(heroOf(project)) && { name: 'the character', image: hero }, theirs?.flat && wantsCar(id) && { name: `the ${me.kind}`, image: car3 }].filter(Boolean);
+  const paint = [theirs && wantsCar(id) ? theirCar(me, car3, theirs) : paintOf(me), aroundFlat(drawn, 'real', 'A real photograph, sharp and full of fine detail.')].filter((t, i) => t && (!i || drawn.length)).join(' ');
   const drop = hero ? `Leave out the background of image ${hero}.` : null;
   const wish = asSentence(own || wishFor(id, note, me.name));
   const one = `There is one character and one ${me.kind} in the picture.`;

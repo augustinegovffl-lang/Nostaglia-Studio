@@ -969,6 +969,25 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .side-more figcaption { max-width: 96px; color: var(--muted); }
 .side-before { display: flex; align-items: center; gap: 0.6rem; margin: 0.4rem 0; }
 .side-before img { width: 54px; border-radius: 4px; }
+/* A profile that is open needs room for its colours and its lines to write in. */
+.profile:has(> .looks-of[open]) { grid-column: 1 / -1; }
+.looks > label { display: grid; gap: 0.25rem; }
+.looks dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 0.8rem; margin: 0.4rem 0 0.7rem; font-size: 0.87rem; }
+.looks dt { color: var(--muted); }
+.looks dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; }
+.swatches { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.swatches > span { width: 1.1rem; height: 1.1rem; }
+.from-library { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.from-library button { display: grid; gap: 0.35rem; justify-items: center; padding: 0.5rem; width: 116px; }
+.from-library img { width: 100px; height: 100px; object-fit: contain; border-radius: 6px; background: var(--blank); }
+.from-library span { font-size: 0.85rem; overflow-wrap: anywhere; }
+.measured { margin: 0.7rem 0; }
+.measured ul { list-style: none; margin: 0.3rem 0; padding: 0; display: grid; gap: 0.3rem; }
+.measured li { display: grid; grid-template-columns: 1.35rem minmax(0, 1fr); gap: 0.5rem; align-items: start; }
+.measured .sign { display: grid; place-content: center; width: 1.35rem; height: 1.35rem; border-radius: 99px; font-size: 0.8rem; font-weight: 700; background: var(--blank); color: var(--muted); }
+.measured .same .sign { background: var(--ok-back); color: var(--ok); }
+.measured .changed .sign { background: #3b2408; color: var(--orange); }
+.measured .hint { margin: 0.2rem 0 0; }
 .side-by-side.without { grid-template-columns: minmax(0, 1fr) minmax(200px, 260px); }
 .side-by-side.without .side-originals { grid-template-columns: minmax(0, 1fr); }
 .side-by-side.without .side-originals img { height: 340px; cursor: auto; }
@@ -980,13 +999,15 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .side-strip button { padding: 2px; border-radius: 8px; line-height: 0; }
 .side-strip button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .side-strip img { width: 44px; height: 60px; object-fit: contain; border-radius: 6px; background: var(--blank); }
-.ways { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.ways button { border: 0; border-radius: 0; padding: 0.3rem 0.7rem; font-size: 0.85rem; background: none; }
-.ways button + button { border-left: 1px solid var(--line); }
-.ways button[aria-pressed=true] { background: var(--accent); color: var(--on-accent, #000); }
+.three-ways { display: inline-flex; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.three-ways button { margin: 0; border: 0; border-radius: 0; padding: 0.3rem 0.7rem; font-size: 0.85rem; background: none; }
+.profile .way-of { margin-top: 0.6rem; }
+.drawn-from img { width: 64px; height: 96px; object-fit: contain; border-radius: 6px; background: var(--blank); }
+.profile .three-ways button { padding: 0.3rem 0.5rem; font-size: 0.8rem; }
+.three-ways button + button { border-left: 1px solid var(--line); }
+.three-ways button[aria-pressed=true] { background: var(--accent); color: var(--on-accent, #000); }
 .way-of .row { align-items: center; }
 .way-of select { width: auto; margin: 0; }
-.ways button { margin: 0; }
 .way-of p { margin: 0.35rem 0 0; }
 .ways-table .between { align-items: center; padding: 0.35rem 0; border-top: 1px solid var(--line); }
 .prompt { white-space: pre-wrap; font-size: 0.87rem; }

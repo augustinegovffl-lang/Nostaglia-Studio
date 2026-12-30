@@ -11,7 +11,7 @@ import { answerMade, earlierLooks, isInShot, needsWay, pictureOf, setWay } from 
 import { currentStar, starNeeded } from '../media.js';
 import { mediaDir } from '../shot-files.js';
 import { isDrawn, isStage, LOOKS, PERSON_LOOK } from '../storyboard.js';
-import { comesFromFile, copiesFile, isWay, sortOf, WAY_NAMES } from './ways.js';
+import { becomesMade, comesFromFile, copiesFile, isWay, sortOf, WAY_NAMES } from './ways.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const inMedia = (project, file) => ({ file: path.join(mediaDir(project.id), file), url: `/files/${project.id}/media/${file}` });
@@ -24,7 +24,7 @@ const own = (project) => (project.assets ?? []).filter((a) => ['character', 'pla
 const isMade = (asset, options) => !!asset.made && pictureOf(asset, options) === asset.made.file;
 // The look in which something is drawn once more. Whoever may be real is never drawn as if they had been filmed.
 const lookOf = (options, person) => (person && !isDrawn(options) ? PERSON_LOOK : options.look);
-const inStyle = (options, person) => { const { label } = LOOKS[lookOf(options, person)]; return label.toLowerCase(); };
+const inStyle = (options, made) => { const { label } = LOOKS[lookOf(options, made)]; return label.toLowerCase(); };
 
 const isStar = (project) => project.options.kind === 'star' && !isStage(project.options) && !!project.reference;
 export const orders = (project) => project.approval?.orders ?? [];
@@ -39,16 +39,17 @@ export function orderDone(project, done) {
 }
 
 // ---------- The question before ----------
-const about = (name, options, person, words, sort = 'character') => ({
+// made: they become a made character when they are drawn, see becomesMade() in ways.js.
+const about = (name, options, person, words, sort = 'character', made = person) => ({
   preserve: `${person ? 'Nobody real is in it. ' : ''}Every scene copies your picture itself, as closely as the AI can.`,
-  adapt: `The app draws ${name} once, in the look "${inStyle(options, person)}". You see that beside your picture, and no scene uses it before your yes.`,
+  adapt: `The app draws ${name} once, in the look "${inStyle(options, made)}". You see that beside your picture, and no scene uses it before your yes.`,
   create: `Your picture stays out. The app draws ${sort === 'character' ? 'somebody' : 'something'} new from ${words ? 'the words about it' : 'your words'}, and you see that first.`,
 });
 const choicesOf = (says) => Object.entries(says).map(([id, text]) => ({ id, name: WAY_NAMES[id], says: text }));
 const FACE = 'There may be a real person in this picture. Nobody real may ever look as if they had been filmed, so only you can say how it may be used.';
 
 function askForWay(project, asset) {
-  const says = about(asset.name, project.options, true, !!asset.description, sortOf(asset));
+  const says = about(asset.name, project.options, true, !!asset.description, sortOf(asset), becomesMade(asset));
   return { id: `way-${asset.id}`, about: 'way', sort: sortOf(asset), asset: asset.id, name: asset.name, made: null, says: FACE, originals: [{ name: asset.name, ...inMedia(project, asset.file) }], result: null, ways: choicesOf(says), choices: Object.keys(says), needsWords: !asset.description };
 }
 function askForStarWay(project) {
@@ -60,14 +61,17 @@ export const starNeedsWay = (project) => isStar(project) && starNeeded(project) 
 
 // ---------- The question after ----------
 const before = (project, said, file) => said && { said: said.answer, ...(said.note && { note: said.note }), ...(there(project, file) && { url: inMedia(project, file).url }) };
+const PARTS = { character: 'the face, the shape, the clothes and the colours', vehicle: 'the shape, the windows, the wheels and the colours', prop: 'the shape, its parts and the colours', clothing: 'the cut, the buttons and pockets, and the colours', place: 'the land, the things in it, the light and the colours' };
+const fromYours = (sort) => `The AI has newly painted this from your picture. It is not your picture itself, so look closely at ${PARTS[sort]}.`;
 function askAboutMade(project, asset) {
   const [last] = earlierLooks(asset, project.options);
   const mine = comesFromFile(asset);
   return {
-    id: `master-${asset.id}`, about: asset.file ? 'redraw' : 'master', sort: sortOf(asset), asset: asset.id, name: asset.name, made: 'generated',
+    id: `master-${asset.id}`, about: asset.file ? 'redraw' : 'master', sort: sortOf(asset), asset: asset.id, name: asset.name, made: 'generated', mine,
     says: [
-      mine ? 'The AI has newly painted this from your picture. It is not your picture itself, so look closely at the face, the shape, the clothes and the colours.'
+      mine ? fromYours(sortOf(asset))
         : `The AI has newly painted this from these words: "${asset.description}"${asset.file ? ' Your picture is not used.' : ''}`,
+      ...(asset.made.light ? ['The AI had changed the light. The app has put the light and the colours of your picture back, by numbers and without AI.'] : []),
       'Every scene copies it from then on, so that it stays the same.',
     ],
     originals: asset.file ? [{ name: 'Your picture', ...inMedia(project, asset.file) }] : [], words: asset.made.words ?? null,
@@ -79,8 +83,8 @@ function askAboutStar(project) {
   const { star, reference } = project;
   const mine = reference.way !== 'create';
   return {
-    id: 'master-star', about: 'redraw', sort: 'character', name: 'Whoever your video is about', made: 'generated',
-    says: [mine ? 'The AI has newly painted this from your picture. It is not your picture itself, so look closely at the face, the shape, the clothes and the colours.' : `The AI has newly painted this from your words: "${reference.words}" Your picture is not used.`, 'Every scene copies it from then on, so that it stays the same.'],
+    id: 'master-star', about: 'redraw', sort: 'character', name: 'Whoever your video is about', made: 'generated', mine,
+    says: [mine ? fromYours('character') : `The AI has newly painted this from your words: "${reference.words}" Your picture is not used.`, 'Every scene copies it from then on, so that it stays the same.'],
     originals: [{ name: 'Your picture', ...inMedia(project, reference.file) }], words: star.words ?? null, result: { ...inMedia(project, star.file), kind: 'picture' },
     ...(reference.said && { before: before(project, reference.said, star.before) }), choices: ['yes', 'change', 'again', 'no'],
   };

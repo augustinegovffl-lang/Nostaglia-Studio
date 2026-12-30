@@ -150,7 +150,7 @@ test('what is drawn from their picture stands beside it first, and can be change
   assert.ok(approved.endsWith(made), 'every scene copies the one that they said yes to');
   assert.deepEqual(currentPicture(getProject(id), p.scenes[0]).made.from, [made]);
   assert.deepEqual(p.asks.map((a) => a.id), [0, 1].map((i) => `look-${p.scenes[i].id}`), 'and each scene is shown beside the original once more');
-  assert.equal(p.asks[0].originals[0].url, fern.url);
+  assert.deepEqual(p.asks[0].originals.map((o) => o.url), [approved, fern.url], 'beside the drawing that they said yes to, and beside their own picture');
 });
 
 test('their picture can stay out, and then somebody new comes from their words', async () => {

@@ -3,7 +3,8 @@
 //
 // Scenes write HERO where the hero is in the picture. The word is swapped for the hero's description
 // only there, because a picture model paints everybody it reads about.
-import { madeAs, staysSame } from './approval/ways.js';
+import { madeAs, staysFlat, staysSame } from './approval/ways.js';
+import { FLAT } from './approval/words.js';
 import { NARRATOR_RULES } from './narration.js';
 
 export const HERO = 'HERO';
@@ -24,8 +25,9 @@ const FIGURE = 'Show it as a three-dimensional figure, as in a modern 3D animate
 const DRAWN = 'It is a flat, hand-drawn 2D cartoon, with thick black ink outlines around every shape and flat colours.';
 // Somebody whose look stays as it is, see madeAs in src/approval/ways.js. FLUX needs to hear in which picture that look is, and nothing about 3D: with "as in
 // a 3D animated film" beside "exactly the same face", it made another face.
-const AS_THERE = (where) => `made in exactly the same style as in ${where}: the same lines, the same surfaces and the same colours`;
-const madeLike = (one, where, none = FIGURE) => ({ same: `It is ${AS_THERE(where)}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN }[where ? madeAs(one) : one?.drawn ? 'drawn' : 'real'] ?? none);
+// flat: their picture is a flat drawing, which it has to be told as well, see FLAT in src/approval/words.js.
+const AS_THERE = (where, flat = false) => `made in exactly the same style as in ${where}: the same lines, the same surfaces and the same colours${flat ? `. It is ${FLAT}` : ''}`;
+const madeLike = (one, where, none = FIGURE) => ({ same: `It is ${AS_THERE(where, staysFlat(one))}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN }[where ? madeAs(one) : one?.drawn ? 'drawn' : 'real'] ?? none);
 // How big a thing really is, because in a reference picture a fuel can is as large as a jeep. Said by the person, or known.
 const SIZES = [
   [/\b(fuel|gas|petrol|jerry) ?(can|canister)\b/i, 'a full-size 20 litre can, half a metre tall, as high as a grown man\'s knee, of old painted steel with scratches and a little rust'],
@@ -226,9 +228,9 @@ export function scenePieces({ visual, first = false, camera, refs = [], star, na
     sits && app(`The hero sits low inside the ${vehicle.toLowerCase()}, down in its driver's seat, between the windshield and the seat back, with both hands on its own steering wheel. The ${vehicle.toLowerCase()} is a full-size, real one, much larger than the hero: the head is only about as wide as half the windshield, and the door hides everything below the chest. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel is smaller than the vehicle, and can\'t stand on the ground as well.'),
     shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
     shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
-    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. ${/\bcap\b/i.test(about ?? '') ? 'The cap has one single brim. ' : ''}Only the pose and the expression are new. ` : ''}${madeLike(star, looks, `${FIGURE} There are no drawn outlines.`)}`, stays ? 'Keeps your character as it is in your picture.' : 'Keeps your character the same, in the look you chose (3D or drawn).'),
-    ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, ${things.every((r) => r.same) ? AS_THERE(things.length > 1 ? 'those pictures' : things[0].where) : `made of real metal, glass and paint${things.some((r) => r.same) ? `, but the ${listed(things.filter((r) => r.same).map((r) => (CAN.test(r.name) ? 'can' : r.name.toLowerCase())))} ${AS_THERE('its own picture')}` : ''}`}.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, ${r.same ? AS_THERE(r.where) : 'as a real, solid object'}.`, `Uses your picture of ${r.name}.`))),
-    ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours${r.same ? `, ${AS_THERE(r.where)}` : ''}.`, `Uses your picture of ${r.name}.`)),
+    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. ${/\bcap\b/i.test(about ?? '') ? 'The cap has one single brim. ' : ''}Only the pose and the expression are new. ` : ''}${madeLike(star, looks, `${FIGURE} There are no drawn outlines.`)}${looks && staysFlat(star) ? ` The hero is a flat 2D drawing, exactly as drawn in ${looks}, and stands in a real photograph. Everything around the hero is that real photograph.` : ''}`, stays ? 'Keeps your character as it is in your picture.' : 'Keeps your character the same, in the look you chose (3D or drawn).'),
+    ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, ${things.every((r) => r.same) ? AS_THERE(things.length > 1 ? 'those pictures' : things[0].where, things.length === 1 && things[0].flat) : `made of real metal, glass and paint${things.some((r) => r.same) ? `, but the ${listed(things.filter((r) => r.same).map((r) => (CAN.test(r.name) ? 'can' : r.name.toLowerCase())))} ${AS_THERE('its own picture')}` : ''}`}.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, ${r.same ? AS_THERE(r.where, r.flat) : 'as a real, solid object'}.`, `Uses your picture of ${r.name}.`))),
+    ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours${r.same ? `, ${AS_THERE(r.where, r.flat)}` : ''}.`, `Uses your picture of ${r.name}.`)),
     vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1${whole ? '' : ', and it stays where it is'}.`, 'Prevents a second one.'),
     !whole && app('The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.', 'Keeps the place and the light the same in every scene.'),
     refs.length > 0 && app(`Leave out the backgrounds of ${refs.length > 1 ? 'the other images' : refs[0].where}.`, 'Only the character and the things are copied from your pictures.'),
@@ -271,7 +273,7 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
     if (s.type === 'style') return `${capital(s.where)} shows only the look: take the light, the colours and the mood from it, and none of the things or people in it.`;
     if (s.type === 'place' && s.way === 'preserve') return `${shows} The place in the new picture is exactly this one: the same land, the same things in the same places and the same colours, ${AS_THERE(s.where)}. Leave out everybody in it.`;
     if (s.type === 'place') return `${shows} Take only the shapes of the land from it, as real, photographed land under the sky described above. Leave out everybody in it.`;
-    if (staysSame(s)) return `${shows} It is ${sizeOf(s).replace(/, of old painted steel.*$/, '')}. Keep its exact shape, parts and colours, ${AS_THERE(s.where)}. Leave out everybody in it.`;
+    if (staysSame(s)) return `${shows} It is ${sizeOf(s).replace(/, of old painted steel.*$/, '')}. Keep its exact shape, parts and colours, ${AS_THERE(s.where, staysFlat(s))}. Leave out everybody in it.`;
     return `${shows} It is ${sizeOf(s)}. Keep its exact shape, parts and colours, but make it a real, solid object of real materials, as in a photograph. The black lines around it are only the ink of the drawing. Leave out everybody in it.`;
   });
   for (const [n, sheet] of sheets.entries()) {
@@ -283,6 +285,10 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
   const shown = hasHero(visual) || characters.length > 0;
   const drawn = characters.some((c) => c.drawn);
   const asIs = characters.length > 0 && characters.every(staysSame);
+  // Flat drawings that stay as they are, the vehicle and the things too, see FLAT in src/approval/words.js.
+  const flat = supplied.filter((s) => s.type !== 'place' && staysFlat(s));
+  const [heroes, others] = [flat.filter((s) => s.type === 'character'), flat.filter((s) => s.type !== 'character').map((s) => `the ${s.name.toLowerCase()}`)];
+  const flats = listed([...(heroes.length ? [`the cartoon ${heroes.length > 1 ? 'characters' : heroes[0].hero ? 'hero' : 'character'}`] : []), ...others]);
   // What is where comes first, because a picture model listens best to the beginning.
   return [
     swap(view),
@@ -293,7 +299,8 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
     ...about,
     supplied.length && 'Leave out the backgrounds, buttons, numbers and writing of the reference pictures.',
     sheets.length && 'Create one completely new picture with a new camera position.',
-    shown && (characters.length
+    flat.length > 0 && `${capital(flats)} ${heroes.length > 1 || heroes.length + others.length > 1 ? 'are flat 2D drawings, exactly as they are drawn in their own pictures, and they stand' : 'is a flat 2D drawing, exactly as it is drawn in its own picture, and it stands'} in a real photograph, at full size. The ground, the grass, the hills and the whole sky with its clouds are that real photograph of a real place.`,
+    shown && !heroes.length && (characters.length
       ? `Only the cartoon characters look ${asIs ? 'exactly as in their own pictures' : drawn ? 'drawn, like a cartoon cel standing in a real photograph' : 'like figures from a 3D animated film'}, at full size and really there. Everything else is a real photograph of a real place.`
       : `The cartoon hero is ${hero || PLAIN_HERO}. ${FIGURE.replace('Show it as', 'The hero is')} The hero is the only made-up thing in the photograph, at full size and really there.`),
     shown && (drawn ? 'The flat colours of the hero are tinted by this light, with one bright edge on the side of the sun, and the hero throws a real shadow on the ground.'

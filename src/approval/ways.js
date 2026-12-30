@@ -12,6 +12,8 @@ export const isWay = (v) => WAYS.includes(v);
 
 // What somebody added to one video, see assets.js: a character can also be a vehicle, a thing or a piece of clothing.
 export const sortOf = (asset) => (asset.kind === 'place' ? 'place' : asset.kind === 'character' ? (SORTS.includes(asset.sort) ? asset.sort : 'character') : 'style');
+// Somebody who may be real becomes a made character when they are drawn. A vehicle, a thing or a coat stays one, also when somebody is seen with it.
+export const becomesMade = (asset) => asset.person === true && sortOf(asset) === 'character';
 // Whether the scenes copy the very picture that somebody brought. A picture that may show a real person is not copied before they have said that
 // nobody in it is real, because nobody real ever appears as if they had been filmed.
 export const copiesFile = (asset) => !!asset.file && (asset.way ? asset.way === 'preserve' : !asset.person);
@@ -28,6 +30,8 @@ export const wayOfUse = (u) => u.way ?? (u.person || (u.type === 'character' ? !
 // drawing, or 'real', a three-dimensional figure, or a thing that is really there.
 export const madeAs = (u) => (u?.way === 'preserve' && !u.person ? (u.drawn ? 'flat' : 'same') : u?.drawn ? 'drawn' : 'real');
 export const staysSame = (u) => ['same', 'flat'].includes(madeAs(u));
+// Whether their picture is a flat drawing that stays one. It was measured, see lookAtTheirs in profile.js, or they have said so themselves.
+export const staysFlat = (u) => staysSame(u) && (u.drawn === true || u.seen?.flat === true);
 
 // ---------- For a whole video ----------
 // Cinematic Gaming Nostalgia is about drawn characters in a real place, so there only the land is taken from a picture of a place, until they want it otherwise.

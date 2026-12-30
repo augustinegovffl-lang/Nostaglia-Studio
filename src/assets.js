@@ -6,7 +6,7 @@
 // whole earlier scene as the example is what put the same cat into a picture twice.
 import fs from 'node:fs';
 import path from 'node:path';
-import { comesFromFile, copiesFile, followWays, isWay, sortOf, SORTS } from './approval/ways.js';
+import { becomesMade, comesFromFile, copiesFile, followWays, isWay, sortOf, SORTS } from './approval/ways.js';
 import { copyWords, keepWords } from './approval/words.js';
 import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
@@ -193,7 +193,7 @@ function inShot(project, scene, kind = 'character') {
 // drawn from the description, in the style of the video.
 const madeLook = (options) => (isDrawn(options) ? options.look : PERSON_LOOK);
 const madeKey = (asset, options) => (!comesFromFile(asset) ? fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? '', ...(asset.past && options.year ? [options.year] : []))
-  : asset.person ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('adapted 1', asset.file, sortOf(asset), options.look, options.style ?? ''));
+  : becomesMade(asset) ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('adapted 1', asset.file, sortOf(asset), options.look, options.style ?? ''));
 // The same video as if everybody and every place that is still to be drawn had been drawn: their pictures are called 'later-' and the id. So the app can say
 // what a scene will get before anything is made, see whatGoesIn in approval/index.js.
 export const asIfDrawn = (project) => ({ ...project, assets: (project.assets ?? []).map((a) => (['character', 'place'].includes(a.kind) && isDrawnHere(a) && !pictureOf(a, project.options) ? { ...a, made: { file: `later-${a.id}`, key: madeKey(a, project.options) } } : a)) });
@@ -219,14 +219,15 @@ export const toRedraw = (project, scene) => allToRedraw(project, scene)[0];
 // Whether the app draws the picture that the scenes copy from, so that it can draw another one.
 export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? !copiesFile(asset) : hasPicture(asset));
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
+// light: the app has given it the light of their own picture back, see approval/own-light.js.
 // description: how they look now, when only one thing in the picture was changed. asks: no scene uses it before somebody has seen it and said yes.
-export function setRedrawn(project, id, file, options, description = null, { asks = false, words = '' } = {}) {
+export function setRedrawn(project, id, file, options, description = null, { asks = false, words = '', light = false } = {}) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) return drop(project, [file]);
   keepEarlier(project, asset);
   const files = filesOf(asset);
   if (description) asset.description = clean(description, 300);
-  asset.made = { file, key: madeKey(asset, options), ...(asks && { asks: true, ...(words && { words }) }) };
+  asset.made = { file, key: madeKey(asset, options), ...(asks && { asks: true, ...(words && { words }) }), ...(light && { light: true }) };
   drop(project, files, filesOf(asset));
   return asset;
 }
@@ -277,7 +278,8 @@ const figure = (name, looks) => {
   if (count) return `These are ${name}${COUNT[count] ? `, exactly ${COUNT[count]} of them` : ''}, side by side with a little room between them, each of them seen once and whole from top to bottom, ${person ? 'looking at the viewer, with calm faces in full view' : 'turned a little to the side, with calm faces'}`;
   return `This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(looks)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${person ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}`;
 };
-export const sheetLook = ({ kind, description }, options) => (kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true }));
+// The words about faces are only for whoever has one: with "big expressive eyes" the picture AI painted an eye into the window of a van.
+export const sheetLook = ({ kind, sort, description }, options) => (kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true, empty: ['vehicle', 'prop', 'clothing'].includes(sort) }));
 // Something that is nobody: a vehicle, a thing or a piece of clothing that is made from words, see approval/ways.js.
 const ALONE = {
   vehicle: (name) => `This is ${name}, one single vehicle, seen once, the whole of it, standing in the middle and turned a little to the side, so that its front and one side can be seen`,
@@ -361,7 +363,8 @@ export function referencesFor(project, scene, other, limit = 2) {
       says: (n) => (framed(a) ? `Image ${n} shows ${a.name} as in the ${framed(a)}: in the new picture ${a.name} is small and flat, inside the edges of that ${framed(a)}, with the same face, hair and clothes as in image ${n}.`
         : !mineIn(a)
         ? `Image ${n} shows ${a.name}${howManyAre(a.name, a.description) ? `. They are in the new picture just once, ${count(a, n)}, each` : ` alone. There is exactly one ${bare(a.name)} in the new picture,`} with the same face, colours, markings, clothes and proportions as in image ${n}.`
-        : (copiesFile(a) ? keepWords : copyWords)(a.name, n, sortOf(a), dressed)),
+        : copiesFile(a) ? keepWords(a.name, n, sortOf(a), dressed, a.seen?.flat) : copyWords(a.name, n, sortOf(a), dressed)),
+      ...(copiesFile(a) && a.seen?.flat && !framed(a) && { flat: true }),
     })),
     ...places.filter((a) => a.file || a.made).map((a) => ({
       ...about(a),
@@ -387,6 +390,7 @@ export function referencesFor(project, scene, other, limit = 2) {
     files: wanted.map((r) => r.file),
     near: wanted.map((r) => r.near ?? ''),
     refs: wanted.map(({ asset = null, name = null, sort = null, file, near: cut = '', says }, i) => ({ asset, name, sort, file, near: cut, says: says(i + 1) })), // what each of them is
+    flat: wanted.flatMap((r, i) => (r.flat ? [{ name: r.name, image: i + 1, sort: r.sort }] : [])), // drawings that stay flat, see aroundFlat in approval/words.js
     left: left.map(({ asset = null, name = null, sort = null, file }) => ({ asset, name, sort, file })),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, ...once, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),
   };

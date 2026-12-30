@@ -14,12 +14,20 @@ export const LABELS = {
 export const labelOf = (made, by) => { const { name, about } = LABELS[made === 'generated' && by === 'app' ? 'app' : made] ?? { name: '', about: '' }; return el('span', { class: `made-by ${made}`, textContent: name, title: about }); };
 const saysOf = (says) => [says ?? []].flat().filter(Boolean);
 
-// ask: { question, says, made, originals: [{ name, url, made }], result: { url, kind, more: [{ url, at, shows }] }, checks: [{ level, text }], before: { url, said, note } }.
+// What was measured in both, see src/approval/measured.js. It never says that something is right, only what is the same and what is not.
+const SIGNS = { same: ['✓', 'The same'], changed: ['!', 'Different'], unsure: ['?', 'Can\'t be told'] };
+export const measuredBeside = (rows) => (rows?.length ? [el('div', { class: 'measured' }, [
+  el('p', { class: 'side-title', textContent: 'Measured in both pictures' }),
+  el('ul', {}, rows.map((r) => el('li', { class: r.state }, [el('span', { class: 'sign', textContent: SIGNS[r.state]?.[0] ?? '?', title: SIGNS[r.state]?.[1] ?? '', role: 'img', 'aria-label': SIGNS[r.state]?.[1] ?? '' }), el('span', { textContent: r.text })]))),
+  el('p', { class: 'hint', textContent: 'Only colours, lines and proportions can be measured. A face that changed, or a small thing that was added, you see better than the app.' }),
+])] : []);
+
+// ask: { question, says, made, originals: [{ name, url, made }], result: { url, kind, more: [{ url, at, shows }] }, checks: [{ level, text }], measured: [{ state, text }], before: { url, said, note } }.
 //   Without a result there is nothing to compare yet: then somebody says how their picture may be used, or hears that it can't be.
 // choices: which buttons there are: yes, no, change with a few words, again for another one. names: what stands on them. wish: what the box for a change says.
 // ways: [{ id, name, says }], the three ways to use a picture, in the place of the buttons. needsWords: the last one, somebody new, needs to know who.
 // onAnswer(answer, note) is left out when nothing is asked: then it only shows.
-export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], before = null, answer = null, names = {}, wish = 'What should be different?', more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, onAnswer = null }) {
+export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, onAnswer = null }) {
   const look = result && (() => compare([{ title: question || 'Side by side', picture: result.url, refs: originals.map((o) => ({ name: o.name, url: o.url, by: o.made === 'generated' ? o.by ?? 'ai' : 'you' })), checks }]));
   const shown = !result ? null : result.kind === 'clip' ? el('video', { src: result.url, controls: true, playsInline: true, preload: 'metadata' }) : el('img', { src: result.url, alt: 'The result', onclick: look, title: 'Click to see both larger' });
   const answers = el('div', { class: ways ? 'side-ways' : 'row' });
@@ -62,6 +70,7 @@ export function sideBySide({ question = '', says, made, originals = [], result =
       ...(result ? theirs : []),
       ...(before ? [el('div', { class: 'side-before' }, [...(before.url ? [el('img', { src: before.url, alt: 'The one before' })] : []), el('p', { class: 'hint', textContent: before.note ? `Last time you wrote: "${before.note}"${before.url ? ' This is how it was then.' : result ? ' Nothing has changed since then.' : ''}` : before.url ? 'This is the one that you didn\'t like.' : 'You said no to this one before, and nothing has changed since then.' })])] : []),
       ...checks.map((c) => el('p', { class: c.level === 'warn' ? 'warn' : 'hint', textContent: c.text })),
+      ...measuredBeside(measured),
       ...(onAnswer ? [answers, change] : answer?.said ? [el('p', { class: 'hint', textContent: said[answer.said] })] : []),
       ...more,
     ].filter(Boolean)),

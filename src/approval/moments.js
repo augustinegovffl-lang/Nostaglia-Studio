@@ -9,6 +9,7 @@ import { meetingOf } from '../encounter/story.js';
 import { wantsCar, wishFor } from '../encounter/words.js';
 import { heroOf, usesOf } from '../library.js';
 import { mediaDir } from '../shot-files.js';
+import { theirsOf } from './painted.js';
 import { inMedia, orders } from './redraw.js';
 import { wayOfUse } from './ways.js';
 
@@ -39,7 +40,7 @@ export function askAboutMoment(project, p) {
       `The AI has painted this whole picture anew, with ${theirs.length > 1 ? 'your pictures' : 'your picture'} as the example. Nothing in it is your file itself, so compare the face, the shape, the clothes and the colours.`,
       ...(car ? [p.version.of?.car ? `The outline of ${car.name} is the one of the app's own 3D scene. Only its colours and parts come from your picture.` : `Your picture of ${car.name} was not used here, only the words about it. Choose "Draw it again" to use it.`] : []),
     ],
-    originals: theirs.flatMap((t) => t.pictures.slice(0, theirs.length > 1 ? 1 : 2).map((file, i) => ({ name: i ? `${t.name}, another side` : t.name, ...inMedia(project, file) }))),
+    originals: theirs.flatMap((t) => theirsOf(project, t, theirs.length > 1 ? 1 : 2)),
     result: { ...inMedia(project, p.file), kind: 'picture', at: p.frame }, words: p.version.made?.prompt ?? null,
     checks: p.version.like < KEPT ? [{ level: 'warn', text: 'The view may have moved here. Look closely.' }] : [],
     ...(last && { before: { said: said.said, ...(said.note && { note: said.note }), ...(there(project, last.file) && { url: inMedia(project, last.file).url }) } }),

@@ -26,7 +26,7 @@ export function libraryPanel(box, { api, used, use, safely, setWay = null }) {
   const copyOf = (p) => used().find((u) => (u.id ?? u) === p.id);
   const isOld = (p) => {
     const copy = copyOf(p);
-    return !!copy?.id && JSON.stringify([copy.name, copy.description, !!copy.drawn, copy.size || '', copy.pictures]) !== JSON.stringify([p.name, p.description, !!p.drawn, p.size || '', p.pictures.map((x) => x.file)]);
+    return !!copy?.id && JSON.stringify([copy.name, copy.description, !!copy.drawn, copy.size || '', copy.pictures]) !== JSON.stringify([p.name, p.words ?? p.description, !!p.drawn, p.size || '', p.pictures.map((x) => x.file)]);
   };
 
   const reload = async () => {
@@ -97,6 +97,29 @@ export function libraryPanel(box, { api, used, use, safely, setWay = null }) {
     ]);
   }
 
+  // What has to stay the same about them: what was measured in their first picture, and what somebody has written. See src/approval/profile.js.
+  const opened = new Set(); // whose profile is open, so that it stays open when the page is drawn again
+  function looksOf(p) {
+    const inside = el('div', { class: 'looks' });
+    let asked = false;
+    const fill = safely(async () => {
+      if (asked) return;
+      asked = true;
+      const { traits, measured } = await api(`/api/library/${p.id}/looks`);
+      const texts = Object.fromEntries(traits.map((t) => [t.id, t.text]));
+      inside.replaceChildren(
+        ...(measured.length ? [el('dl', {}, measured.flatMap((m) => [el('dt', { textContent: m.name }), el('dd', {}, [
+          ...(m.colours ? [el('span', { class: 'swatches' }, m.colours.map((c) => el('span', { style: `background:${c}`, title: c })))] : []), el('span', { textContent: m.text })])]))]
+          : [el('p', { class: 'hint', textContent: `Colours and proportions can be measured when ${p.name} is alone in front of a plain background. Crop the first picture, or add one like that and remove the others.` })]),
+        ...traits.map((t) => el('label', {}, [t.name, el('input', { value: t.text, maxLength: 100, placeholder: `Such as: ${t.example}`, onchange: (e) => { texts[t.id] = e.target.value; change(() => api(`/api/library/${p.id}`, { method: 'PUT', body: { looks: texts } }))(); } })])),
+        el('p', { class: 'hint', textContent: 'What you write here goes to the picture AI with every scene. What was measured is compared with every new picture of it before you are asked.' }),
+      );
+    });
+    const box = el('details', { class: 'looks-of', open: opened.has(p.id), ontoggle: (e) => { if (e.target.open) { opened.add(p.id); fill(); } else opened.delete(p.id); } }, [el('summary', { textContent: 'How it has to look' }), inside]);
+    if (opened.has(p.id)) fill();
+    return box;
+  }
+
   function card(p) {
     const input = chooser((files) => change(() => send(p.id, files))());
     const set = (key) => (e) => change(() => api(`/api/library/${p.id}`, { method: 'PUT', body: { [key]: e.target.value } }))();
@@ -111,6 +134,8 @@ export function libraryPanel(box, { api, used, use, safely, setWay = null }) {
       }, [el('img', { src: picture.url, alt: '' })]))),
       setWay && copyOf(p)?.how ? wayOfUsed(copyOf(p), safely(async (what) => { try { await setWay(p.id, what); } finally { draw(); } })) : null,
       isOld(p) ? el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Use the newest version in this video', onclick: safely(async () => { await use(p.id, true); draw(); }) })]) : null,
+      p.type === 'style' || !p.pictures.length ? null : looksOf(p),
+      p.from ? el('p', { class: 'hint', textContent: 'Drawn by the app for one of your videos, and you said yes to it.' }) : null,
       el('details', {}, [
         el('summary', { textContent: `Change (${COUNTED(p.pictures.length)})` }),
         el('label', {}, ['Name', el('input', { value: p.name, maxLength: 40, onchange: set('name') })]),

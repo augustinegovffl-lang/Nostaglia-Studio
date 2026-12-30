@@ -15,7 +15,7 @@ import { bringCloser, cutOut, matchLight, peel, sizeOf } from './pixels.js';
 import { mediaDir } from './shot-files.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
-import { staysSame } from './approval/ways.js';
+import { staysFlat, staysSame } from './approval/ways.js';
 
 const file = (project, name) => path.join(mediaDir(project.id), name);
 const has = (project, name) => !!name && fs.existsSync(file(project, name));
@@ -241,7 +241,7 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   const camera = viewFor(words, project.scenes.indexOf(scene));
   const named = usesOf(project).filter((u) => u !== star && nameIn(u.name).test(words));
   const wanted = [];
-  const add = (role, u, picture, more = {}) => picture && wanted.push({ role, name: u?.name ?? 'Your hero', description: u?.description, file: picture, by: 'you', ...(staysSame(u) && { same: true }), ...more });
+  const add = (role, u, picture, more = {}) => picture && wanted.push({ role, name: u?.name ?? 'Your hero', description: u?.description, file: picture, by: 'you', ...(staysSame(u) && { same: true }), ...(staysFlat(u) && { flat: true }), ...more });
   // Without its thick black edge, which the model would paint as a shell. The page says so.
   const addCan = async () => {
     const alone = whole ? await canAlone(project) : null;
@@ -281,7 +281,7 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
     // Chosen by hand, one by one.
     refs = scene.refs.map((f) => {
       const u = usesOf(project).find((x) => x.pictures.includes(f) && !x.person);
-      return u && { role: u === star ? 'character' : u.type === 'character' ? 'other' : u.type === 'style' ? null : 'thing', name: u.name, description: u.description, file: f, by: 'you', ...(staysSame(u) && { same: true }) };
+      return u && { role: u === star ? 'character' : u.type === 'character' ? 'other' : u.type === 'style' ? null : 'thing', name: u.name, description: u.description, file: f, by: 'you', ...(staysSame(u) && { same: true }), ...(staysFlat(u) && { flat: true }) };
     }).filter((r) => r?.role).slice(0, slots);
     if (shown && mustRedraw(project)) refs = [wanted[0], ...refs].slice(0, slots);
   }

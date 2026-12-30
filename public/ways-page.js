@@ -11,7 +11,7 @@ export const SORTS = { character: 'Characters', vehicle: 'Vehicles', place: 'Pla
 const ONE = { character: 'Somebody', vehicle: 'A vehicle', prop: 'A thing', clothing: 'Clothes' };
 
 // Three buttons, one of them pressed. pick(way) is called with another one.
-const three = (now, pick, label, off = false) => el('div', { class: 'ways', role: 'group', 'aria-label': label }, Object.entries(WAYS).map(([id, { name, says }]) => el('button', {
+const three = (now, pick, label, off = false) => el('div', { class: 'three-ways', role: 'group', 'aria-label': label }, Object.entries(WAYS).map(([id, { name, says }]) => el('button', {
   type: 'button', textContent: name, title: says, disabled: off, 'aria-pressed': String(id === now), onclick: () => { if (id !== now) pick(id); },
 })));
 

@@ -6,6 +6,7 @@ import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
 import { cleanScene } from '../public/composite/plan.js';
 import { newId } from './storage.js';
+import { aroundFlat } from './approval/words.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { WAYS } from './ways.js';
@@ -365,7 +366,8 @@ export function period(year, visual) {
   return [`The year is ${year}. Everything there is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
-export function picturePrompt(scene, options, withReference, sheets) {
+// flat: somebody's own flat drawings that go along, [{ name, image, sort }], see aroundFlat in approval/words.js.
+export function picturePrompt(scene, options, withReference, sheets, flat = []) {
   if (options.kind === 'nostalgia') {
     return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
   }
@@ -379,7 +381,9 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  const style = lookWords(options.look, scene.plan ? `${reference} ${visual}` : '', { empty: scene.plan?.who.length === 0 });
+  // With nobody else in it, the look is told without its figures, or clay figures would stand beside a drawing.
+  const alone = flat.some((f) => f.sort === 'character') && !(scene.plan?.who ?? []).some((w) => !flat.some((f) => f.name === w));
+  const style = aroundFlat(flat, options.look, lookWords(options.look, scene.plan ? `${reference} ${visual}` : '', { empty: scene.plan?.who.length === 0 || alone }));
   return [reference, pointOfView(options, visual, scene.plan?.who, scene.plan?.sleeve), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }

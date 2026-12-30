@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, isShort, sceneTotal, LOOKS } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isDrawn, isFilm, isStage, isShort, sceneTotal, LOOKS } from './src/storyboard.js';
 import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import * as library from './src/library.js';
@@ -58,6 +58,7 @@ import { begin, end, inShort } from './src/autopilot/index.js';
 import { answerAsk, asksOf, chooseWays, whatEveryoneGets, whatGoesIn, yesToAll } from './src/approval/index.js';
 import { orders } from './src/approval/redraw.js';
 import { howUsed } from './src/approval/painted.js';
+import { allWords, numbersOf, toldNumbers, TRAITS } from './src/approval/profile.js';
 import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
@@ -182,7 +183,7 @@ function reviewOf(project) {
 }
 
 // Somebody or something from the library, with the addresses of its pictures and files.
-const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
+const showProfile = (p) => ({ ...p, words: allWords(p), pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
 
 // What waits for somebody's yes, without where the files lie on the disk.
 const withoutPaths = (v) => (Array.isArray(v) ? v.map(withoutPaths) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !(k === 'file' && typeof x === 'string' && path.isAbsolute(x))).map(([k, x]) => [k, withoutPaths(x)])) : v);
@@ -466,6 +467,12 @@ async function handle(req, res) {
         if (!e && m === 'PUT') return send(res, 200, show(await shelf.changeAsset(b, d, await readBody(req))));
         if (!e && m === 'DELETE') return send(res, 200, show(url.searchParams.get('for') === 'good' ? shelf.throwAway(b, d) : shelf.putAside(b, d)));
       }
+      // Its visual profile: what was measured in its first picture, and what can be written about it, see src/approval/profile.js.
+      if (b && c === 'looks' && m === 'GET') {
+        const profile = library.needProfile(b);
+        const [file] = profile.pictures;
+        return send(res, 200, { traits: TRAITS[profile.type].map(([id, name, example]) => ({ id, name, example, text: profile.looks?.[id] ?? '' })), measured: file ? toldNumbers(await numbersOf(path.join(library.profileDir(b), file)), profile.type) : [] });
+      }
       if (b && !c && m === 'PUT') {
         const body = await readBody(req);
         if (body.tall !== undefined) shelf.setTall(b, body.tall);
@@ -657,6 +664,18 @@ async function handle(req, res) {
         if (!d && m === 'POST') {
           if (broughtAssets(needProject(b)) >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
           const written = String(req.headers['content-type']).startsWith('application/json') ? await readBody(req) : null; // a character without a picture
+          // Somebody or something from the library. The video gets its own copy of the first picture.
+          if (written?.from) {
+            const { id, type, pictures, ...profile } = library.needProfile(written.from);
+            if (!pictures.length || type === 'style') throw new HttpError(400, `Add a picture of ${profile.name} to your library first.`);
+            fs.mkdirSync(mediaDir(b), { recursive: true });
+            const asset = await makeAsset({ kind: 'character', name: profile.name, description: allWords({ type, ...profile }), sort: type === 'place' ? undefined : type, raw: path.join(library.profileDir(id), pictures[0]), dir: mediaDir(b) });
+            asset.person = profile.person === true || (asset.person && !profile.from); // what the app has drawn itself shows nobody real
+            if (type === 'place') { asset.kind = 'place'; asset.way = 'preserve'; }
+            const project = needProject(b);
+            project.assets = [...(project.assets || []), followWays(project, asset)];
+            return send(res, 201, view(store.saveProject(project)));
+          }
           const { kind, name, description, sort } = written || Object.fromEntries(url.searchParams);
           if (!ASSETS.includes(kind) || (written && kind !== 'character')) throw new HttpError(400, 'Choose a picture, a video or a character.');
           let asset;
@@ -666,6 +685,11 @@ async function handle(req, res) {
           const project = needProject(b);
           project.assets = [...(project.assets || []), followWays(project, asset)];
           return send(res, 201, view(store.saveProject(project)));
+        }
+        // What was drawn for this video, and got a yes, goes into the library for every other one.
+        if (d && e === 'library' && m === 'POST') {
+          const project = needProject(b);
+          return send(res, 201, showProfile(library.keepForOthers(project, needAsset(project, d), isDrawn(project.options))));
         }
         if (d && e === 'picture' && m === 'POST') {
           needAsset(needProject(b), d);

@@ -20,7 +20,7 @@ import path from 'node:path';
 import { COLOUR_TAGS, COLOURS, EXACT, loudnessOf, ONLY_WORLD, probe, quiet, videoCodec } from '../film.js';
 import { finishClip, lightOff } from '../hand.js';
 import { heroPicture } from '../key-pictures.js';
-import { staysSame } from '../approval/ways.js';
+import { staysFlat, staysSame } from '../approval/ways.js';
 import { heroOf } from '../library.js';
 import { mediaDir } from '../media.js';
 import { inOneTake } from '../one-take.js';
@@ -98,7 +98,7 @@ function roughOf(project, me = meetingOf(project)) {
 // Which picture of the hero goes along.
 const heroKey = (project) => { const star = heroOf(project); return star && !star.person ? fingerprint(star.pictures, partNamed(project, 'hero')?.file ?? null, ...(star.way ? [star.way, !!star.drawn] : [])) : null; };
 // The same for somebody's own picture of the vehicle: the first one of the vehicle that this meeting is about, when there is one.
-const carOf = (project, me) => { const u = me?.profile; return u && u.way !== 'create' && has(project, u.pictures?.[0]) ? { file: u.pictures[0], same: staysSame(u), name: u.name } : null; };
+const carOf = (project, me) => { const u = me?.profile; return u && u.way !== 'create' && has(project, u.pictures?.[0]) ? { file: u.pictures[0], same: staysSame(u), flat: staysFlat(u), name: u.name } : null; };
 
 // The five pictures. A version belongs to what it was painted from: the rough film, the hero, and what somebody wished for it. So another
 // wish leaves the older ones where they are, and taking it back brings them back.
@@ -306,7 +306,7 @@ export async function jobFor(project, id, { limit = 4, rough = roughOf(project) 
     ...(hero ? [{ file: hero, name: heroOf(project).name, sort: 'character', made: 'prepared', says: 'Your own picture, from the hips up, because more is not seen of somebody in a car.' }] : []),
     ...(car && limit > (hero ? 2 : 1) ? [{ file: (await prepareRefs(project, [car.file], hero ? 2 : 1))[0], name: car.name, sort: 'vehicle', made: 'prepared', says: 'Your own picture. Its colours and parts are taken from it. The outline stays that of the 3D scene, because the painting is laid onto it.' }] : []),
   ];
-  const theirs = sent.some((s) => s.sort === 'vehicle') ? { same: car.same } : null;
+  const theirs = sent.some((s) => s.sort === 'vehicle') ? { same: car.same, flat: car.flat } : null;
   const left = [
     ...(car && !theirs ? [{ name: car.name, sort: 'vehicle', file: car.file, why: 'The AI engine that is open takes only two pictures at once, and here these are the 3D scene and your character. Restart the AI engine to use its newer version.' }] : []),
     ...(!wantsCar(id) && carOf(project, me) ? [{ name: carOf(project, me).name, sort: 'vehicle', file: carOf(project, me).file, why: 'It is not in view here.' }] : []),

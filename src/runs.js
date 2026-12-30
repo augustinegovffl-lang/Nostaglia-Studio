@@ -58,13 +58,15 @@ import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines, wordsFromLetters } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
-import { asksBefore } from './approval/index.js';
+import { asksBefore, keepMeasured, measureOpen } from './approval/index.js';
 import { isMeeting } from './approval/moments.js';
 import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
 import { isPainted, pausesFor, STAR, stayOut } from './approval/painted.js';
 import { asksAfter, orderDone, orders, starNeedsWay } from './approval/redraw.js';
 import { comesFromFile } from './approval/ways.js';
-import { adaptPrompt } from './approval/words.js';
+import { keepLooked, lookAtTheirs } from './approval/profile.js';
+import { keepLight } from './approval/own-light.js';
+import { adaptPrompt, keepWords } from './approval/words.js';
 import { isScenes, placeAsSet, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
@@ -383,12 +385,31 @@ function change(run, edit) {
 
 // Somebody who has one scene made once more wants to see both, so what was there before is remembered for the review.
 async function perform(run) {
+  await lookFirst(run);
   const compare = ['picture', 'clip'].includes(run.kind) && !run.compare && !run.ask ? toCompare(run) : null;
   try {
-    return await work(run);
+    const gave = await work(run);
+    await besideTheirs(run);
+    return gave;
+  } catch (err) {
+    if (err instanceof Waits) await besideTheirs(run);
+    throw err;
   } finally {
     compare?.();
   }
+}
+// Whether somebody's own picture is a flat drawing is measured once, because the picture AI has to be told so.
+async function lookFirst(run) {
+  const project = store.getProject(run.projectId);
+  if (project && isPainted(project) && await lookAtTheirs(project, mediaDir(project.id))) change(run, (p) => keepLooked(p, project));
+}
+// Whatever was made out of somebody's own pictures, and waits for their yes, is measured beside those pictures first, see src/approval/measured.js.
+async function besideTheirs(run) {
+  const project = store.getProject(run.projectId);
+  if (!project) return;
+  run.step = 'Comparing it with your pictures';
+  const found = await measureOpen(project);
+  if (found) change(run, (p) => keepMeasured(p, found));
 }
 function toCompare({ projectId, sceneId }) {
   const project = store.getProject(projectId);
@@ -1189,8 +1210,11 @@ async function redrawCharacter(run, asset, { wish: said = '', spots = null, anew
     return { label: `Drawing ${asset.name}`, job };
   }, path.join(mediaDir(run.projectId), file));
   if (job.spots) await layOver(run.projectId, file, job);
+  // Somebody's own place keeps its light. When that doesn't work, they see the picture as the AI has made it.
+  const at = (f) => path.join(mediaDir(run.projectId), f);
+  const light = asset.kind === 'place' && comesFromFile(asset) && !now && !before && await keepLight(at(asset.file), at(file), options).catch((err) => { console.error(`${asset.name} kept the light of the AI: ${err.message}`); return false; });
   remembered(run, 'sheet', file, job);
-  change(run, (p) => setRedrawn(p, asset.id, file, options, asset.description && looks && looks.length <= 300 ? looks : null, { asks: asksAfter(p, asset), words: job.recipe.prompt }));
+  change(run, (p) => setRedrawn(p, asset.id, file, options, asset.description && looks && looks.length <= 300 ? looks : null, { asks: asksAfter(p, asset), words: job.recipe.prompt, light }));
 }
 // Only what somebody drew over is taken from the new picture, and the rest of the old one stays pixel for pixel.
 async function layOver(projectId, file, job) {
@@ -1238,7 +1262,7 @@ async function referencesFor(project, i, scene, limit) {
   if (scene.refs) used = used.filter((u) => u.type === 'scene' || u.pictures.some((f) => scene.refs.includes(f)));
   const sheets = [];
   const files = [];
-  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
+  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, seen: u.seen, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
   if (limit > 2) {
     // Every picture on its own, at its full size: one of each first, then more sides of the first character.
     const sort = (u) => ['character', 'vehicle', 'prop', 'place', 'scene', 'style'].indexOf(u.type);
@@ -1448,17 +1472,20 @@ export async function pictureJob(project, scene, limit, now = currentPicture) {
   const star = currentStar(project);
   const model = modelFor(project, i, now);
   const whose = star ? { name: STAR, sort: 'character' } : { name: 'An earlier scene, for the place, the clothes and the colours', sort: 'place' };
+  // Their picture itself, and nothing that was drawn from it.
+  const kept = star && star === project.reference ? (n) => keepWords('the main character', n, 'character', false, star.seen?.flat) : null;
+  const flat = kept && star.seen?.flat ? [{ name: 'the main character', image: 1, sort: 'character' }] : [];
   const added = options.kind !== 'nostalgia' && addedTo(project, scene, model && {
     file: model.file, ...whose,
     first: !!star,
-    says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
+    says: (n) => (kept ? kept(n) : star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
   }, limit);
   if (added) {
     const from = await Promise.all(added.files.map((file, n) => (added.near[n] && !isLater(file) ? cutNear(project, file, added.near[n]) : file)));
-    return { prompt: picturePrompt(scene, options, added.says), from, gets: added.refs.map(({ name, sort, asset, near, file }) => ({ name, sort, asset, near, of: [file] })), ...stayOut(project, added.left, limit) };
+    return { prompt: picturePrompt(scene, options, added.says, null, [...flat, ...added.flat]), from, gets: added.refs.map(({ name, sort, asset, near, file }) => ({ name, sort, asset, near, of: [file] })), ...stayOut(project, added.left, limit) };
   }
   const { files, sheets } = await referencesFor(project, i, scene, limit);
-  return { prompt: scene.prompt || picturePrompt(...toldAnew(project, scene), files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files, gets: files.map(() => whose), ...(options.kind === 'nostalgia' ? { left: [] } : stayOut(project, [], limit)) };
+  return { prompt: scene.prompt || picturePrompt(...toldAnew(project, scene), kept ? `${kept(1)} Create a completely new picture:` : files.length > 0, sheets, flat), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files, gets: files.map(() => whose), ...(options.kind === 'nostalgia' ? { left: [] } : stayOut(project, [], limit)) };
 }
 
 // touch: { order, file } when only one thing in that picture is wrong, see oneThing in writer.js, or { same, note, file } when somebody in it

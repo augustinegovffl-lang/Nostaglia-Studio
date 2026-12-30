@@ -488,20 +488,21 @@ const showAdded = assetBox($('#new-assets'), {
   list: () => added.map((a) => ({ ...a, how: a.way ?? using.ways[a.sort ?? 'character'] ?? 'preserve' })),
   way: async (id, { way, words, sort }) => { const one = added.find((a) => a.id === id); Object.assign(one, sort && { sort }, way && { way }, words && { description: words }); },
   kinds: () => ({ ways: using.ways, set: (sort, way) => { using.ways = { ...using.ways, [sort]: way }; showAdded(); }, fresh: using.fresh, setFresh: (on) => { using.fresh = on; } }),
-  add: async ({ file, ...what }) => { added.push({ ...what, id: `new-${nextAdded++}`, raw: file, url: file ? URL.createObjectURL(file) : null }); countAdded(); },
+  add: async ({ file, ...what }) => { added.push({ ...what, id: `new-${nextAdded++}`, raw: file, url: file ? URL.createObjectURL(file) : what.url ?? null }); countAdded(); },
   change: async () => {},
   remove: async (id) => { added = added.filter((a) => a.id !== id); countAdded(); },
+  library: () => api('/api/library'),
   pickFile,
 });
 function countAdded() {
   $('#assets-summary').textContent = `Your pictures, videos and characters${added.length ? ` (${added.length})` : ''}`;
 }
 const setWay = (id, asset, { sort, ...what }) => (sort ? api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: { sort } }) : api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { of: asset, ...what } }));
-async function sendAsset(id, { kind, name, description = '', sort = '', way, raw }) {
-  const saved = await (raw
+async function sendAsset(id, { kind, name, description = '', sort = '', way, raw, from }) {
+  const saved = await (from ? api(`/api/projects/${id}/assets`, { method: 'POST', body: { from } }) : raw
     ? api(`/api/projects/${id}/assets?${new URLSearchParams({ kind, name, description, sort })}`, { method: 'POST', raw, type: raw.type || (kind === 'video' ? 'video/mp4' : 'image/png') })
     : api(`/api/projects/${id}/assets`, { method: 'POST', body: { kind, name, description, sort } }));
-  return raw && way ? setWay(id, saved.assets.at(-1).id, { way }) : saved;
+  return (raw || from) && way ? setWay(id, saved.assets.at(-1).id, { way }) : saved;
 }
 async function sendAdded(id) {
   let styled = false;
@@ -900,6 +901,8 @@ function renderSetup() {
       remove: async (asset) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'DELETE', body: {} })),
       way: async (asset, what) => { await flushSave(); keep(await setWay(id, asset, what)); },
       kinds: () => ({ ways: project.ways, set: safely(async (sort, way) => { await flushSave(); keep(await api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { all: { [sort]: way } } })); showProjectAssets(); }), fresh: project.approval?.fresh === true, setFresh: safely(async (fresh) => keep(await api(`/api/projects/${id}/approval/ways`, { method: 'PUT', body: { fresh } }))) }),
+      library: () => api('/api/library'),
+      forOthers: (asset) => api(`/api/projects/${id}/assets/${asset}/library`, { method: 'POST', body: {} }),
       own: async (asset, raw) => { await flushSave(); keep(await api(`/api/projects/${id}/assets/${asset}/picture`, { method: 'POST', raw, type: raw.type || 'image/png' })); },
       pickFile,
     });

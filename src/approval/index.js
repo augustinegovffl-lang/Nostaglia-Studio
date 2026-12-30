@@ -9,6 +9,7 @@
 //          'left'   something of theirs that can't be used in a scene, and why
 //   made: 'imported' the file as it is, 'composited' put into a scene, with light and shadow, or 'generated' newly painted. Null as long as nothing was made.
 //   originals: [{ name, url, file }], the pictures as they came.   result: { url, file, kind, at, more }.   words: what the picture AI was told.
+//   mine: whether it was made from their picture, and not only from words.   measured: [{ name, state, text }], what was measured beside it, see measured.js.
 //   before: { url, said, note }, one they didn't like.
 //   choices: 'yes', 'no', 'change' with a note, 'again' for another one, or the three ways.
 //
@@ -19,13 +20,16 @@
 import { setWay } from '../assets.js';
 import { currentClip, currentPicture } from '../media.js';
 import { picturesAtOnce } from '../plan.js';
+import { mediaDir } from '../shot-files.js';
 import { isComposite } from '../storyboard.js';
 import { getsFor } from './gets.js';
 import { answerLook, currentLook, isVersion, oddIn, openLooks } from './look.js';
 import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf } from './painted.js';
+import { keepMeasured, keepWithYes, measureAsks, measuredOf } from './measured.js';
 import { leftOfFiles, piecesOfFiles } from './pieces.js';
 import { answerRedraw, inMedia, openRedraws, orders, setStarWay } from './redraw.js';
 import { askAboutMoment, answerMoment, isMeeting, momentsGet, openMoments } from './moments.js';
+import { lookAtTheirs } from './profile.js';
 import { isWay, SORTS, sortOf, WAYS, waysOf } from './ways.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -48,7 +52,10 @@ function askAboutLook(project, scene) {
   };
 }
 // Everything that somebody has to look at before it goes on. An empty list means that nothing waits for them.
-export function asksOf(project) {
+// measured: what stands beside it was measured when it was made, see measured.js.
+const measured = (project, asks) => asks.map((a) => { const rows = a.result ? measuredOf(project, a.result.file) : []; return rows.length ? { ...a, measured: rows } : a; });
+export const asksOf = (project) => measured(project, openAsks(project));
+function openAsks(project) {
   if (isComposite(project.options)) return openLooks(project).map((s) => askAboutLook(project, s));
   if (!isPainted(project)) return [];
   // The versions of an experiment are there to be compared, so only what is drawn from their pictures is asked about, for example in another style.
@@ -56,6 +63,9 @@ export function asksOf(project) {
   if (isMeeting(project)) return openMoments(project).map((p) => askAboutMoment(project, p));
   return [...openRedraws(project), ...openLeft(project).map((l) => askAboutLeft(project, l)), ...openPictures(project).map((s) => askAboutPicture(project, s))];
 }
+// Measures what was made just now beside their originals, before anybody is asked. Gives what is to be kept with keepMeasured(), or null.
+export const measureOpen = (project) => measureAsks(project, openAsks(project));
+export { keepMeasured };
 // What has to be answered before a scene, or all of them, may be painted (then 'painted'), or before it is filmed ('filmed').
 export const asksBefore = (project, what, sceneId = null) => asksOf(project).filter((a) => (a.about === 'look' ? what === 'filmed' && (!sceneId || a.scene === sceneId) : a.about === 'left' ? !sceneId || a.scene === sceneId : !sceneId || usedThere(project, a, sceneId)));
 const usedThere = (project, ask, sceneId) => { const scene = project.scenes.find((s) => s.id === sceneId); return !scene || ask.id.endsWith('-star') || broughtTo(project, scene).some((b) => b.id === ask.asset) || ask.about === 'master'; };
@@ -81,6 +91,7 @@ export function answerAsk(project, id, { answer, note = '' }) {
     answerLeft(project, scene, answer);
     if (answer !== 'yes') { delete project.waiting; return { start: null, rests: true }; }
   } else answerRedraw(project, ask, { answer, note: said });
+  if (answer === 'yes') keepWithYes(project, ask);
   return { start: goesOn(project), rests: false };
 }
 // What starts by itself once nothing is open any more, or null.
@@ -137,6 +148,7 @@ function setWayOfUse(use, way, words) {
 export async function whatGoesIn(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw fail('That scene no longer exists.', 404);
+  await lookAtTheirs(project, mediaDir(project.id));
   const asks = asksBefore(project, 'filmed', scene.id).map((a) => a.id);
   if (isComposite(project.options)) {
     const [clip, look] = [currentClip(project, scene), currentLook(project, scene)];
@@ -158,6 +170,7 @@ export async function whatGoesIn(project, sceneId) {
 // For scenes of somebody's own files { files: true, scenes: [{ id, title, pieces, left, done }] }, because no AI gets anything there. done: they said yes to it.
 export async function whatEveryoneGets(project) {
   if (isComposite(project.options)) return { files: true, scenes: project.scenes.map((s, i) => ({ id: s.id, title: s.title || `Scene ${i + 1}`, pieces: piecesOfFiles(project, s), left: leftOfFiles(project, s), done: !openLooks(project).includes(s) && !!currentLook(project, s) })) };
+  await lookAtTheirs(project, mediaDir(project.id));
   const limit = await picturesAtOnce();
   const scenes = [];
   if (isMeeting(project)) return { limit, scenes: await momentsGet(project, limit) };

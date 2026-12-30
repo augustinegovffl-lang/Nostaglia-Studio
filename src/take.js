@@ -15,7 +15,8 @@ import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, 
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { TRIES } from './tries.js'; // how often a can is painted until one can be cut out
 import { wayOf } from './ways.js';
-import { staysSame } from './approval/ways.js';
+import { staysFlat, staysSame } from './approval/ways.js';
+import { FLAT } from './approval/words.js';
 
 export const SECOND = 'There may be a second character in this picture. If so, press "Try a different picture".';
 const warn = (text) => ({ level: 'warn', text });
@@ -59,7 +60,7 @@ export async function planPart(project, part, limit) {
   const vehicle = placeUses(project, head).find((u) => u.type === 'vehicle');
   const clear = (file, by, name) => {
     const refs = from([{ role: 'place', name, file: file ?? 'later', by }, vehicle && { role: 'thing', name: vehicle.name, file: vehicle.pictures[0] }].filter(Boolean));
-    return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty${staysSame(vehicle) ? ', made in exactly the same style as in image 2: the same lines and the same surfaces' : ''}.`, NO_TEXT].filter(Boolean).join(' ') };
+    return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty${staysSame(vehicle) ? ', made in exactly the same style as in image 2: the same lines and the same surfaces' : ''}.${staysFlat(vehicle) ? ` It is ${FLAT}, and everything around it is a real photograph.` : ''}`, NO_TEXT].filter(Boolean).join(' ') };
   };
   if (masters.place) return /^master-place-bare-/.test(masters.place) ? [] : [clear(masters.place, 'app', 'The picture you chose')];
   const words = placeOnly(head.visual, uses);

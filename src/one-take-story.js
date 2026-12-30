@@ -5,7 +5,8 @@
 // mentioned: told about a "viewer" with a "can", it once let strangers with drink cans walk in.
 import { NO_TEXT } from './storyboard.js';
 import { heroOf, nameIn, peopleOf } from './library.js';
-import { madeAs, staysSame } from './approval/ways.js';
+import { madeAs, staysFlat, staysSame } from './approval/ways.js';
+import { FLAT } from './approval/words.js';
 import { CAN, HERO, sitsIn, vehicleIn } from './nostalgia.js';
 
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
@@ -250,7 +251,7 @@ export function wordsFor(project, id, { brings = false, say = null, face = null,
     camera,
     motion,
     `${vehicle ? `The ${vehicle.toLowerCase()} ${parked} and the` : 'The'} grass moves a little in the wind.`,
-    `${He} stays ${looks ? 'this' : 'the'} same${{ drawn: ' hand-drawn', flat: ' hand-drawn', same: '', real: ' three-dimensional' }[madeAs(heroOf(project))]} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
+    `${He} stays ${looks ? 'this' : 'the'} same${{ drawn: ' hand-drawn', flat: ' hand-drawn', same: staysFlat(heroOf(project)) ? ' flat, hand-drawn' : '', real: ' three-dimensional' }[madeAs(heroOf(project))]} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
     // Without this, it often moves a cartoon character as in stop motion.
     'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
     near ? 'The only sound is soft wind.' : `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : back ? 'soft wind' : part.sounds(me)}.`,
@@ -258,7 +259,7 @@ export function wordsFor(project, id, { brings = false, say = null, face = null,
 }
 
 // How somebody goes on being made, see src/approval/ways.js. n: the picture that shows it, their own one, or the frame of the film when that isn't there.
-const staysAs = (hero, n) => (staysSame(hero) ? `${hero.drawn ? 'a hand-drawn figure, ' : ''}made in exactly the same style as in image ${n}, with the same lines, the same surfaces and the same colours`
+const staysAs = (hero, n) => (staysSame(hero) ? `${staysFlat(hero) ? `${FLAT}, ` : ''}made in exactly the same style as in image ${n}, with the same lines, the same surfaces and the same colours`
   : hero?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines');
 // How the picture model dresses the hero like in the person's own picture. Image 1 is the last picture of the first clip, image 2 the hero.
 // alone: without image 2, only with the words, or null when they don't say what the hero wears.

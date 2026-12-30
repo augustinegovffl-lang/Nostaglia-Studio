@@ -109,7 +109,8 @@ const aboutVideo = ({ seconds, cuts }) => `${minutes(seconds)}, ${cuts ? `about 
 // keep it. A picture that isn't sent yet has no stills and can't set the style until the video exists.
 // own(id, file): somebody's own picture of a character or a place that the story brought along.
 // way(id, { way, words } or { sort }): how a picture is used, see ways-page.js. kinds(): what waysTable needs, for all of one kind at once.
-export function assetBox(box, { list, add, change, remove, own, pickFile, way, kinds }) {
+// library(): everybody and everything in the library. forOthers(id): keeps what was drawn for this video in the library, for every other one.
+export function assetBox(box, { list, add, change, remove, own, pickFile, way, kinds, library, forOthers }) {
   let busy = '';
   let failed = '';
   const act = (what, fn) => async (...args) => {
@@ -140,6 +141,18 @@ export function assetBox(box, { list, add, change, remove, own, pickFile, way, k
     box.append(form);
     name.focus();
   }
+  // Whoever is in the library already, with their pictures and the words about them.
+  async function shelf() {
+    const all = (await library()).filter((p) => p.pictures.length && p.type !== 'style');
+    fill();
+    box.append(el('div', { class: 'person' }, all.length ? [
+      el('p', { class: 'hint', textContent: 'This video gets its own copy, so nothing changes in your library.' }),
+      el('div', { class: 'from-library' }, all.map((p) => el('button', { type: 'button', onclick: () => act('Adding it', add)({ kind: p.type === 'place' ? 'place' : 'character', sort: p.type, name: p.name, description: p.words ?? p.description, from: p.id, url: p.pictures[0].url }) },
+        [el('img', { src: p.pictures[0].url, alt: '', loading: 'lazy' }), el('span', { textContent: p.name })]))),
+    ] : [el('p', { class: 'hint', textContent: 'Your library is empty. You fill it in Cinematic Gaming Nostalgia or in the scene editor, or here with "Keep it for other videos" at a picture that was drawn for you.' })]));
+  }
+  const kept = new Set();
+  const keeper = (a) => (forOthers && a.drawn && a.made && !a.made.asks ? [el('button', { type: 'button', textContent: kept.has(a.made.file) ? 'It is in your library' : 'Keep it for other videos', disabled: !!busy || kept.has(a.made.file), title: 'Puts this picture into your library, so that other videos can use the very same one', onclick: act('Keeping it', async () => { await forOthers(a.id); kept.add(a.made.file); }) })] : []);
   const styleTick = (a, file, label) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: a.use === file, onchange: (e) => act('Changing it', change)(a.id, { use: e.target.checked ? file : false }) }), label]);
   const card = (a) => el('div', { class: 'asset' }, [
     a.kind === 'video' && a.url ? el('video', { src: a.url, controls: true, muted: true, playsInline: true, preload: 'metadata' }) : a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.slice(0, 1).toUpperCase() }),
@@ -147,6 +160,7 @@ export function assetBox(box, { list, add, change, remove, own, pickFile, way, k
       el('div', { class: 'between' }, [el('strong', { textContent: a.name }), el('button', { type: 'button', class: 'quiet', textContent: 'Remove', onclick: () => act('Removing it', remove)(a.id) })]),
       a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description && a.description.replace(/[.!]*$/, '.'), `In every shot whose picture description says "${a.name}".`].filter(Boolean).join(' ') }) : null,
       way && a.url && ['character', 'place'].includes(a.kind) ? wayOf(a, (what) => act('Changing it', way)(a.id, what), { off: !!busy }) : null,
+      ...(a.drawn && a.madeUrl ? [el('div', { class: 'row drawn-from' }, [el('img', { src: a.madeUrl, alt: `${a.name}, as the app has drawn it` }), el('span', { class: 'hint', textContent: a.made.asks ? 'Drawn from your picture. It waits for your yes above.' : 'Drawn from your picture. The scenes copy this one.' }), ...keeper(a)])] : []),
       a.kind === 'image' && a.file ? styleTick(a, a.file, 'Copy the style, light and colours') : null,
       a.kind === 'video' && a.stills ? el('p', { class: 'hint', textContent: aboutVideo(a) }) : null,
       a.stills ? el('div', { class: 'stills' }, a.stills.map((s, i) => el('div', {}, [el('img', { src: s.url, alt: `Moment ${i + 1}` }), styleTick(a, s.file, 'Copy style')]))) : null,
@@ -162,6 +176,7 @@ export function assetBox(box, { list, add, change, remove, own, pickFile, way, k
       el('div', { class: 'row' }, [
         el('button', { type: 'button', textContent: 'Use my own picture', 'aria-label': `Use my own picture of ${a.name}`, disabled: !!busy, onclick: () => pickFile('image/*', (file) => act('Adding your picture', own)(a.id, file)) }),
         el('span', { class: 'hint', textContent: a.url ? 'Every scene copies this picture.' : a.drawn === false ? 'So many of them are painted in every scene from these words.' : 'The app draws this one first, and every scene copies it.' }),
+        ...keeper(a),
       ]),
     ]),
   ]);
@@ -174,7 +189,7 @@ export function assetBox(box, { list, add, change, remove, own, pickFile, way, k
       el('div', { class: 'row' }, ADD.map(([kind, label, accept]) => el('button', {
         type: 'button', textContent: label, disabled: !!busy,
         onclick: () => (kind === 'character' ? (fill(), character()) : pickFile(accept, (file) => act(kind === 'video' ? 'Looking at the video' : 'Adding the picture', add)({ kind, name: file.name.replace(/\.\w+$/, ''), file }))),
-      }))),
+      })).concat(library ? [el('button', { type: 'button', textContent: 'Take one from your library', disabled: !!busy, onclick: () => shelf().catch((err) => { failed = err.message; fill(); }) })] : [])),
       ...(kinds && !busy ? [el('details', { class: 'pieces' }, [el('summary', { textContent: 'How your pictures are used' }), waysTable(kinds())])] : []),
       el('p', { class: failed ? 'warn' : 'hint', role: 'status', textContent: busy || failed || 'They are only used in this video. Use what you made yourself or are allowed to use.' }),
     );

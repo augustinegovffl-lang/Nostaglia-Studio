@@ -2,6 +2,8 @@
 // what is evened out when the clips are joined.
 import fs from 'node:fs';
 import path from 'node:path';
+import { staysFlat } from './approval/ways.js';
+import { aroundFlat } from './approval/words.js';
 import { heroOf, tellAnew, madeAnew, nameIn, usesOf } from './library.js';
 import { isScenes, matchPrompt, calledBy, poseKey, scenePicturePrompt } from './direct.js';
 import { cropPicture, meanColour, referenceSheet } from './film.js';
@@ -59,6 +61,8 @@ async function sheetOf(project, cast) {
   return { file, of: pictures, cast: shown.map(({ pictures: p, ...c }) => ({ ...c, views: p.length })) };
 }
 
+// The flat drawings that stay as they are, by the words that the prompt has for them.
+const drawnIn = (sheet, called) => (sheet?.cast ?? []).filter(staysFlat).map((c) => ({ name: called(c.name).toLowerCase(), image: sheet.image }));
 // What the picture model gets for a scene: a prompt, and a few pictures (limit). The character always comes from the supplied
 // pictures and never from an earlier scene, so it can't change a little more with every scene. gets: what each of the pictures is, [{ name, sort, of }],
 // with the files (of) that several of them side by side came from.
@@ -92,7 +96,7 @@ export async function scenePicture(project, scene, currentPicture, limit = 2) {
     if (file) place = { image: add(file, { name: whose || theirs.name, sort: 'place' }), saved: !earlier, same: !earlier && theirs.way === 'preserve' };
   }
   const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project), { name: usesOf(project).find((u) => u.type === 'style').name, sort: 'style' }) } : null;
-  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, anew: anewIn(project, scene)?.words, noText: NO_TEXT }), from, gets, left: leftOut(project, scene, { base, place, style, cast }) };
+  return { prompt: scenePicturePrompt({ scene, options, style, look: aroundFlat(drawnIn(sheet, called), options.look, LOOKS[options.look].prompt), base: base && 1, sheet, place, says, anew: anewIn(project, scene)?.words, noText: NO_TEXT }), from, gets, left: leftOut(project, scene, { base, place, style, cast }) };
 }
 
 // Whoever or whatever the scene names, and no picture shows it to the model: [{ sort, name, file, why }].
