@@ -40,11 +40,16 @@ function originalsOf(project, asset, { profiles }) {
   }).filter(Boolean);
   return parts.length ? parts : [originalOf(project, asset, { profiles })].filter(Boolean);
 }
-// The copy that the scene shows, when it is another one than the file: without its background, or upright.
+// The copy that the scene shows, when it is another one than the file: without its background, upright, or with colours that look the same everywhere.
 function preparedOf(project, asset) {
   const kit = kitDir(projectDir(project.id), asset.id);
   if (asset.kind !== 'picture' || !asset.shown || !fs.existsSync(path.join(kit, asset.shown))) return null;
-  return { name: asset.cut ? 'Without its background' : 'Turned upright', url: `/files/${project.id}/kit/${asset.id}/${asset.shown}`, file: path.join(kit, asset.shown), says: asset.cut ? 'Only the background was taken away. What is left was not touched.' : 'The same picture, saved so that every browser can open it.' };
+  const { cut, colours } = asset;
+  const says = cut ? 'Only the background was taken away. What is left was not touched.' : colours ? 'The same picture.' : 'The same picture, saved so that every browser can open it.';
+  return {
+    name: cut ? 'Without its background' : colours ? 'With the same colours everywhere' : 'Turned upright', url: `/files/${project.id}/kit/${asset.id}/${asset.shown}`, file: path.join(kit, asset.shown),
+    says: colours ? `${says} Your file was saved for the screen of a Mac or an iPhone. The app keeps the colours that you see there, also in programs that don't know such files.` : says,
+  };
 }
 
 // The film of the video AI that somebody has taken for a scene, or null: { way, parts, … }. words: what the AI was told for it.

@@ -84,6 +84,15 @@ test('a cut-out that was corrected after both were put together is noticed, and 
   // Lying down when it came in, and cut out only later: then the upright copy is in it. When not even that is known, nothing is said for certain.
   assert.equal(pictureIn(older, 'who', photo('figure', { upright: 'upright.png', shown: second, cuts: [null] })), 'upright.png');
   assert.equal(pictureIn(older, 'who', photo('figure', { shown: second, cuts: [] })), null);
+  // A see-through picture whose colours were saved for one certain screen: since then the app works with a copy of it, see src/screen-colours.js. That is no other picture.
+  const cameClear = both('b4', 'original-figure.png');
+  assert.deepEqual([touchedUp(library(photo('figure'), cameClear), cameClear), touchedUp(library(photo('figure', { upright: 'upright.png', shown: 'upright.png' }), cameClear), cameClear)], [[], []]);
+  assert.deepEqual(touchedUp(library(once, cameClear), cameClear), ['who'], 'cut out since then');
+  // Its colours were put right by the app itself, in every step, see mendColours in src/shelf.js. Of an older picture of both it is known that it has the one from before.
+  const third = at('2026-12-30T15:00:00Z');
+  const mended = photo('figure', { upright: 'upright.png', shown: third, cut: { file: third, was: first }, cuts: [null] });
+  for (const one of [known, older]) assert.deepEqual([touchedUp(library(mended, one), one), pictureIn(one, 'who', mended)], [['who'], first]);
+  assert.equal(pictureIn(older, 'who', { ...mended, cut: { file: third, was: second }, cuts: [null, { file: at('2026-12-30T14:59:00Z'), was: first }] }), first, 'corrected by somebody in between');
   // Somebody who went back to the whole picture in the library doesn't want that in a seat.
   assert.deepEqual(touchedUp(library(photo('figure', { alpha: false }), known), known), []);
   // One of the two is gone: nothing can be put together, and nothing is said.

@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atMost } from './ends.js';
 import { output, probe } from './film.js';
+import { BRANDS } from './phone-photos.js';
+import { savePlain } from './screen-colours.js';
 import { FFMPEG } from './video.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -15,7 +17,6 @@ const LOOKED_AT = 2048; // the longest side of what is measured. Everything foun
 
 // ---------- What kind of file it is ----------
 // Going by the bytes and not by the name, because a wrong ending is common.
-const BRANDS = { avif: 'avif', avis: 'avif', heic: 'heic', heix: 'heic', hevc: 'heic', mif1: 'heic', msf1: 'heic' };
 const TOLD = {
   psd: 'That is a Photoshop file. Save it there as a PNG with transparency (File, Export), and add that one.',
   zip: 'That is a zip. Double-click it in Finder first, then add the files that were in it.',
@@ -461,10 +462,13 @@ export function called(stem) {
   return words ? words[0].toUpperCase() + words.slice(1) : 'New';
 }
 
-// A picture that not every browser can show, as one that all of them can.
-export const convertPicture = async (file, target) => {
-  const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', ...(target.endsWith('.jpg') ? ['-q:v', '1', '-pix_fmt', 'yuvj444p'] : []), target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
-  await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(fail('That picture could not be read. Save it as a PNG or JPG first.')))); });
+// A picture that not every browser can show, or whose colours were saved for one certain screen, as one that looks the same everywhere. like: see savePlain.
+export const convertPicture = async (file, target, like = file) => {
+  const out = target.endsWith('.jpg') ? ['-q:v', '1', '-pix_fmt', 'yuvj444p'] : [];
+  const unread = () => fail('That picture could not be read. Save it as a PNG or JPG first.');
+  if (await savePlain(file, target, { out, like }).catch(() => { throw unread(); })) return;
+  const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', ...out, target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
+  await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(unread()))); });
 };
 // A small picture for the list, with its transparency.
 export const thumbOf = async (before, target, filter = '') => {

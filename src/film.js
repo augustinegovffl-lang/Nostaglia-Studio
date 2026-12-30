@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SOON, atMost, lateBy } from './ends.js';
 import { pythonPath } from './local.js';
+import { isPhonePhoto, unpacked } from './phone-photos.js';
 import { sizeOf } from './pixels.js';
+import { savePlain } from './screen-colours.js';
 import { writeTune, writeNoise } from './sounds.js';
 import { FFMPEG, ffmpegCaps, run } from './video.js';
 
@@ -170,7 +172,7 @@ export async function boxOf(file) {
 export const cropPicture = (source, target, { width, height, x, y, zoom }) => {
   const w = `(min(iw,ih*${width}/${height})/${zoom})`;
   const h = `(min(ih,iw*${height}/${width})/${zoom})`;
-  return run(FFMPEG(), [...quiet, '-i', source, '-vf', `crop='${w}':'${h}':'(iw-${w})*${x}':'(ih-${h})*${y}':exact=1,scale=${width}:${height}:flags=lanczos,setsar=1`, '-frames:v', '1', target]);
+  return filtered(source, target, `crop='${w}':'${h}':'(iw-${w})*${x}':'(ih-${h})*${y}':exact=1,scale=${width}:${height}:flags=lanczos,setsar=1`);
 };
 // Large enough to cut a sharp part out of later.
 export const cleanWhole = (source, target) => convertPicture(source, target, "scale='min(2560,iw)':'min(2560,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
@@ -199,15 +201,17 @@ export const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
 // A little more or less red, green and blue, in levels, as part of a filter for RGB pictures. Black stays black.
 export const toned = (tone) => (tone?.some((v) => Math.abs(v) > 0.4) ? `,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val+${tone[i].toFixed(2)}*min(val/24,1),0,255)'`).join(':')}` : '');
 
+// A picture changed by an FFmpeg filter, with colours that mean the same to every program.
+const filtered = (file, target, filter) => unpacked(file, async (one, like) => await savePlain(one, target, { out: ['-vf', filter], like })
+  || run(FFMPEG(), [...quiet, '-i', one, '-vf', filter, '-frames:v', '1', target]));
 // Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
 async function convertPicture(source, target, filter) {
-  const convert = (file) => run(FFMPEG(), [...quiet, '-i', file, '-vf', filter, '-frames:v', '1', target]);
-  if (process.platform !== 'darwin') return convert(source);
-  // sips reads every photo format the Mac knows, including iPhone HEIC, and FFmpeg may not.
+  if (process.platform !== 'darwin' || isPhonePhoto(source)) return filtered(source, target, filter);
+  // sips reads every photo format the Mac knows, and FFmpeg may not.
   const png = `${source}.png`;
   try {
     await run('sips', ['-s', 'format', 'png', source, '--out', png]);
-    await convert(png);
+    await filtered(png, target, filter);
   } finally {
     fs.rmSync(png, { force: true });
   }

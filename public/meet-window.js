@@ -76,7 +76,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
         const had = usable(car.profile).findLast((a) => a.joined?.who.asset === rider.asset.id && a.joined.in.asset === car.asset.id);
         car = fileOf(await putAboard(api, { vehicle: car, rider, place: had?.joined, before: had }));
       } else if (touchedUp(library, car.asset).length) {
-        say(`Putting ${vehicle.name} together once more, with what you have touched up`);
+        say(`Putting ${vehicle.name} together once more, with the newest cut-outs`);
         car = fileOf(await joinAnew(api, car.asset));
       }
       let can = null;

@@ -36,12 +36,14 @@ function placeFrom(j, number) {
 //   both: the picture of both, with joined and addedAt.   part: 'who' or 'in'.   asset: that one of the two files, as the library has it now.
 export const shownOf = (asset) => asset.shown ?? asset.original?.[0]?.file;
 // The picture of a file that is in it, or null when nobody knows that any more. Older ones don't say it. But the name of a cut says when it was made, see
-// src/cut-out.js, and one that was made later can't be in it, so it was the step before.
+// src/cut-out.js, and one that was made later can't be in it, so it was the step before. was: the same step before its colours were put right, see mendColours in
+// src/shelf.js. The file itself and the copy that the app works with are the same picture.
 export function pictureIn(both, part, asset) {
+  const whole = asset.original?.[0]?.file;
   const { file } = both.joined[part];
-  if (file) return file;
+  if (file) return file === whole ? asset.upright ?? whole : file;
   const later = (name) => /^cut-[0-9a-z]{8}/.test(name ?? '') && parseInt(name.slice(4, 12), 36) > Date.parse(both.addedAt);
-  const steps = [...(asset.cuts ?? []).map((c) => c?.file ?? asset.upright ?? asset.original?.[0]?.file), shownOf(asset)];
+  const steps = [...(asset.cuts ?? []).map((c) => c?.was ?? c?.file ?? asset.upright ?? whole), asset.cut?.was ?? shownOf(asset)];
   return steps.findLast((name) => !later(name)) ?? null;
 }
 // Whether the library has another picture of one of them now. One that has its background again doesn't count: nobody wants that in a seat.
@@ -55,6 +57,12 @@ export function twoIn(library, { joined }) {
 export function touchedUp(library, both) {
   const two = twoIn(library, both);
   return two ? ['who', 'in'].filter((part) => isTouchedUp(both, part, two[part].asset)) : [];
+}
+// The same in words, for whoever looks at a video that still has the older one, see showKit in src/shelf.js.
+export function whatIsNewer({ touched = null, paler = false }) {
+  const names = touched && (touched.length > 1 ? `${touched.slice(0, -1).join(', ')} and ${touched.at(-1)}` : touched[0]);
+  if (paler) return `Until now the app made the colours of ${names ?? 'this picture'} a little duller than they are in your ${touched?.length > 1 ? 'files' : 'file'}. In your library that is put right.`;
+  return `You have ${names ? `touched up ${names}` : 'changed this file'} in your library since then.`;
 }
 // The picture of both that can be taken as it is: put together out of the same two files in the same place, and none of them was touched up since. all: the files
 // of the vehicle.   now: as in joined.   first: the id of the one to take when there are several, otherwise it is the newest.

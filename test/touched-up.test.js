@@ -197,7 +197,7 @@ test('a yes to the opening is one to the picture that was shown, so after anothe
   };
   const yes = async (ask) => { await ok('POST', `/api/projects/${film.id}/approval/${ask.id}`, { answer: 'yes' }); const { asks, steps } = await read(film.id); assert.deepEqual([asks, steps.opening], [[], true]); };
   const change = async (edit) => { const { scenes: [{ id, composite }] } = await read(film.id); edit(composite); await ok('PUT', `/api/projects/${film.id}`, { part: true, scenes: [{ id, composite }] }); };
-  const hint = /^You have touched up Figure in your library since then, and this scene still has the older one\./;
+  const hint = /^You have touched up Figure in your library since then\. This scene still has the older one\./;
   await page.go(); // the app draws by itself
   const first = await asked();
   assert.equal(first.why, undefined, 'nobody has said yes to anything before');
