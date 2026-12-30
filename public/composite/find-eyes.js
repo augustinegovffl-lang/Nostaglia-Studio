@@ -527,9 +527,10 @@ function lookAround(pixels, x, y, least = 0.1) {
     if (!best || fit > best.fit) best = { ...one.now, fit };
   }
   // When only one side of it can be seen, it lies in a corner, or it is something else that was found. And what has no white around it can be the pupil alone,
-  // in an iris that lies in a corner.
+  // in an iris that lies in a corner. Somebody clicks into an iris, so what doesn't hold the click can be a nose beside it.
   const dull = best && white(...best.iris.outer) < 45;
-  if (!best || best.fit <= least || best.iris.seen < 0.55 || dull) {
+  const beside = best && Math.hypot(best.at.x - x, best.at.y - y) > best.at.r;
+  if (!best || best.fit <= least || best.iris.seen < 0.55 || dull || beside) {
     const places = found.filter((c) => c.by === 'white' && c.r < 0.12 * most).slice(0, 6);
     let corners = [];
     // In a soft picture its edge is much wider, and then nothing is found at first.
@@ -868,10 +869,134 @@ function aroundCorner(part, line, e, guesses) {
     });
   }
   const total = found.map((way, i) => (wrong[i] * every ** 2) / r ** 2 + (1.5 * way.score) / r);
-  const spots = found[total.indexOf(Math.min(...total))];
-  if (!spots) return;
+  const nearest = found[total.indexOf(Math.min(...total))];
+  if (!nearest) return;
+  const { spots, further } = insideOfInk(nearest, { colour, off, rest, own, e, one, r, skin, middle: [line[a].x0, line[a].y0], outside: [left, right] });
+  const put = (i, [x, y]) => Object.assign(line[(i + n) % n], { x, y, known: true, far: Math.hypot(x - line[a].x0, y - line[a].y0) });
   // Back into as many points as there were.
-  for (let i = 1; i < k; i += 1) { const f = (i / k) * (spots.length - 1); const q = Math.min(spots.length - 2, Math.floor(f)); const [x, y] = [mix(spots[q][0], spots[q + 1][0], f - q), mix(spots[q][1], spots[q + 1][1], f - q)]; Object.assign(line[(a + i) % n], { x, y, known: true, far: Math.hypot(x - line[a].x0, y - line[a].y0) }); }
+  for (let i = 1; i < k; i += 1) { const f = (i / k) * (spots.length - 1); const q = Math.min(spots.length - 2, Math.floor(f)); put(a + i, [mix(spots[q][0], spots[q + 1][0], f - q), mix(spots[q][1], spots[q + 1][1], f - q)]); }
+  // The known line right beside it can be too far in, where the soft edge of the pupil lies over that of the outline.
+  for (const [from, by] of [[a, -1], [b, 1]]) for (let q = 0; q < n / 8; q += 1) {
+    const i = (from + by * q + n) % n;
+    if (!line[i].known || Math.hypot(line[i].x - place(from)[0], line[i].y - place(from)[1]) > 0.4 * r) break;
+    put(i, further([line[i].x, line[i].y]));
+  }
+}
+// Around a corner the line can have been found anywhere in the outline: the pupil is as dark as that, so nothing tells how far in it begins. But everything that
+// has a colour of the eye and can be reached from the edge of the iris without crossing the outline lies inside, and nothing else does. So the line goes where a
+// rubber band around all of that would be. Where the pupil touches the outline there is nothing of it close by. There the outline is as thick as it is beside
+// that place, and the line doesn't go further out than straight on from both sides.
+// own: colours of the eye, the white first. outside: what lies outside beside the corner, from the line on. rest: the line away from the corner, on from its end.
+// Gives the places back where the line goes, and further(p), which moves one that was found right beside them out to the rubber band, a little at most.
+const EDGE = 0.4; // from where on it is the outline, from 0, a colour of the eye, to 1, that of the outline
+function insideOfInk(spots, { colour, off, rest, own, e, one, r, skin, middle: [mx, my], outside }) {
+  const asIs = { spots, further: (p) => p };
+  const ink = outside.map((row) => { let least = row[0]; for (const c of row) { if (c[0] > least[0] + 4) break; if (c[0] < least[0]) least = c; } return least; }).reduce((a, b) => (b[0] < a[0] ? b : a));
+  const [white_, ...others] = own;
+  // Only an outline that is darker than all of it tells something.
+  if (white_[0] - ink[0] < 35 || skin[0] - ink[0] < 14) return asIs;
+  const edge = (by) => e.seenAt.flatMap((is, i) => (is ? [[e.x + Math.cos((i / AROUND) * 2 * Math.PI) * by * e.rx, e.y + Math.sin((i / AROUND) * 2 * Math.PI) * by * e.ry]] : []));
+  // Many have only a black dot there, or an iris that is as dark as the outline. Then the white alone tells it.
+  const usual = others.filter((c) => off(c, ink) > 15);
+  const rim = edge(0.8);
+  if (!rim.length) return asIs;
+  const outer = middles(rim.map((p) => colour(...p)));
+  const dot = usual.length < 3 || off(outer, ink) < 0.3 * off(white_, ink) || outer[0] < ink[0];
+  if (!dot && off(middles(usual), ink) < 20) return asIs;
+  const irises = dot ? [] : usual.filter((c) => off(c, ink) > 0.75 * off(middles(usual), ink));
+  const apart = Math.min(off(skin, white_), ...irises.map((c) => off(skin, c))) > 20; // whether the skin looks like nothing in the eye
+  const inked = (x, y) => {
+    const c = colour(x, y);
+    if (c[3] < 0.5) return 1;
+    const near = Math.hypot((x - e.x) / e.rx, (y - e.y) / e.ry) < 1.3 ? irises.reduce((n, w) => Math.min(n, off(c, w)), Infinity) : Infinity;
+    const [eye, dark] = [Math.min(near, off(c, white_)), off(c, ink)];
+    return apart && off(c, skin) < eye ? 1 : eye / Math.max(1e-6, eye + dark);
+  };
+  if (!dot && rim.filter((p) => inked(...p) >= EDGE).length > 0.2 * rim.length) return asIs;
+  // What can be reached, point by point.
+  const [xs, ys] = [0, 1].map((q) => [...spots.map((v) => v[q]), [e.x, e.y][q] - 1.4 * r, [e.x, e.y][q] + 1.4 * r]);
+  const [x0, y0] = [Math.min(...xs) - 0.9 * r, Math.min(...ys) - 0.9 * r];
+  const size = Math.ceil((Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) + 0.9 * r) / one);
+  const seen = new Uint8Array(size * size);
+  const place = (k) => [x0 + ((k % size) + 0.5) * one, y0 + (Math.floor(k / size) + 0.5) * one];
+  const next = [];
+  const look_ = (i, j) => { if (i < 0 || j < 0 || i >= size || j >= size || seen[j * size + i]) return; const k = j * size + i; seen[k] = inked(...place(k)) < EDGE ? 1 : 2; if (seen[k] === 1) next.push(k); };
+  const ring = [...spots, ...rest];
+  for (const [x, y] of [...(dot ? [] : rim), ...edge(1.2)]) if (depthIn(ring, x, y) > 0.05 * r) look_(Math.floor((x - x0) / one), Math.floor((y - y0) / one));
+  const inside = [];
+  while (next.length) {
+    const k = next.pop();
+    const p = place(k);
+    // There is a gap in the outline, and it goes on and on outside.
+    if (depthIn(ring, ...p) < -0.35 * r) return asIs;
+    inside.push(p);
+    const [i, j] = [k % size, Math.floor(k / size)];
+    look_(i + 1, j); look_(i - 1, j); look_(i, j + 1); look_(i, j - 1);
+  }
+  const hull = hullOf([...inside, ...rest, spots[0], spots.at(-1)]);
+  // What lies beyond the outline: all that can be reached from outside without crossing it. The soft edge of what was reached gets darker and darker, that isn't it.
+  const [beyond, least, half] = [new Float32Array(size * size).fill(1e6), new Float32Array(size * size), off(skin, ink) / 2];
+  const unlike = (k) => { const c = colour(...place(k)); return c[3] < 0.5 ? 100 : off(c, ink); };
+  const from = (list, take) => { const all = [...list]; while (all.length) { const k = all.pop(); const [i, j] = [k % size, Math.floor(k / size)]; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (i + u >= 0 && j + v >= 0 && i + u < size && j + v < size && take(k + u + v * size, k)) all.push(k + u + v * size); } };
+  const reached = Array.from(seen.keys()).filter((k) => seen[k] === 1);
+  for (const k of reached) least[k] = unlike(k);
+  from(reached, (k, before) => { if (least[k]) return false; const v = unlike(k); if (v <= half || v > least[before] + 3) return false; least[k] = Math.min(v, least[before]); return true; });
+  const come = (k) => { if (!beyond[k] || least[k] || unlike(k) <= half) return false; beyond[k] = 0; return true; };
+  from(Array.from({ length: size }, (_, q) => [q, q * size, (size - 1) * size + q, q * size + size - 1]).flat().filter(come), come);
+  for (const [first, by] of [[0, 1], [beyond.length - 1, -1]]) for (let k = first; k >= 0 && k < beyond.length; k += by) {
+    const [i, j] = [k % size, Math.floor(k / size)];
+    for (const [u, v] of [[-by, 0], [0, -by], [-by, -by], [by, -by]]) if (i + u >= 0 && i + u < size && j + v >= 0 && j + v < size) beyond[k] = Math.min(beyond[k], beyond[k + u + v * size] + Math.hypot(u, v));
+  }
+  const left = (x, y) => one * between(beyond, size, (x - x0) / one, (y - y0) / one);
+  // Where a ray from the middle of the opening comes to a line through two points. part: only between them.
+  const reach = ([dx, dy], [ax, ay], [bx, by], part = false) => {
+    const [u, v] = [bx - ax, by - ay];
+    const det = dx * v - dy * u;
+    if (Math.abs(det) < 1e-9) return Infinity;
+    const [t, w] = [((ax - mx) * v - (ay - my) * u) / det, ((ax - mx) * dy - (ay - my) * dx) / det];
+    return t > 0 && (!part || (w >= -1e-6 && w <= 1 + 1e-6)) ? t : Infinity;
+  };
+  const M = spots.length - 1;
+  // How far a place is from the middle, how far the rubber band, and whether there is a colour of the eye right inside of it.
+  const rayTo = ([x, y]) => {
+    const far = Math.hypot(x - mx, y - my) || 1e-6;
+    const way = [(x - mx) / far, (y - my) / far];
+    const hits = hull.map((a, h) => reach(way, a, hull[(h + 1) % hull.length], true)).filter((t) => t < Infinity);
+    const band = hits.length ? Math.max(...hits) : 0;
+    return { far, way, band, ok: [0.05, 0.1].some((q) => inked(mx + way[0] * (band - q * r), my + way[1] * (band - q * r)) < EDGE) };
+  };
+  const rays = spots.map(rayTo);
+  if (rays.some(({ band }) => !band)) return asIs;
+  for (const i of [0, M]) rays[i].ok = true;
+  const points = rays.map(({ band, way: [u, v] }) => [mx + u * band, my + v * band]);
+  // Right beside the pupil the iris is only a narrow wedge, and its colour isn't its own.
+  const ok = rays.map((ray, i) => ray.ok && (i === 0 || i === M || ![-1, 1].some((d) => !rays[i + d].ok && !rays[clamp(i + 2 * d, 0, M)].ok)));
+  // What is known on one side of a gap, the nearest first: the straight line that goes on from there, and how thick the outline is.
+  const beside = (list) => {
+    const long = [0];
+    for (let q = 1; q < list.length; q += 1) long.push(long.at(-1) + Math.hypot(list[q][0] - list[q - 1][0], list[q][1] - list[q - 1][1]));
+    const near = list.filter((_, q) => long[q] >= 0.3 * r && long[q] <= 1.2 * r); // not right beside it, there two soft edges lie over each other
+    const half = near.length >> 1;
+    const mean = (l) => [0, 1].map((c) => l.reduce((sum, v) => sum + v[c], 0) / l.length);
+    const thick = list.filter(([x, y], q) => long[q] >= 0.1 * r && long[q] <= 1.2 * r && [x - x0, y - y0].every((v) => v > one && v < (size - 1) * one)).map((p) => left(...p)).filter((v) => v < 1e4);
+    return { on: half > 1 ? [mean(near.slice(half)), mean(near.slice(0, half))] : null, thick: thick.length > 2 ? middle(thick) : Infinity };
+  };
+  let gap = null;
+  const further = (p) => { const { far, way, band, ok } = rayTo(p); const to = ok ? clamp(band, far, far + 0.15 * r) : far; return [mx + way[0] * to, my + way[1] * to]; };
+  return { further, spots: points.map((p, i) => {
+    if (ok[i]) return p;
+    if (ok[i - 1]) {
+      let b = i;
+      while (!ok[b]) b += 1;
+      gap = [[...rest, ...points.slice(0, i).filter((_, q) => ok[q])].reverse(), [...points.slice(b).filter((_, q) => ok[b + q]), ...rest]].map(beside);
+    }
+    const { far, way, band } = rays[i];
+    const thick = Math.min(...gap.map((v) => v.thick));
+    const most = Math.min(far + (thick < Infinity ? 0.15 * r : 0), ...gap.map(({ on }) => (on ? reach(way, ...on) : Infinity)));
+    let to = band;
+    while (to < most && (thick === Infinity || left(mx + way[0] * to, my + way[1] * to) > thick)) to += one / 4;
+    return [mx + way[0] * to, my + way[1] * to];
+  }) };
 }
 // Draws the line on where it isn't known: a curve that leaves the known part on one side as it was going, and arrives in the same way on the other. r: how
 // far back it is looked at how it was going. most: it doesn't go further out than that, because then white would be seen.

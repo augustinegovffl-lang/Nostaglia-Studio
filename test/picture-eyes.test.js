@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { alike, anyEye, drawEyes, sideEye, smallEye, truthOf } from './eye-shapes.js';
+import { alike, anyEye, drawEyes, inkedEye, sideEye, smallEye, truthOf } from './eye-shapes.js';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
@@ -60,6 +60,37 @@ test('in a face seen from the side the iris lies in a corner, and one click on i
     return !isRight(clickOn(pixels, ...click), pixels, truth, 0.8);
   });
   assert.ok(wrong.length <= 2, `wrong: ${wrong}`);
+});
+
+// How far the line that is found lies from the true edge of the open eye all around the iris, in parts of the iris: 0.1 is a tenth of half its width.
+function besideIris({ scene, truth: t, click }) {
+  const pixels = drawEyes(scene);
+  const eye = clickOn(pixels, ...click);
+  if (!eye) return Infinity;
+  const steps = (from, to, by) => Array.from({ length: Math.ceil((to - from) / by) }, (_, i) => from + i * by);
+  const inside = steps(-3, 3, 0.1).flatMap((v) => steps(-3, 3, 0.1).map((u) => [t.x + u * t.r, t.y + v * t.r])).filter(([x, y]) => t.open(x, y));
+  const middle = [0, 1].map((k) => inside.reduce((sum, at) => sum + at[k], 0) / inside.length);
+  const off = [];
+  for (const [u, v] of eye.edge) {
+    const [x, y] = [eye.x * pixels.width + u * pixels.height, (eye.y + v) * pixels.height];
+    if (Math.hypot(x - t.x, y - t.y) > 1.25 * t.r) continue;
+    const far = Math.hypot(x - middle[0], y - middle[1]);
+    const way = [(x - middle[0]) / far, (y - middle[1]) / far];
+    const edge = Math.max(...steps(0, 6, 0.02).filter((q) => t.open(middle[0] + way[0] * q * t.r, middle[1] + way[1] * q * t.r)));
+    off.push(Math.abs(far / t.r - edge));
+  }
+  return off.reduce((sum, d) => sum + d, 0) / off.length;
+}
+
+// A dark iris, or an eye that is nothing but a black dot, right beside a thick black outline: from the outline to the pupil everything has the same colour.
+// What the line leaves out there stays behind as a dark arc when the eye looks elsewhere. How far off it may be, for an iris and for a dot:
+test('where a thick black outline touches the iris, the line runs along between the two', () => {
+  const wrong = [];
+  for (const [seed, dot, most] of [[2, false, 0.05], [18, false, 0.05], [1, true, 0.08], [18, true, 0.08], [16, true, 0.13]]) {
+    const off = besideIris(inkedEye(seed, dot));
+    if (off > most) wrong.push(`${dot ? 'dot' : 'iris'} ${seed}: ${off.toFixed(3)} instead of ${most}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('in the picture of a whole body such an eye is only some points wide, and it is found as well', () => {
