@@ -104,6 +104,21 @@ test('the sound of the place comes from what the place is called, and somebody c
   for (const [group, names] of GROUPS) for (const name of names) assert.ok(all[name], `${group}: ${name}`);
 });
 
+test('what was worked out once is kept, and everything that it comes from still counts', () => {
+  const scene = sceneOf({ things: [drivesOff] });
+  const key = soundKey(project, scene);
+  assert.equal(soundKey(project, structuredClone(scene)), key);
+  assert.equal(soundKey(structuredClone(project), scene), key);
+  const others = {
+    'the place is another one': [{ ...project, kit: { cart, hill: { ...hill, name: 'Forest', from: { ...hill.from, name: 'A forest' } } } }, scene],
+    'its file is no vehicle any more': [{ ...project, kit: { hill, cart: { ...cart, from: { ...cart.from, type: 'prop' } } } }, scene],
+    'it lasts longer': [project, { ...scene, composite: { ...scene.composite, seconds: 7 } }],
+    'it drives off later': [project, { ...scene, composite: { ...scene.composite, things: [{ ...drivesOff, keys: drivesOff.keys.map((k) => ({ ...k, t: k.t === 3 ? 3.5 : k.t })) }] } }],
+  };
+  for (const [what, [one, other]] of Object.entries(others)) assert.notEqual(soundKey(one, other), key, what);
+  assert.equal(soundKey(project, scene), key);
+});
+
 test('the wind goes on over a cut without a gap, and everything is heard at its moment and on its side', async () => {
   const [one, two] = [sceneOf({ seconds: 3 }), sceneOf({ things: [drivesOff], sound: { hits: [{ id: 'h1', t: 1, name: 'door-slam' }] } })];
   const made = await layScenes(project, [one, two], at('both.wav'));

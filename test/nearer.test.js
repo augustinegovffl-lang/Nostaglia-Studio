@@ -405,3 +405,43 @@ test('a video that was made with less of a place gets the rest when it is opened
   assert.deepEqual([bringMore(own), JSON.stringify(own)], [false, before]);
   assert.equal((await bringPlace(now, 'evening-hill')).asset.id, asset.id, 'it is never there twice');
 });
+
+test('the meadow of the evening hill ends at the same place, whichever painting shows its edge', () => {
+  // In one of them it once ended up to sixty centimetres before the others. As soon as the viewer looked down, there was grass where earth had been a moment before.
+  const folder = new URL('../public/composite/places/evening-hill/', import.meta.url).pathname;
+  const { view, nearer } = JSON.parse(fs.readFileSync(path.join(folder, 'place.json'), 'utf8'));
+  const [W, H, STEP, CLOSE] = [432, 768, 0.03, 4.05]; // from farther away it is seen too flat
+  const small = (file) => spawnSync(FF, ['-v', 'error', '-i', path.join(folder, file), '-vf', `scale=${W}:${H}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout;
+  const edges = {};
+  for (const n of nearer) {
+    const [t, lens, colours] = [turnOf(n), lensOf(n), small(n.file)];
+    // How much more red than green the ground is there, over 30 centimetres of width. Null when the painting doesn't show it from close by.
+    const red = (x, z) => {
+      let [r, g] = [0, 0];
+      for (let k = -5; k <= 5; k += 1) {
+        const d = [x + 0.03 * k - n.x, -view.eye - n.y, n.z - z];
+        const [a, u, f] = [0, 3, 6].map((q) => t[q] * d[0] + t[q + 1] * d[1] + t[q + 2] * d[2]);
+        const [px, py] = f < -0.05 ? [0.5 + (0.5 * a * lens[0]) / -f, 0.5 - (0.5 * u * lens[1]) / -f] : [-1, -1];
+        if (Math.min(px, py) < 0.03 || Math.max(px, py) > 0.97 || Math.hypot(d[0], d[2]) > CLOSE) return null;
+        const at = (Math.floor(py * H) * W + Math.floor(px * W)) * 3; r += colours[at]; g += colours[at + 1];
+      }
+      return Math.log((r + 1) / (g + 1));
+    };
+    for (let x = -0.8; x < 2.1; x += 0.4) {
+      const list = Array.from({ length: 141 }, (_, i) => red(x, 5.4 + i * STEP));
+      const calm = list.map((v, i) => { const about = list.slice(Math.max(0, i - 3), i + 4); return about.includes(null) ? null : about.reduce((sum, w) => sum + w, 0) / about.length; });
+      // The edge is where most green lies before and most red behind, 40 centimetres each. A dry patch in the middle of the meadow has less of both.
+      const mean = (from, to) => { const part = calm.slice(Math.max(0, from), to); return part.length === to - from && !part.includes(null) ? part.reduce((sum, v) => sum + v, 0) / part.length : NaN; };
+      const steps = calm.map((_, k) => mean(k, k + 13) - mean(k - 13, k) || 0);
+      const i = steps.indexOf(Math.max(...steps));
+      if (steps[i] > 0.3) (edges[x.toFixed(1)] ??= {})[n.file] = 5.4 + i * STEP;
+    }
+  }
+  let pairs = 0;
+  for (const [x, by] of Object.entries(edges)) {
+    const [first, last] = [Math.min, Math.max].map((pick) => Object.entries(by).find(([, z]) => z === pick(...Object.values(by))));
+    pairs += (Object.keys(by).length * (Object.keys(by).length - 1)) / 2;
+    assert.ok(last[1] - first[1] < 0.28, `${x} to the side it ends at ${first[1].toFixed(2)} in ${first[0]} and at ${last[1].toFixed(2)} in ${last[0]}`);
+  }
+  assert.ok(pairs >= 8, `${pairs} pairs`);
+});

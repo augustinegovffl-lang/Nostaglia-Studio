@@ -72,6 +72,16 @@ test('the small steps in between are put in by themselves, and everything happen
   near(planned(STORY, { stay: 3 }).you.seconds, you.seconds + 3, 0.01);
 });
 
+test('the way that comes before something is walked as fast as that says, and with the eyes where it says', () => {
+  const steps = { take: { thing: 't1' }, give: { thing: 't1', to: 't2' }, pour: { thing: 't1', to: 't2' }, touch: { to: 't2' } };
+  for (const [what, more] of Object.entries(steps)) {
+    const way = (own) => { const { you } = planned([...(more.thing && what !== 'take' ? [{ what: 'take', thing: 't1' }] : []), { what, ...more, ...own }], { things: [{ ...CAN, keys: [{ t: 0, side: 0.75, far: 5 }] }, { ...CART, keys: [{ t: 0, side: -0.6, far: 11 }] }] }); return { ...you.does.findLast((d) => d.what === 'walk'), looks: you.looks.filter((l) => l.to === 'path').length }; };
+    const [slow, quick, ahead] = [{ pace: 0.9 }, { pace: 1.6 }, { pace: 0.9, glance: false }].map(way);
+    assert.ok(slow.to - slow.from > 1.3 * (quick.to - quick.from), `${what}: ${slow.to - slow.from} and ${quick.to - quick.from} seconds`);
+    assert.equal(slow.looks - ahead.looks, 1, `${what}: one look down at the way less`);
+  }
+});
+
 test('something is always at one place only: on the ground, in a hand, or gone', () => {
   const plan = planned(STORY);
   const [take, give] = ['take', 'give'].map((what) => plan.you.does.find((d) => d.what === what));

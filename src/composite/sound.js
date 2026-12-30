@@ -27,7 +27,20 @@ export function heardIn(project, scene) {
   const goesOn = (h) => all[h.name]?.kind === 'loop';
   return { ...sounds, ...(c.fade && { fade: c.fade }), loops: [...sounds.loops.filter((l) => all[l.name]), ...sounds.hits.filter(goesOn).map(({ name, at, gain, to = c.seconds }) => ({ name, at, to: Math.max(at + 0.3, Math.min(to, c.seconds)), gain, wide: false }))], hits: sounds.hits.filter((h) => all[h.name] && !goesOn(h)), moving: sounds.moving.filter((m) => all[m.name] || m.asset).map((m) => (m.asset ? { ...m, file: project.kit?.[m.asset]?.original[0].file } : m)), ...(sounds.film && { film: { ...sounds.film, file: back?.original[0].file, asset: back?.id } }) };
 }
-export const soundKey = (project, scene) => { const s = heardIn(project, scene); return isSilent(s) ? null : fingerprint('sound 1', s, scene.composite.seconds); };
+// Every page that is open asks for it again and again, for every scene of the film, and it takes a moment to work out all that the viewer does in one. So the last
+// answers are kept, by everything that they come from: the scene as it is set, and what the app knows about its files.
+const answers = new Map();
+const MOST_ANSWERS = 200;
+export function soundKey(project, scene) {
+  const c = scene.composite;
+  const asked = fingerprint(project.id, c, [c.background?.asset, ...(c.things ?? []).map((t) => t.asset)].map((id) => project.kit?.[id] ?? null));
+  let key = answers.get(asked);
+  if (key === undefined) { const s = heardIn(project, scene); key = isSilent(s) ? null : fingerprint('sound 1', s, c.seconds); }
+  answers.delete(asked); // the ones that were asked for last stay
+  answers.set(asked, key);
+  if (answers.size > MOST_ANSWERS) answers.delete(answers.keys().next().value);
+  return key;
+}
 
 // Something that moves through the scene, for both ears. Its engine turns faster and slower along the way.
 async function goesBy({ file, from, to, way, once = false, skip = 0 }) {
