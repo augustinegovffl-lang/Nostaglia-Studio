@@ -54,7 +54,9 @@ export function whatIsNext(project) {
   const story = STORIES[project?.direction?.id];
   if (!story || !project.scenes?.at(-1)?.composite) return null;
   const [done, parts] = [doneIn(project), partsOf(project)];
-  const at = story.findIndex((s) => !done.has(s.key) && s.does({ ...parts, near: 3 }));
+  // What was left out on the way stays left out. Nobody walks over to somebody who has driven away.
+  const last = story.findLastIndex((s) => done.has(s.key));
+  const at = story.findIndex((s, i) => i > last && s.does({ ...parts, near: 3 }));
   return at < 0 ? null : { name: story[at].name, n: project.scenes.length + 1, at };
 }
 // The same scene with everything in it: { title, composite }. It is as long as what happens in it.

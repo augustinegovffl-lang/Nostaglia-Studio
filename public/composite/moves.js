@@ -153,14 +153,22 @@ export function goingAt(thing, t, step = 0.04) {
   return { speed, facing: speed > 1e-3 ? Math.atan2(side, -far) / RAD : null };
 }
 const TURNS = 0.45; // seconds that somebody takes to turn into the way they go
+const CURVE = 5; // metres in which a vehicle that drives off has turned into its way
 // Which way a figure looks, in degrees: 0 towards the viewer, 90 to the right. Somebody who goes somewhere turns into the way first, and at the
 // end back to where they are meant to look.
 export function facingAt(thing, t) {
   const own = thing.look?.facing ?? 0;
-  if (!thing.acts?.turns || thing.keys.length < 2) return own;
+  if (!thing.acts?.turns || (thing.keys.length < 2 && !thing.drive)) return own;
+  // What is sent off in a story (drives) stood there in the scene before already, in its own direction. So it turns into its way while it drives.
+  const off = !thing.drives ? Infinity : thing.drive ? driveOf(thing.drive).begins : thing.keys.at(-2).t;
   // A vehicle can't turn on the spot: it already stands in the direction in which it will drive, and stops in the one in which it came.
   const legs = !thing.rolls ? [] : thing.keys.slice(1).map((b, i) => ({ a: thing.keys[i], b })).filter(({ a, b }) => Math.hypot(b.side - a.side, b.far - a.far) > 0.02);
-  const resting = (at) => { const leg = legs.findLast(({ a }) => a.t <= at) ?? legs[0]; return leg ? Math.atan2(leg.b.side - leg.a.side, -(leg.b.far - leg.a.far)) / RAD : own; };
+  const resting = (at) => { const leg = legs.findLast(({ a }) => a.t <= at) ?? legs.find(({ a }) => a.t < off); return leg ? Math.atan2(leg.b.side - leg.a.side, -(leg.b.far - leg.a.far)) / RAD : own; };
+  const into = (angle, at) => {
+    if (at < off - 0.05) return angle; // so far does goingAt look ahead
+    const stood = resting(off - 0.01);
+    return stood + ((((angle - stood) % 360) + 540) % 360 - 180) * soft(clamp((thingAt(thing, at).gone - thingAt(thing, off).gone) / CURVE));
+  };
   // The directions of the ways around this moment, each as much as it counts now.
   let [x, y, all] = [0, 0, 0];
   const add = (angle, much) => { x += Math.sin(angle * RAD) * much; y += Math.cos(angle * RAD) * much; all += much; };
@@ -169,7 +177,7 @@ export function facingAt(thing, t) {
     const at = t + ((i / (n - 1)) * 2 - 1) * TURNS;
     const go = goingAt(thing, Math.max(0, at));
     const much = 0.3 + 0.7 * (1 - Math.abs((i / (n - 1)) * 2 - 1));
-    if (go.facing !== null && go.speed > 0.05) add(go.facing, much); else add(resting(at), much);
+    add(into(go.facing !== null && go.speed > 0.05 ? go.facing : resting(at), at), much);
   }
   return Math.hypot(x, y) < 0.05 * all ? resting(t) : Math.atan2(x, y) / RAD;
 }
