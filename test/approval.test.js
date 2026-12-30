@@ -202,7 +202,8 @@ test('what is said about a picture is what the scene does with it, also when the
   assert.doesNotMatch(said((c, robin, lamp, q) => wheels(q, lamp)).lamp, /wheels|In this scene/);
   assert.match(said((c, robin, lamp, q) => { wheels(q, lamp); lamp.keys.push({ t: 1, side: 2, far: 5 }); }).lamp, /In this scene it goes to another spot and its wheels turn\. The rest of the drawing stays as it is\.$/);
   const drives = (way) => said((c, robin, lamp, q) => { wheels(q, lamp); asYou(c, does({ what: 'starts', thing: lamp.id }, { what: 'drives', thing: lamp.id, way })); }).lamp;
-  assert.match(drives('right'), /when the scene begins\..* In this scene it drives away and its wheels turn\. The rest of the drawing/);
+  assert.match(drives('right'), /when the scene begins\..* In this scene it drives away, its wheels turn and it trembles a little while its engine runs\. The rest of the drawing/);
+  assert.match(said((c, robin, lamp, q) => { wheels(q, lamp); asYou(c, does({ what: 'starts', thing: lamp.id })); }).lamp, /In this scene it trembles a little while its engine runs\. The drawing itself stays as it is\.$/);
   assert.match(drives('road'), /In this scene it drives away, its wheels turn and it rocks on its springs\./);
   assert.match(said((c, robin, lamp) => asYou(c, does({ what: 'drives', thing: lamp.id, way: 'closer' }))).lamp, /In this scene it drives closer\. The drawing itself stays as it is\.$/);
   // A look to the side, and what the app does with the drawing for it.

@@ -42,7 +42,10 @@ function doesIn(plan, scene, thing, asset) {
   const flat = asset.kind === 'picture';
   const [first] = own.keys;
   const goes = own.keys.some((k) => Math.hypot(k.side - first.side, k.far - first.far) > 0.02);
-  const wheels = flat && !!asset.wheels?.length && !!(thing.drive || (thing.rolls && (thing.drives || goes)));
+  // An engine that runs while the vehicle stands there: nothing but a little trembling, see thingAt in moves.js.
+  const shakes = !!thing.drive?.stands;
+  const rides = !!thing.drive && !shakes;
+  const wheels = flat && !!asset.wheels?.length && !!(rides || (thing.rolls && (thing.drives || goes)));
   const looks = looksAway(scene, thing, asset);
   const pupils = looks && !!thing.eyes?.keys?.some((k) => eyesAway({ eyes: { keys: [{ t: 0, x: k.x, y: k.y }] } }, asset, 1) > 0);
   const lids = looks && !!thing.eyes?.keys?.some((k) => k.lid > 0.05);
@@ -52,7 +55,7 @@ function doesIn(plan, scene, thing, asset) {
     asset.kind === 'model' && 'it moves as its 3D file can', ['clip', 'sequence', 'sheet'].includes(asset.kind) && 'it moves as in your file',
     (own.from > 0 || did('comes').length > 0) && 'it appears', did('take').length > 0 && 'you pick it up', did('pour').length > 0 && 'you tip it over', did('give').length > 0 && 'you give it away', did('put').length > 0 && 'you put it down',
     pupils && (did('looks').some((a) => (a.at ?? 'you') === 'you') ? 'its eyes look at you' : 'its eyes look somewhere else than in your file'), lids && 'its lids close a little', blinks && 'it blinks',
-    drives ? (drives.way === 'closer' ? 'it drives closer' : 'it drives away') : goes && 'it goes to another spot', wheels && 'its wheels turn', thing.drive && 'it rocks on its springs', own.sway && 'it sways a little', isYou(plan) && plan.you.walks?.length > 0 && !drives && turnsAlong(thing, asset) && 'it keeps its front turned to you',
+    drives ? (drives.way === 'closer' ? 'it drives closer' : 'it drives away') : goes && 'it goes to another spot', wheels && 'its wheels turn', rides && 'it rocks on its springs', shakes && 'it trembles a little while its engine runs', own.sway && 'it sways a little', isYou(plan) && plan.you.walks?.length > 0 && !drives && turnsAlong(thing, asset) && 'it keeps its front turned to you',
     (did('goes').length > 0 || own.to < plan.seconds) && 'it disappears',
   ].filter(Boolean);
   return { moves, pupils, lids: lids || blinks, inside: wheels || pupils || lids || blinks };
