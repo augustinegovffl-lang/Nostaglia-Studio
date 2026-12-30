@@ -17,7 +17,7 @@ import { layScenes, putUnder, soundKey } from '../composite/sound.js';
 import { stepsOf } from '../composite/steps.js';
 import { addonFile, hasAddon, megabytes } from '../encounter/addons.js';
 import { joinPieces, SIZES } from '../encounter/film.js';
-import { COLOUR_TAGS, EXACT, fitPicture, probe, quiet, videoCodec } from '../film.js';
+import { COLOUR_TAGS, EXACT, fitPicture, HANDED, probe, quiet, videoCodec } from '../film.js';
 import { currentClip } from '../media.js';
 import { VERSIONS } from '../motion-test.js';
 import { stateOf } from '../review.js';
@@ -27,7 +27,7 @@ import { fingerprint, isComposite } from '../storyboard.js';
 import { TRIES } from '../tries.js';
 import { neededFiles } from '../versions.js';
 import { FFMPEG, run } from '../video.js';
-import { boxesOf, FOLLOWS, lay, needLaying, OVER, UNDER } from './laid.js';
+import { boxesOf, cutOf, FOLLOWS, lay, needLaying, OVER, UNDER } from './laid.js';
 import { cameraIn } from './words.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -145,8 +145,6 @@ function filmBefore(project, scene) {
 
 // ---------- Making it ----------
 const small = () => (process.env.NOSTALGIA_SCENES ? {} : { ...SIZES[0], passes: 3 }); // for the tests as small as everything else
-// Some of the pictures of a film, in another size.
-const cutOf = async (source, target, { from, to }, { width, height }) => run(FFMPEG(), [...quiet, '-i', source, '-vf', `select='between(n\\,${from}\\,${to})',setpts=N/${FPS}/TB,scale=${width}:${height}:${EXACT}:in_color_matrix=bt709:out_color_matrix=bt709,format=yuv420p`, '-r', String(FPS), '-an', ...await videoCodec('master'), ...COLOUR_TAGS, target], { timeoutMs: 600000 });
 // The last pictures of a film, the way that the video AI writes its own ones: without loss, and in the older system of colours that it reads them in.
 const endOf = (source, target, from, { older = false } = {}) => run(FFMPEG(), [...quiet, '-i', source, '-vf', `select='gte(n\\,${from})',setpts=N/${FPS}/TB${older ? `,scale=in_color_matrix=bt709:out_color_matrix=bt601:out_range=tv:${EXACT},format=yuv420p,setparams=colorspace=unknown` : ''}`, '-r', String(FPS), '-an', '-c:v', 'ffv1', target], { timeoutMs: 600000 });
 
@@ -207,7 +205,7 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
       const draw = (s, file, more = {}) => drawScene(project, s, file, { ...small(), fps: FPS, only: UNDER, check, onProgress: part, ...more });
       if (before) { const end = Math.round(secondsOf(before.scene) * FPS); await draw(before.scene, first, { from: (end - CARRY) / FPS, to: end / FPS }); }
       await draw(scene, own);
-      await run(FFMPEG(), [...quiet, ...(before ? ['-i', first] : []), '-i', own, '-filter_complex', `${before ? '[0:v][1:v]concat=n=2:v=1:a=0' : '[0:v]null'},tpad=stop_mode=clone:stop=${frames.rest},settb=1/${FPS},setpts=N,trim=end_frame=${frames.all}[v]`, '-map', '[v]', '-r', String(FPS), ...await videoCodec('master'), ...COLOUR_TAGS, target], { timeoutMs: 600000 });
+      await run(FFMPEG(), [...quiet, ...(before ? ['-i', first] : []), '-i', own, '-filter_complex', `${before ? '[0:v][1:v]concat=n=2:v=1:a=0' : '[0:v]null'},tpad=stop_mode=clone:stop=${frames.rest},settb=1/${FPS},setpts=N,trim=end_frame=${frames.all}[v]`, '-map', '[v]', '-r', String(FPS), ...await videoCodec('master'), ...HANDED.tags, target], { timeoutMs: 600000 }); // as the page draws it
     } finally { for (const f of [first, own]) fs.rmSync(f, { force: true }); }
   });
   part(0);
@@ -305,7 +303,7 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
       addVersion(p, sceneId, 'clip', {
         ...is, file, raw, seconds: secondsOf(scene), seen, createdAt: new Date().toISOString(),
         along: {
-          of, way, size: made.size, frames: frames.own, from: before?.version.file ?? null, after: before?.version.raw ?? null, tries: tries + 1, follows: said.follows, least: said.least, things: said.things,
+          of, way, size: made.size, frames: frames.own, from: before?.version.file ?? null, after: before?.version.raw ?? null, tries: tries + 1, follows: said.follows, least: said.least, light: said.light, things: said.things,
           parts: pieces.map((x) => { const { seed, words, follows, seconds } = done[x.id]; return { seconds: [x.from + x.carry - frames.lead, x.to + 1 - frames.lead].map((f) => Math.round((Math.min(frames.own, Math.max(0, f)) / FPS) * 10) / 10), seed, words, follows, took: seconds }; }),
         },
       }, new Set([...neededFiles(p), drawn.file, had].filter(Boolean)));

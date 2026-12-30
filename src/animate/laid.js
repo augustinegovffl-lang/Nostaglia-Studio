@@ -7,14 +7,17 @@
 // they would not get afterwards.
 import { fileURLToPath } from 'node:url';
 import { coveredBy } from '../../public/composite/seen.js';
-import { output } from '../film.js';
+import { EXACT, HANDED, output, quiet, videoCodec } from '../film.js';
 import { narratorPython } from '../local.js';
-import { FFMPEG } from '../video.js';
+import { FFMPEG, run } from '../video.js';
 import { boxOf } from './knows.js';
 
 export const [UNDER, OVER] = ['you', 'files'];
-export const FOLLOWS = 0.1; // how well the lines of a film have to be those of the drawing. Films that have nothing to do with it had 0.02 at most, and the real one of 29 December 2026 had 0.27
+export const FOLLOWS = 0.1; // how well the lines of a film have to be those of the drawing. Films that have nothing to do with it had 0.02 at most, and the real ones of 29 and 30 December 2026 had 0.47 and 0.74
 const LAY = fileURLToPath(new URL('../../scripts/lay_over.py', import.meta.url));
+
+// Some pictures of a drawing, in the size that is filmed: what the video AI gets to follow.
+export const cutOf = async (source, target, { from, to }, { width, height, fps = 24 }) => run(FFMPEG(), [...quiet, '-i', source, '-vf', `select='between(n\\,${from}\\,${to})',setpts=N/${fps}/TB,scale=${width}:${height}:${EXACT}:${HANDED.scale},format=yuv420p`, '-r', String(fps), '-an', ...await videoCodec('master'), ...HANDED.tags, target], { timeoutMs: 600000 });
 
 // Where a file is in the drawing at each of these times, from 0 to 1: [[left, top, right, bottom] or null, …].
 export function boxesOf(plan, id, times) {

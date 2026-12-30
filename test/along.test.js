@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { canIn, filming, goneAlong } from './filming.js';
+import { canIn, filming, goneAlong, lightOf } from './filming.js';
 import { sayYes } from './helpers.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
@@ -104,6 +104,7 @@ test('The video AI films the place and the own body, and their files are laid ov
     assert.doesNotMatch(prompt, /betsy|\bcart\b|\bcan\b|\bgas|fuel|vehicle|jeep/i);
   }
   assert.equal(one.prompt, wordsAlong(project(), first(), { from: 0, to: 1 }));
+  assert.ok(asked.every((x) => x.twice <= 2), `whoever reads it, its colours are right: ${asked.map((x) => x.twice)}`);
 
   const film = filmOf(project(), first());
   assert.deepEqual([film.way, film.along.way, film.along.tries, film.along.from, film.along.parts.length], ['hybrid', 'c', 1, null, 2]);
@@ -118,5 +119,9 @@ test('The video AI films the place and the own body, and their files are laid ov
     const should = goneAlong(is0);
     assert.ok(is0.many > 200, `${is0.many}`);
     assert.ok(Math.hypot(is.x - should.x, ((is.y - should.y) * 16) / 9) < 0.004, `picture ${n}: ${JSON.stringify({ was: is0, is, should })}`);
+    // The stand-in made everything an eighth brighter. Now it has the light and the colours of the drawing, only a little closer.
+    const [was, now] = [drawn, film].map((v) => lightOf(path.join(mediaDir(id), v.file), n));
+    assert.ok(was.every((v, c) => Math.abs(v - now[c]) < 0.02 * v + 0.6), `picture ${n}: ${was.map((v) => v.toFixed(1))} and ${now.map((v) => v.toFixed(1))}`);
   }
+  assert.ok(film.along.light.every((v) => v > 1.04 && v < 1.13), `${film.along.light}`);
 });
