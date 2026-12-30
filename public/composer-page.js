@@ -1,7 +1,7 @@
 // Where scenes are put together from somebody's own files: a background, and characters, vehicles and objects in front of it. What is on screen is
 // the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
-import { aboardWindow, putAboard } from './aboard-window.js';
+import { aboardWindow, markEyesAboard, putAboard } from './aboard-window.js';
 import { brushWindow } from './brush.js';
 import { horizonIn, levelAt, movesItself, stayBehind, takeOf, tipFor } from './composite/along.js';
 import { guessCap } from './composite/cap.js';
@@ -773,10 +773,10 @@ export function composerPage(box, hooks) {
     return `${x === undefined && y === undefined ? 'As in the picture' : way ? `Looks ${way}` : 'Looks straight ahead'}${lid > 0.04 ? `, ${lidsInWords(lid).toLowerCase()}` : ''}`;
   }
   const eyesInShort = (x, a) => (!a.eyes?.length ? 'They stay as in the picture' : x.eyes?.keys?.length > 1 ? `${x.eyes.keys.length} looks, one after another` : x.eyes?.keys?.length ? lookInWords(x.eyes.keys[0]) : x.eyes?.blinks ? 'As in the picture, and it blinks' : 'As in the picture');
-  const findItsEyes = (x, a) => safely(async () => {
-    if (!await markEyes(api, a.from.id, a.id, x.name)) return;
+  const findItsEyes = (x, a, { opens = true } = {}) => safely(async () => {
+    if (!((a.joined ? await markEyesAboard(api, a) : null) ?? await markEyes(api, a.from.id, a.id, x.name))) return;
     await ask('fresh', { asset: a.id });
-    openPart = 'eyes';
+    if (opens) openPart = 'eyes';
     if (kit(a.id)?.eyes?.length && !thing()?.eyes && !thing()?.ignores) editThing((y) => { y.eyes = { blinks: true }; });
     draw();
   });
@@ -1129,14 +1129,20 @@ export function composerPage(box, hooks) {
   // The first picture of a video that follows a plan: somebody sees it beside their originals and says yes to it, before anything else is made.
   function theOpening(busy, empty) {
     const open = (project().asks ?? []).some((a) => a.scene === scene().id);
+    // You look into their eyes when you see them, and at the end they glance at you. So the app has to know where the eyes are before the first yes.
+    const [who, both] = [c().things.find((x) => x.asset === project().direction?.driver), kit(project().direction?.driver)];
+    const eyes = !open && who && both?.kind === 'picture' && !both.eyes?.length;
     return [
-      el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.' : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
-      ...capToSee(),
+      el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.'
+        : eyes ? 'First show the app where the eyes are, with one click on each pupil. You look into them, and at the end they glance at you once. The picture stays as it is.'
+          : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
+      ...(eyes ? [] : capToSee()),
       ...wishFor(project(), scene().id),
       el('div', { class: 'row' }, [
-        button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: 'big primary', disabled: busy || empty || !hooks.canMake() }),
+        eyes ? button('Mark the eyes', findItsEyes(who, both, { opens: false }), { class: 'big primary', disabled: busy }) : null,
+        button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: `big${eyes ? '' : ' primary'}`, disabled: busy || empty || !hooks.canMake() }),
         button('See it large', safely(seeLarge), { class: 'big', disabled: !engine }),
-      ]),
+      ].filter(Boolean)),
     ];
   }
   // The one thing that the app lays over a file of theirs. It is there from the first picture on, so they see it before their yes.
