@@ -5,7 +5,7 @@
 import { boxOf } from './eyes.js';
 import { RAD, toPicture, toPictureFrom } from './moves.js';
 import { shownFrom } from './drive.js';
-import { layersIn, staysTurned, towards } from './towards.js';
+import { layersIn, towards } from './towards.js';
 import { eyesOf, goesAlong, isSomebody, isYou, leansAt, tiltAt, whereOf, youOf } from './you.js';
 
 const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axis through the middle
@@ -39,8 +39,10 @@ function standsAt(plan, thing, t, aspect) {
   const round = turn - (where.body ? shownFrom(where, [e.x, plan.view.eye + e.y, -e.z]) : thing.yaw ?? 0) * RAD;
   const back = (thing.tip ?? 0) * RAD;
   const tilt = where.hold ? tiltAt(where.hold, t) * RAD : 0; // tipped while something is poured out of it
+  const { up: lifted, turn: leaning } = where.body ?? { up: 0, turn: 0 }; // on its springs, above wheels that stay on the ground
   const put = ([x, y]) => {
-    const [qx, qy] = [(x - foot.x) * W * metre * flip, (foot.y - y) * H * metre];
+    const [ox, oy] = [(x - foot.x) * W * metre * flip, (foot.y - y) * H * metre];
+    const [qx, qy] = [Math.cos(leaning) * ox - Math.sin(leaning) * oy, Math.sin(leaning) * ox + Math.cos(leaning) * oy + lifted];
     const [px, py] = [Math.cos(own) * qx - Math.sin(own) * qy, Math.sin(own) * qx + Math.cos(own) * qy];
     let d = [where.side + over * px - rise * (py + where.above) - hold[0], ground + rise * px + over * (py + where.above) - hold[1], spot[2] - hold[2]];
     d = [Math.cos(round) * d[0] - Math.sin(round) * d[2], d[1], Math.sin(round) * d[0] + Math.cos(round) * d[2]];
@@ -68,7 +70,7 @@ function sitsAt(plan, thing, t, { eyes, put }) {
   const [wide, high] = [Math.hypot(...across), Math.hypot(...down)];
   const [right, up] = [across.map((v) => v / wide), down.map((v) => -v / high)];
   const out = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]];
-  const now = towards({ right, up, out }, eyes.map((v, i) => v - spot[i]), staysTurned(thing, t));
+  const now = towards({ right, up, out }, eyes.map((v, i) => v - spot[i]));
   if (!now.by) return null;
   return { by: now.by, layers, put: ([p, q]) => spot.map((v, i) => v + now.right[i] * (p - x) * wide - now.up[i] * (q - y) * high) };
 }
