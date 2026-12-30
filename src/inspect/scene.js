@@ -24,9 +24,10 @@ const STATE = { same: 'fine', changed: 'found', unsure: 'open', ok: 'fine', foun
 function meetingOf({ state, jump, light }, n) {
   if (state === 'fine') return { state, text: `It begins with the picture on which scene ${n} ended.` };
   if (jump === null) return { state, text: `The app can't tell whether it begins with the picture on which scene ${n} ended. Look at it yourself.` };
-  if (jump > LIMITS.jump[0]) return state === 'open' ? { state, text: `There may be a small jump where scene ${n} goes over into this one. Look at it yourself.` }
-    : { state, text: jump > 30 ? `It doesn't begin with the picture on which scene ${n} ended, so there is a cut between them.` : `Where scene ${n} goes over into this one the picture jumps a little.` };
-  return { state, text: `Where scene ${n} goes over into this one the light ${light >= 2 * LIMITS.light ? 'is suddenly another one.' : 'may change. Look at it yourself.'}` };
+  if (jump > 30) return { state, text: `It doesn't begin with the picture on which scene ${n} ended, so there is a cut between them.` };
+  const [far, bright] = [jump / LIMITS.jump[1], light / LIMITS.light[1]];
+  if (state === 'open') return { state, text: `There may be a small ${far >= bright ? 'jump' : 'change of the light'} where scene ${n} goes over into this one. Look at it yourself.` };
+  return { state, text: jump >= LIMITS.jump[1] ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
 }
 
 // ---------- One scene ----------
