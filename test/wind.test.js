@@ -15,6 +15,7 @@ const { drawnKey, stillAt } = await import('../src/composite/film.js');
 const { getProject } = await import('../src/storage.js');
 const { toGroundFrom } = await import('../public/composite/moves.js');
 const { viewKey } = await import('../public/composite/nearer.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const { ACROSS, horizonOf, leavesOf, twoHeaps } = await import('../public/composite/wind.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -139,4 +140,28 @@ test('the meadow moves, the first moment and the road stay, and every moment is 
   const there = [await draw(0, 8, { nearer }), await draw(1, 8, { nearer })];
   assert.ok(differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot) > 1, `the grass hardly moves from close by: ${differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot)}`);
   assert.ok(differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot) < 0.3, `the road moves from close by: ${differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot)}`);
+});
+
+test('the wind blows on from one scene to the next, and only a film begins as it was painted', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const background = await bring(picture(path.join(dir, 'on.png'), 720, 1280, seen(VIEW, {})), 'Meadow in the evening.png', 'place');
+  const made = await call('POST', '/api/composites', { title: 'Two scenes', background, seconds: 4 });
+  const project = getProject(made.id);
+  const [scene] = project.scenes;
+  const first = cleanScene({ ...scene.composite, seconds: 4, view: VIEW, camera: { kind: 'you' }, you: { start: { side: 0, far: 0, turn: 0 }, does: [{ id: 'w', what: 'wait', seconds: 3 }] } });
+  const [w, h] = [360, 640];
+  let n = 0;
+  const draw = async (composite, t, wind) => {
+    scene.composite = cleanScene({ ...composite, background: { ...composite.background, wind } });
+    const file = path.join(dir, `on-${n += 1}.png`);
+    await stillAt(project, t, file, { width: w, height: h, sceneId: scene.id });
+    return pixelsOf(file);
+  };
+  const next = { ...onwardFrom(project, cleanScene({ ...first, background: { ...first.background, wind: 0.8 } })), you: { ...onwardFrom(project, first).you, does: first.you.does } };
+  assert.deepEqual([next.background.wind, next.you.start.since], [0.8, 4], 'it is as strong as before, and the scene knows for how long the film has been running');
+  const differs = (a, b) => { let [sum, many] = [0, 0]; for (let y = Math.floor(h * 0.5); y < h; y += 1) for (let x = 0; x < w * 3; x += 1) { sum += Math.abs(a[y * w * 3 + x] - b[y * w * 3 + x]); many += 1; } return sum / many; };
+  const [ends, begins] = [await draw(first, 4, 0.8), await draw(next, 0, 0.8)];
+  const [still, stillThen] = [await draw(first, 4, undefined), await draw(next, 0, undefined)];
+  const [moved, jumps, usual] = [differs(begins, stillThen), differs(ends, begins), differs(still, stillThen)];
+  assert.ok(moved > 0.8, `the second scene begins as if there had been no wind: ${moved}`);
+  assert.ok(jumps < usual + 0.2 * moved, `the grass jumps where one scene goes over into the next: ${jumps}, and ${usual} without any wind`);
 });

@@ -312,7 +312,7 @@ export function tell(plan) {
     const [thing, asset, at] = [things.get(a.thing), assetOf(a.thing), where(a.thing, from)];
     const road = roadFrom(plan.background?.road ?? null, [state.at[0], -state.at[1]], { eye: plan.view.eye, wall: FAR });
     const { line, top, hidden } = wayFrom(at, { slope: thing.slope, yaw: thing.yaw, road });
-    const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, engine: runsSince(a.thing), ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
+    const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, ...(thing.yaw && { yaw: thing.yaw }), engine: runsSince(a.thing), ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
     const all = driveOf(drive);
     const [bx, , bw] = asset?.box ?? [0, 0, 1, 1];
     const foot = asset?.foot?.x ?? bx + bw / 2;
@@ -779,6 +779,7 @@ export function tell(plan) {
       const long = a.seconds ?? 1.5;
       spoken(a, t);
       if (a.wait !== false && !a.runs) t += long;
+      else if (a.upTo && a.seconds) t += a.upTo * a.seconds; // the rest of them is said during the next thing. Without any words it takes no time
     },
     // ---------- What the things do ----------
     starts(a) {

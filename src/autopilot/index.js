@@ -36,12 +36,13 @@ import { sentBack, TEAM } from './team.js';
 //
 // Otherwise first a video, and then it tries something out with it: one thing is changed in the part that was weakest, and both are laid next to each
 // other. In Copilot mode it starts no experiments, because there a person says what is made.
-export async function whatNext(now) {
+export async function whatNext(now, { held = false } = {}) {
   answeredElsewhere();
   const film = theFilm();
   const next = film && nextJobOf(film);
   if (next) return isSettled(film) ? next : { lacks: `${next.wants.scene ? next.title : 'Joining the scenes'} begins by itself when nothing was changed in the film for ${QUIET} minutes.` };
   if (now.only === 'film') return { lacks: whyItRests(film) };
+  if (held) return null; // everything else needs an AI model, and this Mac has no room for one right now
   const last = one("SELECT kind FROM jobs WHERE origin = 'pilot' ORDER BY made DESC, place DESC LIMIT 1")?.kind;
   if (now.lab && now.mode === 'internal' && last === 'video') {
     const next = await nextExperiment();
@@ -107,7 +108,7 @@ export function describeJob(job) {
     }
   }
   return {
-    id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
+    id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: (job.state === 'waiting' && engine.heldBy(job.id)?.text) || job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
     idle: job.state === 'waiting' && engine.sleeps(job), // it is one of the Autopilot's own, and the Autopilot is off
     made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: asksOf(job),
   };
@@ -191,6 +192,7 @@ export async function describeAutopilot() {
   const modes = Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about, locked: m.locked === true }));
   if (!canRemember()) return { can: false, why: 'The Autopilot needs a newer version of Node. Paste the install line once more to get it.', modes };
   const there = isThere();
+  if (there) engine.lookAgain();
   const live = there ? all(`SELECT * FROM jobs WHERE state IN ${LIVE} ORDER BY state = 'working' DESC, state = 'asking' DESC, state = 'waiting' DESC, (origin = 'person') DESC, place`) : [];
   const now = settings();
   const spent = spentThisMonth();

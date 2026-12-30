@@ -11,7 +11,7 @@ import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesSeen } from '../../public/composite/seen.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { currentClip } from '../media.js';
-import { looksIn, looksThen, readAlike } from '../sight/alike.js';
+import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
 import { isComposite } from '../storyboard.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -23,7 +23,7 @@ export const DIRECTIONS = {
   stranded: {
     name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
-      still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start',
+      still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
       joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
       lines: 'Your lines, each one once', silence: 'Silence between the lines', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
       alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
@@ -131,6 +131,18 @@ function planned(project, direction, rule) {
     if (pours.length && !taken.length && !doesIn(scenes, 'pour').some((d) => has(d.s).length)) items.push(say(pours[0].s, pours[0].from, `You fill up without having picked up the ${can}.`));
     if (items.length || taken.length) answer('can', items, `It stands on the ground until ${taken.length ? once(when(taken[0])) : ''} seconds, and is picked up once.`);
     else open('can', `So far there is one ${can}, and it is not in your hand. The scene in which you pick it up is not there yet.`);
+  }
+
+  // The cap of its tank: off before anything runs out of the can, and on again after that. The app can only lay one over a flat picture, see cap.js.
+  const into = (d) => d.s.scene.composite.you.does.find((x) => x.id === d.id)?.to; // in what doesIn gives, "to" is the second in which it is over
+  const fills = doesIn(scenes, 'pour').filter((d) => thingsOf(d.s, vehicle).some((x) => x.id === into(d)));
+  if (!fills.length) open('cap', vehicle ? `The scene in which you fill up ${what} is not there yet.` : 'The place of the vehicle is still empty.');
+  else if (project.kit?.[vehicle]?.kind !== 'picture') open('cap', `${what} is a 3D file, and there the app can't open a cap. Look whether it seems right without one.`);
+  else {
+    const opened = fills.map((d) => [d, d.s.plan.you.caps?.find((c) => c.thing === into(d) && c.run.at >= d.from && c.run.at <= d.to)]);
+    const items = opened.filter(([, c]) => !c || c.off > c.run.at || c.on < c.run.to).map(([d]) => say(d.s, d.from, `You fill up ${what} without opening its fuel cap. Choose ${what} in the scene, and give it one there under "Its fuel cap".`));
+    const [d, c] = opened[0];
+    answer('cap', items, c && `Your hand takes it off at ${once(d.s.from + c.off)} seconds, before anything runs out of the can, and puts it back at ${once(d.s.from + c.on)}.`);
   }
 
   // Where two scenes meet, everything is where it was.
@@ -310,20 +322,20 @@ function seenIn(project, direction, e, findings) {
   const words = (e.moments ?? []).filter((m) => m.words.some((w) => w.letters >= 3 && w.w > 0.12));
   if (e.moments) answer('words', words.length > 1 ? [at(words[0].at, 'Words can be seen on the screen.')] : [], 'No words were found in the finished film.');
   // Everybody next to the picture that they were given as. Clips of the video AI were compared one by one, right after they were filmed.
-  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: x.a.asset === direction.driver }) }));
+  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: isOf(x.a, direction.driver) }) }));
   if (all.length) {
     const wrong = all.filter(({ r }) => r.state === 'changed');
     const unsure = all.filter(({ r }) => r.state === 'unsure');
     const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
     answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: (unsure.length ? unsure : all).map(text).join(' '), by: 'film' };
     // His eyes in the finished film.
-    const mine = all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
+    const mine = all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
     const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
     const never = { text: `${who} never looks to the side in the finished film.`, scene: null, n: null, at: null };
     if (looks && isPlayed(project)) {
       // The app has drawn these eyes itself, so a look at any other time can only be a slip of what measures it, such as when it drives off over rough ground.
       const [should] = glancesOf(playedIn(project), direction.driver);
-      const then = should ? all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => { const l = looksThen(a, { from: should.from - from, to: should.to - from }); return l && { from: from + l.from, to: from + l.to }; }) : [];
+      const then = should ? all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => { const l = looksThen(a, { from: should.from - from, to: should.to - from }); return l && { from: from + l.from, to: from + l.to }; }) : [];
       const there = then.find(Boolean);
       if (there) answer('glance', [], `Seen in the finished film from ${once(there.from)} to ${once(there.to)} seconds.`);
       else if (then.includes(false)) answer('glance', [at(should.from, `The glance can't be seen in the finished film.`)], null);

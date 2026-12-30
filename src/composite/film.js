@@ -49,7 +49,7 @@ export async function bringFilm(project, file, { name = 'Film', hushed = true } 
   return project.kit[id];
 }
 // The places that came with the app, see public/composite/places. Each is a folder with its pictures and place.json: its name, that an AI model has painted
-// it (painted), its light, how somebody sees it (view), and spots where a vehicle or something small can stand.
+// it (painted), its light, its sound, how strong the wind in its grass is (wind), how somebody sees it (view), and spots where a vehicle or something small can stand.
 const PLACES = fileURLToPath(new URL('../../public/composite/places/', import.meta.url));
 export const placesHere = () => fs.readdirSync(PLACES).map((id) => { const place = readJson(path.join(PLACES, id, 'place.json'), null); return place && { id, ...place }; }).filter(Boolean);
 // One of them for a video. It is a picture like any other there, and can be exchanged for one from the library. Gives { asset, place }.
@@ -114,7 +114,7 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
       scene.camera = cameraFor(film, scene.camera);
     } else if (background?.place) {
       const { asset, place } = await bringPlace(project, background.place);
-      Object.assign(scene, { background: { asset: asset.id }, view: { ...scene.view, ...place.view }, light: { ...scene.light, ...place.light }, ...(place.sound && { sound: { ...scene.sound, place: place.sound } }) });
+      Object.assign(scene, { background: { asset: asset.id, ...(place.wind && { wind: place.wind }) }, view: { ...scene.view, ...place.view }, light: { ...scene.light, ...place.light }, ...(place.sound && { sound: { ...scene.sound, place: place.sound } }) });
     } else if (background?.colour) scene.background = { colour: background.colour };
     if (seconds) scene.seconds = seconds;
     for (const { profile, asset } of uses) {

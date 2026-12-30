@@ -167,7 +167,7 @@ export function measure(clips, { onChild = () => {}, told = () => {}, onPart = (
   const numbers = new Map(clips.map((c) => [c.id, { by: tools, model: !!c.model, ...(c.given && { given: true }) }]));
   const job = {
     ffmpeg: FFMPEG(), finder: FINDER, ...filesHere(), moments: MOMENTS, cores: Math.max(1, os.availableParallelism() - 2), own: Object.assign({}, ...clips.map((c) => c.own ?? {})),
-    clips: clips.map((c) => ({ id: c.id, file: path.resolve(c.file), still: !!c.still, seconds: c.seconds ?? null, model: c.model ?? null, things: c.only ? [] : c.things ?? [], ...(c.first && !c.only && { first: path.resolve(c.first) }), feet: !!c.feet && !c.only, ...(c.faces === false && { faces: false }), ...(c.alike && !c.only && { alike: { rate: c.alike.rate, all: c.alike.all.map(({ file, eyes, at, made }) => ({ file: path.resolve(file), eyes, search: !!made, at: at.map((a) => a.slice(0, 3)) })) } }) })),
+    clips: clips.map((c) => ({ id: c.id, file: path.resolve(c.file), still: !!c.still, seconds: c.seconds ?? null, model: c.model ?? null, things: c.only ? [] : c.things ?? [], ...(c.first && !c.only && { first: path.resolve(c.first) }), feet: !!c.feet && !c.only, ...(c.faces === false && { faces: false }), ...(c.alike && !c.only && { alike: { rate: c.alike.rate, all: c.alike.all.map(({ file, eyes, at, made, seated }) => ({ file: path.resolve(file), eyes, search: !!made, at: at.map(([n, corners, front, , flat]) => [n, corners, front, ...(flat ? [flat] : [])]), ...(seated && { seated }) })) } }) })),
   };
   return new Promise((resolve, reject) => {
     const child = spawn(narratorPython(), [PROGRAM()], { stdio: ['pipe', 'pipe', 'pipe'] });

@@ -87,7 +87,7 @@ function cleanYou(y) {
     id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
     spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
     at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
-    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined, runs: (a.what === 'say' && a.runs === true) || undefined,
+    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined, runs: (a.what === 'say' && a.runs === true) || undefined, upTo: a.what === 'say' ? number(a.upTo, 0, 1, undefined) || undefined : undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
   const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined), used: number(y.start.used, 0, 1, undefined) || undefined });
@@ -118,6 +118,7 @@ function cleanNearer(list) {
   const kept = (Array.isArray(list) ? list : []).filter((n) => /^nearer-[\w-]+\.(png|webp)$/.test(n?.file ?? '')).slice(0, MOST_NEARER).map((n) => ({
     file: n.file, x: number(n.x, -60, 60, 0), y: number(n.y, -6, 6, 0), z: number(n.z, -20, 78, 0), yaw: number(n.yaw, -180, 180, 0), pitch: number(n.pitch, -89, 89, 0),
     fov: number(n.fov, 12, 120, VIEW.fov), width: number(n.width, 16, 8192, 832), height: number(n.height, 16, 8192, 1472), of: text(n.of, 200),
+    ...(['left', 'right'].includes(n.on) && { on: n.on }), // it is the outermost one on that side, and goes on beyond its edge
   }));
   return kept.length ? kept : undefined;
 }

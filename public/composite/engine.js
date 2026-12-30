@@ -20,7 +20,7 @@ import { drawAboard, pointsAboard } from './aboard.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
-import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
+import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
@@ -31,6 +31,7 @@ import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, spoutOf, takenAt, tak
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const LENS = 0.0014; // half of how wide a lens is, in metres: about as wide as the eye opens in the evening
 const V4 = (x = 0, y = 0, z = 1, w = 1) => new THREE.Vector4(x, y, z, w);
 
 // ---------- Shaders ----------
@@ -359,7 +360,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)) };
+  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -478,7 +479,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   let masks = { key: '[]', stack: null };
   let bare = null; // the picture for the last of them, once something drives
   const dust = new Map(); // of everybody who drives
-  const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR }); // what stands at the place, see stands.js
+  const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR, wind: own.wind }); // what stands at the place, see stands.js
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
@@ -602,6 +603,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       own.nearTurn.value[i].set(...turnOf(n));
       own.nearSpot.value[i].set(n.x ?? 0, view.eye + (n.y ?? 0), -(n.z ?? 0));
       own.nearLens.value[i].set(...lensOf(n));
+      own.nearMirror.value[i].set(...mirrorOf(n));
     });
     own.many.value = nearer.stack ? list.length : 0;
   }
@@ -1031,8 +1033,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     // seen: the place from another spot and through another lens, as somebody has to see it who paints it from there, see nearer.js.
     const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
-    // Whoever paints the place anew has to see it without any wind, and at the first moment it is as it was painted.
-    own.wind.value.set(along || plan.seen || t <= 0 ? 0 : windOf(plan), t);
+    // Whoever paints the place anew has to see it without any wind, and at the first moment of a film it is as it was painted. From one scene to the next it blows on.
+    const blows = t + (plan.you?.since ?? 0);
+    own.wind.value.set(along || plan.seen || blows <= 0 ? 0 : windOf(plan), blows);
     if (!along && (own.wind.value.x || Object.values(e).some(Boolean))) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
@@ -1122,7 +1125,9 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep).multiplyScalar(shade.long ?? 1);
       // Up on the hill the light comes over the ground from everywhere, and nobody looks down on it any more.
       const gone = drive ? ease(where.way / 6) : 0;
-      const away = drive ? where.far + (awayFrom(where) - awayFrom(drive.at(drive.begins))) - (where.far - drive.at(drive.begins).far) : where.far;
+      // From where it stood before, so that the haze on it doesn't change in the moment in which its engine starts. That may be long before it rolls, or it never does.
+      const stood = drive ? whereOf(plan, thing, drive.begins) : where;
+      const away = stood.far + awayFrom(where) - awayFrom(stood);
       const [low, body_] = bodyOf(plan.assets[thing.asset].wheels, had, own_, away - e.z, view.eye + e.y);
       const body = body_ + (Math.min(body_, 2) - body_) * gone;
       if (drive) {
@@ -1414,6 +1419,26 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
   }
 
+  // Who looks out of a car sees what is far away sharply, and the car right in front of the eyes a little softly, as every lens does. Each of the moments
+  // that are averaged is seen from another spot of the lens, and a part of a point beside the others, which also makes every edge smooth. The place itself
+  // is a picture and stays as sharp as it is.
+  function lensAt(t) {
+    const car = figures?.car ? carAt(plan, t) : null;
+    if (!car || car.open > 12) return { wide: 0, sharp: 9 };
+    const down = -(youOf(plan).body(t)?.look.pitch ?? 0) / RAD;
+    return { wide: LENS * car.size * (1 - ease((down - 4) / 14)) * (1 - ease(car.open / 12)), sharp: 9 };
+  }
+  function seenThrough({ wide, sharp }, i, n) {
+    const { elements: m } = camera.projectionMatrix;
+    const [r, a] = [wide * Math.sqrt((i + 0.5) / n), i * 2.399963];
+    const [dx, dy] = [r * Math.cos(a), r * Math.sin(a)];
+    camera.position.add(V3(dx, dy, 0).applyQuaternion(camera.quaternion));
+    m[8] -= (m[0] * dx) / sharp + ((((i + 0.5) / n + 0.25) % 1) - 0.5) * (2 / width);
+    m[9] -= (m[5] * dy) / sharp + (((i * 0.618034 + 0.5) % 1) - 0.5) * (2 / height);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    camera.updateMatrixWorld(true);
+  }
+
   // How much more light the eyes of the viewer let in right now, see dark.js.
   function usedNow(t) {
     const much = usedTo(plan, t);
@@ -1424,11 +1449,13 @@ export async function createComposition(canvas, { width, height, clear = false }
 
   // The average of several moments of one picture. into: where it goes. Without that, a single moment stays where it was drawn. Gives where it is.
   function average(t, { passes, shutter, fps, only, seed }, into = null) {
+    const lens = passes > 1 ? lensAt(t) : null;
     const film = backAt(t); // one picture of it, also when the moments of this one reach into the next
     for (let i = 0; i < passes; i += 1) {
       const off = passes === 1 ? 0 : ((i + 0.5) / passes - 0.5) * shutter;
       const at = Math.max(0, t + off / fps);
       place(at, { only, seed, film: film < 0 ? film : film + off });
+      if (lens) seenThrough(lens, i, passes);
       const alone = passing.bareSize.value.z > 0 ? around.mesh.material : null;
       if (alone) {
         // The place first, by itself, and then the same picture of it behind everything.

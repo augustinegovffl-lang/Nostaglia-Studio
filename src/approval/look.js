@@ -17,7 +17,7 @@ import { checkPlan } from '../../public/composite/check.js';
 import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { onwardFrom } from '../../public/composite/onward.js';
 import { cleanScene } from '../../public/composite/plan.js';
-import { eyesSeen } from '../../public/composite/seen.js';
+import { eyesSeen, rootedAt } from '../../public/composite/seen.js';
 import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js';
 import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
@@ -74,12 +74,13 @@ export function currentLook(project, scene) {
 }
 
 // ---------- Which moments ----------
-// How much of everybody can be seen at a moment: { id, name, inside, high, covers }, all in parts of 1. inside: how much of it is within the picture. covers:
-// how much of the picture it fills.
+// How much of everybody can be seen at a moment: { id, name, inside, high, covers }, all in parts of 1. inside: how much of it is within the picture, and not
+// behind something that stands at the place, such as a bush. covers: how much of the picture that fills.
 function seenIn(plan, t) {
   const eyes = eyesOf(plan, t);
   const moved = isYou(plan) || goesAlong(plan);
   const see = (p) => (moved ? toPictureFrom(plan.view, eyes, p, ASPECT) : toPicture(plan.view, p, ASPECT));
+  const rooted = rootedAt(plan, t, ASPECT).filter((r) => r.edges);
   return plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => {
     const at = whereOf(plan, x, t);
     const half = widthOf(plan.assets[x.asset], at.tall, x.look?.facing) / 2;
@@ -88,7 +89,10 @@ function seenIn(plan, t) {
     const [wide, high] = [Math.abs(right.x - left.x), left.y - top];
     const shown = moved && see(at).away < 0.1 ? 0 : 1;
     const part = (a, b) => shown * Math.max(0, Math.min(1, b) - Math.max(0, a));
-    const covers = part(Math.min(left.x, right.x), Math.max(left.x, right.x)) * part(top, left.y);
+    const [from, to] = [Math.min(left.x, right.x), Math.max(left.x, right.x)];
+    const away = moved ? see(at).away : at.far;
+    const hidden = Math.max(0, ...rooted.filter((r) => r.away < away).map(({ edges: r }) => part(Math.max(from, r.left), Math.min(to, r.right)) * part(Math.max(top, r.top), Math.min(left.y, r.bottom))));
+    const covers = part(from, to) * part(top, left.y) - hidden;
     return { id: x.id, name: x.name, inside: wide > 0 && high > 0 ? covers / (wide * high) : 0, high, covers };
   });
 }

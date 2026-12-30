@@ -7,6 +7,8 @@ import { sideBySide } from './side-by-side.js';
 const MARK = { found: '✗', fine: '✓', open: '○' };
 const SAYS = { kept: 'You said yes', look: 'Made. It waits for your yes', wrong: 'You wrote what is wrong with it', changed: 'Changed since it was made', new: 'Not made yet' };
 const NOW = { working: 'At work on it now', waiting: 'Waits for its turn', asking: 'Waits for you', failed: 'Did not work' };
+// After "Every scene has your yes", as long as the film isn't joined yet.
+const JOINS = { working: () => ', and they are joined to one film now.', waiting: ({ why }) => (why ? `. Joining them waits. ${why}` : ', and they are joined to one film as soon as it is their turn.'), paused: () => '. Joining them is paused.', failed: () => ', but joining them did not work. Why stands further down.' };
 const DOES = { make: (n, again) => `Make scene ${n}${again ? ' again' : ''}`, look: (n) => `Look at scene ${n}`, join: () => 'Join all scenes' };
 
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
@@ -24,13 +26,13 @@ export function filmCard({ make, put, open, only }) {
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, next, comes, whole, ends } = film;
-    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : NOW[s.job?.state] ?? SAYS[s.state]);
+    const { title, why, scenes, next, comes, whole, joins, ends } = film;
+    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? SAYS[s.state]);
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
     const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
-    const says = why ?? (whole ? 'Every scene has your yes, and the film is joined.' : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
+    const says = why ?? (whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : ', and the film is joined.'}` : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
       : next && goesOn ? 'It takes the next step by itself, and shows you every scene before it goes on.'
       : comes ? `Every scene so far has your yes. The next one is "${comes.name}". The app puts everything into it that happens there, and you see it before it is made.` : stuck ? 'Every scene so far has your yes. Put the next one together in the film.' : '');
     return [

@@ -6,13 +6,14 @@
 import { RAD } from './moves.js';
 import { onwardFrom } from './onward.js';
 import { cleanScene, planOf } from './plan.js';
-import { endsOf } from './you.js';
+import { endsOf, youOf } from './you.js';
 
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
 // A scene that needs something which isn't there gives none. Nobody dawdles in it: each of these scenes is over as soon as everything in it has happened, and
 // the next one begins from there, so all of them together are one single movement.
 //
-// say: here the words of the viewer have their place, if there are any in this scene. As long as somebody has written none, it takes no time.
+// say: here the words of the viewer have their place, if there are any in this scene. As long as somebody has written none, it takes no time. upTo: what comes
+// next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js.
 const REST = 0.1; // seconds before the first step, and after the last one
 const USUAL_REST = 0.6; // what a scene has after its last step otherwise, see you.js
 const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
@@ -22,7 +23,8 @@ const STORIES = {
   stranded: [
     { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
     { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near }] },
-    { name: 'The can', key: 'take', does: ({ can }) => can && [{ what: 'look', to: can, seconds: 0.8 }, SAY, { what: 'take', thing: can }] },
+    // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
+    { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
     { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS }] },
     // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
     // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
@@ -64,9 +66,20 @@ export function nextOfStory(project) {
   const made = (more) => cleanScene({ ...from, seconds: 60, ...(fade && { fade }), camera: { ...from.camera, kind: 'you' }, you: { ...from.you, wait: REST, stay: (fade ? 0 : REST) - USUAL_REST, does: does({ ...partsOf(project), ...more }).map((d, i) => ({ id: `s${next.n}-${i + 1}`, ...d })) } });
   const near = STORIES[project.direction.id][next.at].key === 'walk' ? stopsAt(project, made) : undefined;
   const composite = made({ near, back: awayFrom(project, from) });
+  composite.you.stay += turnsFor(planOf(project, composite));
   const { seconds, says } = planOf(project, composite).you;
   composite.seconds = Math.ceil(seconds * 20) / 20;
   return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+}
+// For how many seconds the head still turns when everything in a scene has happened. The next scene begins with a head that is at rest, so without these seconds
+// what one sees would stand still for a moment in the middle of a look, and then start again.
+const CALM = 4; // degrees in a second
+function turnsFor(plan) {
+  const { eyes } = youOf(plan);
+  const turns = (t) => { const [a, b] = [eyes(t - 0.02), eyes(t + 0.02)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.04; };
+  let more = 0;
+  while (more < 1 && turns(plan.you.seconds + more) > CALM) more = Math.round((more + 0.05) * 100) / 100;
+  return more;
 }
 // ---------- When an earlier scene was changed afterwards ----------
 const apart = (a, b, keys, most) => keys.some((k) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) > most);

@@ -28,7 +28,7 @@ const VERTEX = `
   attribute vec4 lit0, lit1, lit2, lit3, lit4;
   uniform vec3 cDoors; // how much each of the three positions of the door counts
   uniform mat4 cIntoCar;
-  varying vec3 cMore, cLess, cIn;
+  varying vec3 cMore, cLess, cIn, cOwn; // cOwn: where it is on its own part
 `;
 const VERTEX_MAIN = `
   {
@@ -37,6 +37,7 @@ const VERTEX_MAIN = `
     cMore = more * more; cLess = less * less;
   }
   cIn = (cIntoCar * modelMatrix * vec4(transformed, 1.)).xyz;
+  cOwn = position;
 `;
 // What of the outside can be seen from a point of the car in a direction: through the window or the open door, the windscreen, and the windows on the
 // other side. From outside everything can be seen but the car itself. In the space of the car.
@@ -47,7 +48,7 @@ export const THROUGH = `
   float cInside(vec2 q, vec3 a, vec3 b, vec3 c, vec3 d) { vec3 p = vec3(q, 1.); return min(min(dot(a, p), dot(b, p)), min(dot(c, p), dot(d, p))); }
   float cBox(vec2 q, vec4 b) { return min(min(q.x - b.x, b.y - q.x), min(q.y - b.z, b.w - q.y)); }
   float cThrough(vec3 p, vec3 r, float rough) {
-    float wide = .01 + .9 * rough * rough, seen = 0., free = 1.;
+    float wide = .01 + 2. * rough * rough, seen = 0., free = 1.;
     if (r.z > 1e-3) { float t = max(0., (-.05 - p.z) / r.z); free = 1. - cSharp(cBox(p.xy + r.xy * t, vec4(-2., 2.75, -.86, .72)), wide * t + .02); }
     if (r.z < -1e-3) {
       float t = max(0., p.z / -r.z), s = wide * t + .004;
@@ -68,21 +69,31 @@ const FRAGMENT = `
   uniform vec3 cSide[6]; // the light from the right, the left, above, below, behind and ahead, in the space of the car
   uniform mat3 cTurnIn;
   uniform float cGrainy, cEyes; // how strong its small pattern is, and how much more is seen in the dark by eyes that are used to it
+  uniform float cTrue, cGloss; // how much is as bright as it really is in this place, and how bright what is thrown back is inside
   uniform vec3 cSun; // how much the sun counts, in the colour that it has there
+  uniform float cSeam; // where a stitched seam runs along the car on this part, or nothing
   uniform sampler2D cPattern;
   uniform vec4 cClose[14]; // parts of the viewer that are close to it, as balls: where, and how large
-  varying vec3 cMore, cLess, cIn;
+  varying vec3 cMore, cLess, cIn, cOwn;
+  uniform mat4 modelMatrix;
   vec3 cWorld(vec3 v) { return (vec4(v, 0.) * viewMatrix).xyz; }
   ${THROUGH}
   float cCovered(vec3 p, vec3 n) { float open = 1.; for (int i = 0; i < 14; i++) if (cClose[i].w > 0.) { vec3 d = cClose[i].xyz - p; float l = max(dot(d, d), cClose[i].w * cClose[i].w * 1.02); open *= 1. - clamp(dot(n, d) / sqrt(l) + .15, 0., 1.) * .85 * cClose[i].w * cClose[i].w / l; } return open; }
 `;
-// A little leather, or cloth, along the direction in which the surface looks the most.
+// A little leather, or cloth, along the direction in which the surface looks the most. And a seam with its stitches: a fold, and a thread every 7 mm.
 const PATTERN = `
   if (cGrainy > 0.) {
     vec3 cw = abs(cTurnIn * cWorld(normal));
     vec2 cp = cw.z > cw.x && cw.z > cw.y ? cIn.xy : cw.y > cw.x ? cIn.xz : cIn.zy;
-    vec2 cg = (texture2D(cPattern, cp * 9.).xy + .6 * texture2D(cPattern, cp.yx * 23.).xy - .8) * cGrainy * .11;
+    vec2 cg = (texture2D(cPattern, cp * 21.).xy + .6 * texture2D(cPattern, cp.yx * 47.).xy - .8) * cGrainy * .13;
     normal = normalize(normal + (viewMatrix * vec4(cw.z > cw.x && cw.z > cw.y ? vec3(cg, 0.) : cw.y > cw.x ? vec3(cg.x, 0., cg.y) : vec3(0., cg.y, cg.x), 0.)).xyz);
+  }
+  if (cSeam > 0. && cOwn.y > -.02) {
+    float d = cOwn.z - cSeam, fold = exp(-d * d / 2.6e-6), l = max(0., abs(fract(cOwn.x / .0072) - .5) * .0072 - .0021), r = length(vec2(l, d)) / .0007;
+    float thread = 1. - smoothstep(.75, 1.15, r);
+    vec3 across = normalize((viewMatrix * modelMatrix * vec4(0., 0., 1., 0.)).xyz);
+    normal = normalize(normal + across * mix(-d / .0016 * fold * .9, d / .0007 * .8, thread));
+    diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .55 * exp(-d * d / 7e-7)), vec3(.085, .078, .074), thread);
   }
 `;
 const LIGHT = `
@@ -91,16 +102,21 @@ const LIGHT = `
     vec3 cn = cTurnIn * cWorld(geometryNormal), cr = cTurnIn * cWorld(reflect(-geometryViewDir, geometryNormal));
     float cAlone = cCovered(cIn, cn);
     // From outside it is as bright as everything else.
-    float cGot = cMore.x + cLess.x + cMore.y + cLess.y + cMore.z + cLess.z, cUsed = mix(cEyes, 1., smoothstep(.12, .5, cGot));
+    float cGot = cMore.x + cLess.x + cMore.y + cLess.y + cMore.z + cLess.z, cOut = smoothstep(.12, .5, cGot);
+    #ifdef MIRRORED_CAR
+      float cUsed = cTrue, cBacks = cTrue;
+    #else
+      float cUsed = mix(cEyes, 1., cOut), cBacks = mix(cGloss, cTrue, cOut);
+    #endif
     reflectedLight.directDiffuse *= cSun; reflectedLight.directSpecular *= cSun; clearcoatSpecularDirect *= cSun;
     irradiance += PI * cUsed * cAlone * (cMore.x * cSide[0] + cLess.x * cSide[1] + cMore.y * cSide[2] + cLess.y * cSide[3] + cMore.z * cSide[4] + cLess.z * cSide[5]);
     float cOpen_ = clamp(cGot * 1.6, 0., 1.);
     #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
       vec3 cBack = getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
       cBack = mix(cBack, vec3(dot(cBack, vec3(.2126, .7152, .0722))), smoothstep(.25, .55, material.roughness) * ${(1 - COLOURED).toFixed(2)});
-      radiance += cBack * cThrough(cIn, cr, material.roughness) * mix(.35 + .65 * cOpen_, 1., .5) * mix(1., cAlone, .7) * sqrt(cUsed);
+      radiance += cBack * cThrough(cIn, cr, material.roughness) * mix(.35 + .65 * cOpen_, 1., .5) * mix(1., cAlone, .7) * cBacks;
       #ifdef USE_CLEARCOAT
-        clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness) * cThrough(cIn, cTurnIn * cWorld(reflect(-geometryViewDir, geometryClearcoatNormal)), material.clearcoatRoughness);
+        clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness) * cThrough(cIn, cTurnIn * cWorld(reflect(-geometryViewDir, geometryClearcoatNormal)), material.clearcoatRoughness) * cBacks;
       #endif
     #endif
   }
@@ -137,9 +153,10 @@ const MIRRORED_MAIN = `
 `;
 const ON_GLASS = `
   uniform vec3 cAcross, cUp;
+  uniform float cSquare;
   varying vec3 cOn;
   varying float cBefore;
-  float cBeyond() { return pow(abs(dot(cOn, cUp)), 3.4) + pow(abs(dot(cOn, cAcross)), 3.4); } // cAcross and cUp are as long as one part of its width and height
+  float cBeyond() { return pow(pow(abs(dot(cOn, cUp)), cSquare) + pow(abs(dot(cOn, cAcross)), cSquare), 1. / cSquare); } // cAcross and cUp are as long as one part of its width and height
 `;
 const GLASS_VERTEX = 'varying vec3 at_, normal_; void main() { vec4 w = modelMatrix * vec4(position, 1.); at_ = w.xyz; normal_ = (modelMatrix * vec4(normal, 0.)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 // The place in a direction, for the glass and for what the paint and the handles throw back. start: where the ray begins and where it goes.
@@ -153,8 +170,29 @@ const placeFragment = (colour, more, start, end) => {
 // Seen from the corner of the eye the skyline lies very aslant in such a mirror. That is right, but in a picture it looks as if something was wrong with it.
 // So the place in it is turned a little around the way that one looks back.
 const LEVEL = 20;
-const glassFragment = (colour) => placeFragment(colour, 'varying vec3 at_, normal_; uniform float dim, cLevel; uniform vec3 cGlass, cAhead;', `from = at_; ray = reflect(normalize(at_ - cameraPosition), normalize(normal_));
-  { vec3 c = reflect(normalize(cGlass - cameraPosition), cAhead); c = normalize(vec3(c.x, 0., c.z)); float k = cos(cLevel), s = sin(cLevel); ray = ray * k + cross(c, ray) * s + c * dot(c, ray) * (1. - k); }`, 'gl_FragColor.rgb *= dim;');
+// The place goes on as in a mirror at the edges of its picture. Turned a little to the side, and a little less wide, both edges are outside of the glass.
+const ASIDE = -3.9;
+const LESS = 0.16;
+const SEAM = 0.037; // how far inside of the window the seam along the door is
+// Its edge is ground a little aslant, and a dark seal is around it. Where it is close to the frame, the frame is seen in it.
+const GROUND = [0.957, 0.984]; // from where to where, in parts of the way from its middle to its edge
+const HIGH = 0.0115; // how far the frame stands out in front of it, in metres
+const glassFragment = (colour) => placeFragment(colour, 'varying vec3 at_, normal_; uniform float dim, cLevel, cAside, cSquare; uniform vec3 cGlass, cAhead, cAcross, cUp; float out_; vec2 on_; float cEdge(vec2 p) { p = abs(p); return pow(pow(p.x, cSquare) + pow(p.y, cSquare), 1. / cSquare); }', `
+  vec3 o = at_ - cGlass; on_ = vec2(dot(o, cAcross), dot(o, cUp)); out_ = cEdge(on_);
+  vec3 way = normalize(cAcross * on_.x / dot(cAcross, cAcross) + cUp * on_.y / dot(cUp, cUp));
+  float soft_ = max(fwidth(out_), .001);
+  float slant = smoothstep(${GROUND[0].toFixed(3)} - soft_, ${GROUND[0].toFixed(3)} + soft_, out_);
+  from = at_; ray = reflect(normalize(at_ - cameraPosition), normalize(normalize(normal_) + way * slant * .16));
+  vec3 straight = ray;
+  {
+    vec3 c = reflect(normalize(cGlass - cameraPosition), cAhead); c = normalize(vec3(c.x, 0., c.z));
+    float k = cos(cLevel), s = sin(cLevel); ray = ray * k + cross(c, ray) * s + c * dot(c, ray) * (1. - k);
+    float t = cAside - ${LESS} * atan(c.x * ray.z - c.z * ray.x, dot(c, ray)); ray.xz = mat2(cos(t), sin(t), -sin(t), cos(t)) * ray.xz;
+  }`, `
+  // Where the ray leaves the frame, or meets it.
+  vec3 over = straight / max(.2, dot(straight, cAhead)) * ${HIGH};
+  float meets = smoothstep(.95, 1.03, cEdge(on_ + vec2(dot(over, cAcross), dot(over, cUp))));
+  gl_FragColor.rgb *= dim * mix(1., .05, meets) * mix(1., .04, smoothstep(${GROUND[1].toFixed(3)} - soft_, ${GROUND[1].toFixed(3)} + soft_, out_));`);
 
 // ---------- The light around the car ----------
 // The whole place around one spot: as something that paint and chrome throw back (globe), and as six colours, the light from every side. They are compared
@@ -177,6 +215,7 @@ function lightAround(renderer, around, colour) {
     get globe() { return globe?.texture ?? null; },
     get sides() { return sides; },
     get sunny() { return sunny; }, // the colour of the brightest part of the place, which is where its light comes from
+    get usual() { return uniforms.usual.value; }, // how bright the place is on average, in amounts of light
     // from: the spot, in metres. Gives true when something has changed.
     read(now, from) {
       if (now === key) return false;
@@ -247,22 +286,24 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   const [HX, LX] = [CAR.hinge[0], CAR.latch];
   const pattern = patternOf();
   const shared = {
+    cTrue: { value: 1 }, cGloss: { value: 1 },
     cDoors: { value: V(1, 0, 0) }, cIntoCar: { value: new THREE.Matrix4() }, cTurnIn: { value: new THREE.Matrix3() }, cSide: { value: Array.from({ length: SIDES }, () => V()) }, cWide: { value: 0 }, cEyes: { value: 1 }, cSun: { value: V(1, 1, 1) },
     cPane: { value: line(CAR.window) }, cGap: { value: line([[HX + 0.02, -0.735], [-0.16, 0.638], [LX + 0.012, 0.638], [LX + 0.012, -0.735]]) }, cPattern: { value: pattern }, cClose: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) },
-    cBall: { value: new THREE.Vector4() }, cGlass: { value: V() }, cAhead: { value: V(1) }, cAcross: { value: V() }, cUp: { value: V() }, cLevel: { value: 0 },
+    cBall: { value: new THREE.Vector4() }, cGlass: { value: V() }, cAhead: { value: V(1) }, cAcross: { value: V() }, cUp: { value: V() }, cLevel: { value: 0 }, cAside: { value: 0 }, cSquare: { value: CAR.mirror.square },
   };
   const made = [];
-  const materialOf = (look, mirrored) => {
+  const materialOf = (look, mirrored, seam = 0) => {
     const l = LOOKS[look];
     const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(...l.colour), roughness: l.rough, metalness: l.metal, clearcoat: l.coat ?? 0, clearcoatRoughness: 0.04, specularIntensity: l.spec ?? 1 });
     m.userData.kind = `the car${mirrored ? ', in its mirror' : ''}`;
+    if (mirrored) m.defines = { ...m.defines, MIRRORED_CAR: '' };
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, shared, { cGrainy: { value: l.grain } });
+      Object.assign(shader.uniforms, shared, { cGrainy: { value: l.grain }, cSeam: { value: seam } });
       const main = `${VERTEX_MAIN}\n#include <project_vertex>\n${mirrored ? MIRRORED_MAIN : ''}`;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX}${mirrored ? MIRRORED : ''}`).replace('#include <project_vertex>', main);
       if (mirrored) shader.vertexShader = shader.vertexShader.replace('vViewPosition = - mvPosition.xyz;', 'vViewPosition = (viewMatrix * vec4(cM - cPoint, 0.)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${FRAGMENT}${mirrored ? ON_GLASS : ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${PATTERN}`).replace('#include <lights_fragment_maps>', LIGHT);
-      if (mirrored) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', 'if (cBefore < 0. || cBeyond() > 1.) discard;\n#include <clipping_planes_fragment>');
+      if (mirrored) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `if (cBefore < 0. || cBeyond() > ${GROUND[0].toFixed(3)}) discard;\n#include <clipping_planes_fragment>`);
     };
     made.push(m);
     return m;
@@ -281,7 +322,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     g.setIndex(new THREE.BufferAttribute(index, 1));
     if (m.ball) {
       glass.ball = m.ball;
-      glass.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: GLASS_VERTEX, fragmentShader: glassFragment(colour), uniforms: { ...around, dim: { value: 0.8 }, cLevel: shared.cLevel, cGlass: shared.cGlass, cAhead: shared.cAhead } }));
+      glass.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: GLASS_VERTEX, fragmentShader: glassFragment(colour), uniforms: { ...around, dim: { value: 0.8 }, ...Object.fromEntries(['cLevel', 'cAside', 'cGlass', 'cAhead', 'cAcross', 'cUp', 'cSquare'].map((k) => [k, shared[k]])) } }));
       made.push(glass.mesh.material);
       glass.mesh.userData.key = 'mirror';
       into[m.group].add(glass.mesh);
@@ -293,7 +334,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     for (let i = 0; i < m.points; i += 1) for (let k = 0; k < 18; k += 1) light[i * 20 + k] = lit[i * 18 + k];
     const buffer = new THREE.InterleavedBuffer(light, 20);
     for (let k = 0; k < 5; k += 1) g.setAttribute(`lit${k}`, new THREE.InterleavedBufferAttribute(buffer, 4, k * 4, true));
-    const mesh = new THREE.Mesh(g, materialOf(m.look, false));
+    const mesh = new THREE.Mesh(g, materialOf(m.look, false, m.key === 'door-soft' ? SEAM - CAR.hinge[1] : 0));
     mesh.userData.key = m.key;
     mesh.castShadow = mesh.receiveShadow = true;
     into[m.group].add(mesh);
@@ -344,7 +385,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   }
   // open: degrees of the door. pull: degrees of its handle. sun: how much of the light that has a direction gets to it. close: parts of the viewer, in the
   // space of the car.
-  function set({ open = 0, pull = 0, eyes = 1.7, sun = 1, close = [] }) {
+  function set({ open = 0, pull = 0, eyes = 1.7, gloss = 1.26, real = 1, sun = 1, close = [] }) {
     door.rotation.y = open * RAD;
     lever.rotation.y = -pull * RAD;
     object.updateMatrixWorld(true);
@@ -355,6 +396,8 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     shared.cDoors.value.set(clamp(1 - k, 0, 1), 1 - Math.abs(k - 1), clamp(k - 1, 0, 1));
     shared.cWide.value = clamp(open / 40, 0, 1);
     shared.cEyes.value = eyes;
+    shared.cGloss.value = gloss;
+    shared.cTrue.value = real;
     shared.cSun.value.set(...sky.sunny).multiplyScalar(sun);
     sides.forEach((s, i) => shared.cSide.value[i].set(...s));
     shared.cClose.value.forEach((v, i) => (close[i] ? v.set(...close[i]) : v.set(0, 0, 0, 0)));
@@ -364,6 +407,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     shared.cBall.value.set(...there(middle).toArray(), round * scale);
     shared.cGlass.value.copy(there(at));
     shared.cLevel.value = (object.scale.x < 0 ? -1 : 1) * LEVEL * RAD;
+    shared.cAside.value = (object.scale.x < 0 ? -1 : 1) * ASIDE * RAD;
     const flat = (v) => V(...v).transformDirection(door.matrixWorld);
     shared.cAhead.value.copy(flat(normal));
     shared.cAcross.value.copy(flat(wide)).divideScalar(half[0] * scale);
@@ -373,6 +417,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   }
   return {
     object, door, lever, CAR, shared, air, AIR, set, lightFrom,
+    get usual() { return sky.usual; },
     // Without it only its shadow is there. seen: whether it is seen itself, or only hides what is behind it.
     show(on, seen = true) { for (const m of made) { m.depthWrite = on; m.colorWrite = on && seen; } },
     dispose() {

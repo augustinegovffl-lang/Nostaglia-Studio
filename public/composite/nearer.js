@@ -20,6 +20,16 @@ export function turnOf({ yaw = 0, pitch = 0 }) {
 }
 // How much of a wall one metre away is seen to one side and upwards, each as one by that. width, height: of the picture.
 export const lensOf = ({ fov, width, height }) => { const tall = 1 / Math.tan((fov * RAD) / 2); return [(tall * height) / width, tall]; };
+// Where nothing was painted any more, the hills of the outermost picture have to go on as high as they are at its edge: out of the first picture they would come
+// at another height, and one would see a step in front of the sky. So the place goes on there as in an upright mirror, which stands just inside of that edge
+// (on: 'right' or 'left'). As its normal on the ground, away from the picture, and 1 behind it. Nothing but zeros when the picture simply ends.
+export function mirrorOf(n) {
+  const side = { right: 1, left: -1 }[n.on] ?? 0;
+  if (!side) return [0, 0, 0];
+  const [wide, tall] = lensOf(n).map((v) => 1 / v);
+  const at = (n.yaw ?? 0) * RAD + side * Math.atan((0.985 * wide) / (Math.cos((n.pitch ?? 0) * RAD) + tall * Math.abs(Math.sin((n.pitch ?? 0) * RAD))));
+  return [side * Math.cos(at), side * Math.sin(at), side];
+}
 
 // Which view of its place a scene has. A picture from another spot was painted for one of them, and with another one it doesn't fit any more.
 export const viewKey = ({ background: b, view: v }) => [b.asset, b.zoom ?? 1, b.x ?? 0.5, b.y ?? 0.5, v.horizon, v.eye, v.fov].join(' ');
@@ -33,6 +43,17 @@ export const NEARER = `
   uniform mat3 nearTurn[${MOST_NEARER}]; // out of the directions of the world into those of the eyes that saw it
   uniform vec3 nearSpot[${MOST_NEARER}]; // where these were
   uniform vec2 nearLens[${MOST_NEARER}]; // see lensOf
+  uniform vec3 nearMirror[${MOST_NEARER}]; // see mirrorOf
+  // Behind the mirror a point of the place lies where its image is. Back comes how far behind it, as an angle.
+  float behind(int i, inout vec3 at) {
+    vec3 n = vec3(nearMirror[i].x, 0., nearMirror[i].y), d = at - nearSpot[i];
+    float past = max(0., dot(d, n));
+    at -= 2. * past * n;
+    return past / length(d);
+  }
+  vec3 turnedBack(int i, vec3 along) { vec3 n = vec3(nearMirror[i].x, 0., nearMirror[i].y); return along - 2. * dot(along, n) * n; }
+  // How far inside of the edges of a picture a point of it is. The one with the mirror doesn't count.
+  vec2 rimOf(int i, vec2 p) { return vec2(nearMirror[i].z == 0. ? min(p.x, 1. - p.x) : min(.5, nearMirror[i].z > 0. ? p.x : 1. - p.x), min(p.y, 1. - p.y)); }
   // How much of what lies beyond an edge of the first picture is only made up, out of how far beyond it that is, as an angle: all of it after four degrees.
   // The head of somebody who sits still moves a little all the time, and that shows a narrow strip there. Right beside its edge the picture goes on as it
   // is, so nobody sees where it ends. With another picture there, one would see a line from the hills down to the grass.
@@ -74,20 +95,23 @@ export const NEARER = `
     off = mix(off + ${NOT_SEEN.toFixed(1)}, off - .8, own);
     for (int i = 0; i < ${MOST_NEARER}; i += 1) {
       if (i >= many) break;
-      vec3 q = nearTurn[i] * (at - nearSpot[i]);
+      vec3 its_ = at, itsX = atX, itsY = atY;
+      float past = behind(i, its_);
+      if (past > 0.) { itsX = turnedBack(i, atX); itsY = turnedBack(i, atY); }
+      vec3 q = nearTurn[i] * (its_ - nearSpot[i]);
       if (q.z > -.05) continue;
-      vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = min(p, 1. - p);
+      vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = rimOf(i, p);
       float inside = min(rim.x * size.x, rim.y * size.y) / (.13 * min(size.x, size.y));
       if (inside <= 0.) continue;
-      vec3 qx = nearTurn[i] * atX, qy = nearTurn[i] * atY;
+      vec3 qx = nearTurn[i] * itsX, qy = nearTurn[i] * itsY;
       vec2 k = .5 * vec2(1., -1.) * nearLens[i] / (q.z * q.z);
       vec2 px = k * (q.xy * qx.z - qx.xy * q.z), py = k * (q.xy * qy.z - qy.xy * q.z);
       // Of two that saw it equally well, the one counts that has it further inside.
-      float its = amiss(at, nearSpot[i], px * size.xy, py * size.xy) - 3. * min(rim.x, rim.y) + .6 * grain;
+      float its = amiss(at, nearSpot[i], px * size.xy, py * size.xy) - 3. * min(rim.x, rim.y) + .6 * grain + 4. * smoothstep(0., .08, past);
       float much = gone * smoothstep(0., 1., inside + .35 * grain * inside * (1. - min(1., inside))) / (1. + exp(clamp(1.8 * (its - off), -30., 30.)));
       if (much < .002) continue;
       vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);
-      c = mix(c, at.y == 0. && even <= 0. && piece.z > .5 ? fromAbove(seen, i, p, at, atX, atY) : seen, much);
+      c = mix(c, at.y == 0. && even <= 0. && piece.z > .5 ? fromAbove(seen, i, p, its_, itsX, itsY) : seen, much);
       off = mix(off, its, much);
     }
     return c;

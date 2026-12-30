@@ -15,6 +15,7 @@ const { createComposite, placesHere, stillAt } = await import('../src/composite/
 const { getProject } = await import('../src/storage.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { rootedAt } = await import('../public/composite/seen.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 const RAD = Math.PI / 180;
@@ -101,6 +102,12 @@ test('it stands upright from everywhere, and it hides what is behind it', { skip
     near(high[1] - high[0], (f * POST.wide * 0.5) / ahead, 6, `spot ${i}, how wide:`);
     const rows = [...Array(h).keys()].filter((y) => blue(p, Math.round(middle), y));
     near(rows[0], top, 2, `spot ${i}, its top:`); near(rows.at(-1) + 1, foot, 2, `spot ${i}, its foot:`);
+    // And the same in numbers, for whoever looks at the finished film.
+    const [{ corners, edges: box, away }] = rootedAt(planOf(project, scene.composite), i * 2 + 0.5, w / h);
+    const [left, right] = [0.25, 0.75].map((k) => (corners[3][0] + (corners[2][0] - corners[3][0]) * k) * w);
+    near(left, low[0], 3, `spot ${i}, its left edge in numbers:`); near(right, low[1], 3, `spot ${i}, its right edge in numbers:`);
+    near(box.top * h, top, 5, `spot ${i}, its top in numbers:`); near(box.bottom * h, foot, 5, `spot ${i}, its foot in numbers:`);
+    near(away, ahead, 0.05, `spot ${i}, how far away:`);
   }
   // Somebody behind it is hidden by it, somebody in front of it hides it.
   const red_ = {};
@@ -126,4 +133,26 @@ test('it stands upright from everywhere, and it hides what is behind it', { skip
   // Whoever paints the place anew from another spot has to see it without it, because it stands there by itself.
   const seen = { x: 0, y: 0, z: 0.5, yaw: 0, pitch: 0, fov: 70, width: w, height: h };
   assert.equal(count(pixelsOf(await draw('seen', 0.5, { only: 'place', seen })), blue), 0);
+  // The wind goes through it as well: its foot stays where it is, and its top sways by some centimetres. A film begins with it as it was painted, and the
+  // same moment always looks the same.
+  const [W, H] = [540, 960];
+  const [far, still] = [at(40, 30), [0, 9].map((t) => ({ t, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }))];
+  const middles = async (wind, t) => {
+    scene.composite = cleanScene({ ...far, background: { ...far.background, wind }, camera: { kind: 'own', keys: still } });
+    const p = pixelsOf(await draw(`wind-${wind}-${t}`, t, { width: W, height: H }));
+    return [POST.tall - 0.1, 0.1].map((up) => {
+      const y = Math.round(VIEW.horizon * H + (2 * f * (VIEW.eye - up)) / POST.far);
+      let [sum, all] = [0, 0];
+      for (let x = 0; x < W; x += 1) { const i = (y * W + x) * 3; const b = Math.max(0, p[i + 2] - p[i]); sum += b * x; all += b; }
+      return sum / all;
+    });
+  };
+  const metre = (2 * f) / POST.far; // in points of the picture
+  const calm = await middles(undefined, 3);
+  for (const [n, v] of (await middles(1, 0)).entries()) near(v, calm[n], 0.01, 'the first moment:');
+  const sways = []; for (const t of [0.8, 1.7, 2.6, 3.5, 4.4]) sways.push(await middles(1, t));
+  const [tops, feet] = [0, 1].map((n) => sways.map((v) => Math.abs(v[n] - calm[n]) / metre));
+  assert.ok(Math.max(...tops) > 0.006 && Math.max(...tops) < 0.06, `its top moves by ${tops} metres`);
+  assert.ok(Math.max(...feet) < 0.002, `its foot moves by ${feet} metres`);
+  assert.deepEqual(await middles(1, 2.6), sways[2]);
 });
