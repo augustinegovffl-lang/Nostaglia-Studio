@@ -90,6 +90,26 @@ export function onceEach(names, where = '') {
   return [one.length && sentence(`There is exactly ${list(one.map((n) => `one ${bare(n)}`))} ${where}`.trim()), ...names.filter((n) => howManyAre(n)).map((n) => sentence(`${n} are ${(!one.length && where) || 'there'} just once`))].filter(Boolean).join(' ');
 }
 
+// What somebody has to count in a picture: "three tall blue vases", and not "three hours", "three of them" or "he tried it eleven times". One
+// and two are painted right, and nobody counts more than twelve.
+const UNSEEN = /^(seconds|minutes|hours|days|nights|mornings|evenings|weeks|weekends|months|years|summers|winters|times|tries|dollars|cents|euros|pounds|miles|met(re|er)s|feet|inches|steps|words|percent|degrees|pieces|others|things)$/;
+const NO_THING = /^(of|in|at|on|to|for|from|with|and|or|than|more|less|past|who|that|which|is|was|has|does|his|its|this|the|an?|o'clock)$/;
+export function countedIn(text) {
+  for (const part of String(text ?? '').split(/[.;:!?\u2013\u2014]+/)) {
+    const words = wordsIn(part.toLowerCase());
+    for (let i = 0; i < words.length; i += 1) {
+      const n = words[i] === 'dozen' ? 0 : NUMBERS[words[i]] ?? Number(words[i]);
+      if (!(n > 2 && n < 13)) continue;
+      for (let k = i + 1; k < words.length && k < i + 6 && !NO_THING.test(words[k]); k += 1) {
+        if (!several(words[k])) continue;
+        if (!UNSEEN.test(words[k])) return words.slice(i, k + 1).join(' ');
+        break;
+      }
+    }
+  }
+  return null;
+}
+
 // "the broom man" without his article, for "exactly one broom man".
 export const bare = (name) => String(name).replace(/^(the|a|an|my) /i, '');
 

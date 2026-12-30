@@ -114,15 +114,16 @@ export async function stopComfy() {
   endAll(started);
 }
 
-// The picture model runs in a program that ComfyUI starts. When ComfyUI falls over, that one goes on alone for a while.
-const isOrphan = (p) => p.parent === 1 && p.command.includes(`${comfyDir()}${path.sep}`);
+// The picture model runs in a program that ComfyUI starts. When ComfyUI falls over, that one goes on alone for a while. When the app itself falls
+// over, so does whoever was just writing, looking or speaking for it, and each of them holds the memory of a whole model until it is done.
+const isOrphan = (p) => p.parent === 1 && [comfyDir(), SCRIPTS].some((dir) => p.command.includes(`${dir}${path.sep}`));
 const endOrphans = async () => endAll((await programs()).filter(isOrphan).map((p) => p.pid));
 // An app that was ended hard leaves its AI engine behind, with all the memory of the video model, and nobody owns it any more, so nobody could
-// ever make room. The app writes down which one it started, and ends it when it is opened the next time.
+// ever make room. The app writes down which one it started, and ends it when it is opened the next time, with everything else that is left.
 const PID = () => path.join(dataDir(), 'comfyui.pid');
 export const leftBehind = () => fs.existsSync(PID());
 export async function endLeftovers() {
-  const pid = Number(fs.readFileSync(PID(), 'utf8'));
+  const pid = leftBehind() ? Number(fs.readFileSync(PID(), 'utf8')) : 0;
   const all = await programs();
   if (pid > 1 && all.some((p) => p.pid === pid && /\bmain\.py\b.*--offline/.test(p.command))) endAll([pid, ...familyIn(all, pid)]);
   await endOrphans();

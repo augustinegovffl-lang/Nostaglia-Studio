@@ -26,6 +26,8 @@ and prints JSON:
     uneven    how much the steps differ before and after that: 0 when all are alike, 2 when every second one is missing
     closer    how much larger everything has become since the first picture of the smooth clip, six times a second: 1 for no change, 2 for
               twice as large
+    pace      how far the liveliest tenth of the picture moves by itself, without the camera, twelve times a second, in thousandths of the
+              picture's width
 """
 import json
 import subprocess
@@ -90,14 +92,15 @@ spots = np.stack(np.meshgrid(columns, rows), axis=-1).reshape(-1, 2).astype(np.f
 spots -= spots.mean(axis=0)
 
 
-def zooms(step):
+def camera(step):
+    """How much closer the camera comes in this step, and how far every point moves by itself besides."""
     trust, by = np.ones(len(spots)), 0.0
     for _ in range(4):
         there, moved = (np.average(v, axis=0, weights=trust) for v in (spots, step))
         by = float((trust[:, None] * (spots - there) * (step - moved)).sum() / (trust * ((spots - there) ** 2).sum(axis=1)).sum())
         off = length(step - moved - by * (spots - there))
         trust = 1 / (1 + (off / max(0.3, float(np.median(off)))) ** 2)
-    return by
+    return by, off
 
 
 def unevenness(steps):
@@ -233,7 +236,12 @@ rest = [n for n in range(COUNT) if n not in gone]
 
 # ---------- The pace of somebody who walks ----------
 # How much closer everything is in every picture, once the steps are even.
-near = np.exp(np.concatenate([[0], np.cumsum([zooms(s) for s in even])])) if COUNT > 1 else np.ones(1)
+turns = [camera(s) for s in even]
+near = np.exp(np.concatenate([[0], np.cumsum([by for by, _ in turns])])) if COUNT > 1 else np.ones(1)
+# How far the liveliest tenth of the picture moves by itself, twelve times a second. The film is as fast as it was filmed there.
+lively = [float(np.sort(off)[-(len(off) // 10):].mean()) for _, off in turns]
+TWELFTH = max(1, round(job["fps"] / 12))
+pace = [round(sum(lively[n:n + TWELFTH]), 1) for n in range(0, len(lively) - TWELFTH + 1, TWELFTH)]
 # How much slower and faster than it was filmed any moment may become. At the very end the camera may nearly stand still, because it does so
 # when the next part begins. A walk that is cut off there would look like a jerk.
 SLOWEST, FASTEST, STOPS = 0.35, 2.4, 0.03
@@ -409,4 +417,4 @@ if made:
 
 closer = np.interp(filmed[::TIMES] if made else np.arange(COUNT), np.arange(COUNT), near)
 print(json.dumps({"moving": int(moving.sum()), "repeated": repeated, "drawn": len(made), "led": after, "uneven": [round(unevenness(steps), 2), round(unevenness(even), 2)],
-                  "closer": [round(float(v), 3) for v in closer[::max(1, round(job["fps"] / 6))]]}))
+                  "closer": [round(float(v), 3) for v in closer[::max(1, round(job["fps"] / 6))]], "pace": pace}))

@@ -37,7 +37,7 @@ const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- 
 - "things": every object that the scene needs, three at most, each with "what" it is and "where" it is. One or two of a kind, or a whole heap of them: the picture model can't count to three.
 - "start": what the picture shows before anything moves: who is where, doing what, with which face. One or two sentences. Everything that moves later is already there to see.
 - "action": the one movement that shows what the line says, in one sentence. One person or thing does one thing that fits into ${seconds} seconds. Only say what does happen.
-- "end": one sentence about what looks different when the movement is over.
+- "end": one sentence about what looks different when the movement is over. It is a picture that stands still, so nobody begins something new in it.
 - "size": "wide", "medium" or "close".
 - "camera": ${moves.map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.

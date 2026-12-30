@@ -60,7 +60,7 @@ Feeling: quiet, then breathless, then very warm
           line: 4, place: 'the train platform', who: ['young Josef', 'young Clara'],
           things: [{ what: 'a small folded piece of white paper', where: 'in one hand of young Josef, half in the pocket of the red coat' }],
           start: 'Young Clara looks over her shoulder at the black steam train. Behind her back, young Josef slides a small folded piece of white paper into the pocket of her long red coat and looks at her face.',
-          action: 'The small piece of paper disappears in the pocket.', end: 'Young Josef takes his hand away, and young Clara still looks at the train.',
+          action: 'The small piece of paper disappears in the pocket.', end: 'The paper is gone, and young Clara still looks at the train.',
           size: 'close', camera: 'push in', why: 'closer, because only we may see it', feeling: 'tender', sound: 'a train that leaves',
         },
         {
@@ -142,7 +142,7 @@ Feeling: lonely, then very careful, then warm
           line: 5, place: 'the phone booth', who: ['Frank'],
           things: [{ what: 'the heavy black receiver of an old phone', where: 'in one of Frank\'s hands, at his ear' }],
           start: 'Frank stands in the phone booth with the heavy black receiver of an old phone at his ear. Water drips from his green cap, his eyes are wet, and he looks out through the small wet window at the dark field.',
-          action: 'Frank closes his eyes for a moment and opens them again.', end: 'Frank smiles a little and nods.',
+          action: 'Frank closes his eyes for a moment and opens them again.', end: 'Frank smiles a little.',
           size: 'close', camera: 'still', why: 'he decides something in his face, so nothing else moves', feeling: 'touched', sound: 'soft rain on a window',
         },
         {
@@ -208,7 +208,7 @@ Feeling: calm, then eerie, then very tender
           line: 4, place: 'the museum hall', who: ['the woman in yellow', 'Arthur'],
           things: [{ what: 'a flashlight', where: 'in one of Arthur\'s hands, pointed at the floor' }],
           start: 'The woman in yellow sits on the long wooden bench in the pale blue moonlight with her hands in her lap and looks straight ahead. Far behind her in the dark stands Arthur with his flashlight pointed at the floor, and he stares at her back.',
-          action: 'The woman in yellow breathes in deeply, and her shoulders sink.', end: 'Arthur slowly lifts his flashlight.',
+          action: 'The woman in yellow breathes in deeply, and her shoulders sink.', end: 'Her shoulders hang low, and Arthur stands very still behind her.',
           size: 'medium', camera: 'push in', why: 'closer to somebody who should hang on the wall', feeling: 'longing', sound: 'a woman who sighs',
         },
         {

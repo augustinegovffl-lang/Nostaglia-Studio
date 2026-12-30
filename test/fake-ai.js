@@ -36,13 +36,14 @@ PYTHONPATH="${modules}" exec python3 "$@"
   make(path.join(modules, 'mlx_lm/sample_utils.py'), 'def make_sampler(**k): return None\n');
   make(path.join(modules, 'answer.txt'), answer);
   make(path.join(modules, 'mlx_lm/__init__.py'), fs.readFileSync(new URL('fake-gemma.py', import.meta.url), 'utf8'));
+  // The words come in where FFmpeg listens for keys. On a busy computer it would hear a "c" in them, and wait for a command for ever.
   const say = path.join(dir, 'say');
   make(say, `#!/bin/sh
 if [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; echo "Thomas              fr_FR    # Bonjour"; exit; fi
 while [ "$1" != "-o" ]; do shift; done
 fails=$(cat "${path.join(modules, 'hoarse.txt')}" 2>/dev/null || echo 0)
 if [ "$fails" -gt 0 ]; then echo $((fails - 1)) > "${path.join(modules, 'hoarse.txt')}"; echo "Speaking failed" >&2; exit 1; fi
-exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$2"
+exec ffmpeg -nostdin -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$2"
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
   process.env.SAY_PATH = say;

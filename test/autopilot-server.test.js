@@ -313,7 +313,15 @@ test('the emergency stop ends everything at once, and a person can go on where i
   now = await pilot();
   assert.deepEqual([now.jobs[0].state, now.working], ['paused', null]);
   assert.match(now.jobs[0].note, /Emergency stop/);
+  comfy.log.length = 0;
   await call('PUT', `/autopilot/jobs/${now.jobs[0].id}`, { what: 'go-on' });
+  await until(() => comfy.log.length > 0);
+  // Once more. In Manual there is a button to start again, too, and it starts nothing new by itself.
+  await call('POST', '/autopilot/emergency', {});
+  await quiet();
+  now = await call('PUT', '/autopilot/on', { on: true });
+  assert.deepEqual([now.status, now.on, now.emergency, now.settings.mode, now.jobs.length], [200, false, null, 'manual', 1]);
+  assert.equal((await call('PUT', '/autopilot/on', { on: true })).status, 409, 'without an emergency stop there is nothing to start in Manual');
   now = await until((n) => n.done.some((d) => d.title !== 'The Last Runner' || d.project !== video) && !n.jobs.length);
   assert.equal(now.emergency, null);
 });

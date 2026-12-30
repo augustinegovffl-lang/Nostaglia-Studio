@@ -234,7 +234,7 @@ Ending: Bob gets a medal made of wood, and he eats that as well
           line: 4, place: 'the bare bridge', who: ['Bob'],
           things: [{ what: 'a short piece of carved wood', where: 'in Bob\'s mouth' }, { what: 'light wood chips', where: 'on the boards around Bob' }],
           start: 'Bob sits in the middle of the bare bridge with a round belly and looks straight ahead with a perfectly calm face. A short piece of carved wood sticks out of his mouth, and light wood chips lie on the boards around him.',
-          action: 'Bob chews slowly, and the piece of wood gets shorter.', end: 'The piece of wood has disappeared in his mouth, and Bob looks straight ahead.',
+          action: 'Bob slowly chews the piece of wood shorter.', end: 'The piece of wood has disappeared in his mouth, and Bob looks straight ahead.',
           size: 'medium', camera: 'still', why: 'the joke is his calm face, so everything stands still', feeling: 'perfectly calm', sound: 'somebody who chews crunchy wood',
         },
         {
@@ -349,7 +349,7 @@ Ending: The letter is for him, a seat in reading class, because his boss had alw
           line: 7, place: 'the rainy street', who: ['Paul', 'Poppy'],
           things: [{ what: 'a white envelope with a big red seal', where: 'in one of Poppy\'s paws, up in the light of the street lamp' }, { what: 'a small red umbrella', where: 'in Poppy\'s other paw' }],
           start: 'Poppy holds the white envelope with the big red seal up into the light of the street lamp with one paw, and her small red umbrella with the other. She smiles at Paul, who sits in front of her with his beak open.',
-          action: 'Paul slowly points at himself with one wing.', end: 'Paul looks at the envelope with huge eyes, and Poppy nods.',
+          action: 'Paul slowly points at himself with one wing.', end: 'Paul looks at the envelope with huge eyes.',
           size: 'close', camera: 'push in', why: 'closer, because everything turns round in this moment', feeling: 'amazed', sound: 'soft rain',
         },
         {
@@ -688,7 +688,7 @@ Ending: He passes the rabbit, and he is the only one who looks into the camera i
           line: 5, place: 'the stadium', who: ['Rusty'],
           things: [],
           start: 'Rusty runs along the red track with his long ears flying behind him and a very sure smile. A wide white finish line is not far in front of him, and nobody else is on the track.',
-          action: 'Rusty runs and looks back over his shoulder.', end: 'Rusty grins and runs a little slower.',
+          action: 'Rusty runs and looks back over his shoulder.', end: 'Rusty still grins back over his shoulder.',
           size: 'wide', camera: 'still', why: 'he is so close to the ribbon that nobody would bet on Carl', feeling: 'very sure', sound: 'fast steps on a track',
         },
         {

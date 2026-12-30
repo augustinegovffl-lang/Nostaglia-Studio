@@ -136,9 +136,15 @@ test('what was there before stays, but not for ever', () => {
 test('words that somebody changes by hand are changed in the picture from before, as long as it is still the same one', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));
   const { id } = (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'pictures' })).body;
-  const old = otto(await finished(id));
+  let old = await finished(id);
+  let shown = old.review.scenes.map((s) => s.picture);
+  old = otto(old);
   const first = async (description) => {
-    assert.equal((await call('PUT', `/api/projects/${id}/assets/${old.id}`, { description })).status, 200);
+    const changed = await call('PUT', `/api/projects/${id}/assets/${old.id}`, { description });
+    assert.equal(changed.status, 200);
+    // Until they are painted anew, the row of all scenes shows the ones from before.
+    if (shown) assert.deepEqual(changed.body.review.scenes.map((s) => [s.picture, s.was]), shown.map((was) => [null, was]));
+    shown = null;
     comfy.log.length = 0;
     comfy.uploads.clear();
     const p = await does(id, { kind: 'pictures' });

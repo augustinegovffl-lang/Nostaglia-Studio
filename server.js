@@ -20,7 +20,7 @@ import * as budget from './src/budget.js';
 import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture, takeEarlier } from './src/assets.js';
 import { cleanSetup, deletePreset, hasPreview, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
-import { endLeftovers, engineStatus, leftBehind, stopComfy } from './src/local.js';
+import { endLeftovers, engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, filmMinutes, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes, takesNow } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
 import { earlierOf } from './src/earlier.js';
@@ -996,7 +996,7 @@ async function shutDown() {
 
 // What was begun before the app was closed goes on, and what a crash left behind is ended first.
 async function goOn() {
-  if (leftBehind()) await endLeftovers().catch(console.error);
+  await endLeftovers().catch(console.error);
   await endForgottenDrawer().catch(console.error);
   await wakeTest().catch(console.error);
   openLine();

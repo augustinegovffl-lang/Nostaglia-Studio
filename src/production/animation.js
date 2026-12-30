@@ -30,6 +30,9 @@ export const risksOf = (text) => HARD.filter(([words]) => words.test(text)).map(
 const RIDE = '(car|truck|jeep|van|bus|taxi|pickup|wagon|tractor|train|boat)';
 const CLIMBS = new RegExp(`\\b(climbs?|gets?|steps?|jumps?) (in|into|out|off)\\b[^.]*\\b${RIDE}\\b|\\b(doors?|${RIDE})\\b[^.]*\\b(climbs?|gets?|steps?|jumps?) (in|out|off)\\b`, 'i');
 const steps = (text) => (text.match(/\b(and then|then|after that|before|while|and)\b|[;,]/gi) ?? []).length + 1;
+// How many of them fit. In two seconds, two small things that a cat did one after the other became three poses with a jump between them, and its
+// face melted in each jump (the third test on the Mac). One movement in the same time went evenly.
+const room = (seconds) => (seconds < 2.6 ? 2 : seconds < 3.6 ? 3 : 4);
 
 export default {
   id: 'animation',
@@ -44,7 +47,7 @@ export default {
       if (moves[i] === false) return;
       if (howMany(action) < 3) return found.push(fault(`Nothing moves in scene ${i + 1}. Say in "action" who does what.`, { at: i }));
       const most = Math.round(LONGEST.action * Math.max(0.6, (seconds[i] ?? LONGEST.each) / LONGEST.each));
-      if (howMany(action) > most || steps(action) > 4) found.push(fault(`Too much happens in scene ${i + 1} for ${seconds[i] ?? LONGEST.each} seconds. Keep the one movement that matters most.`, { at: i }));
+      if (howMany(action) > most || steps(action) > room(seconds[i] ?? LONGEST.each)) found.push(fault(`Too much happens in scene ${i + 1} for ${seconds[i] ?? LONGEST.each} seconds. Keep the one movement that matters most.`, { at: i }));
       if (CLIMBS.test(action)) found.push(fault(`In scene ${i + 1} somebody climbs in or out, and a video model loses the door and the legs on the way. Let the scene begin when that has already happened.`, { at: i }));
       const no = action.match(NEGATIVE)?.[0] ?? end.match(NEGATIVE)?.[0];
       if (no) found.push(fault(`Scene ${i + 1} says what does not happen ("${no}"), and a video model shows exactly that. Say what happens instead.`, { at: i }));

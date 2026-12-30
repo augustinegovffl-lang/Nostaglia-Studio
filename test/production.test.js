@@ -21,7 +21,7 @@ const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { planVideo } = await import('../src/production/produce.js');
 const { default: consistency } = await import('../src/production/consistency.js');
-const { default: camera, cleanMove, cleanSize, direct, inTodaysWords, movedItself, movesInTheEdit, ranAway, standStill } = await import('../src/production/camera.js');
+const { default: camera, cleanMove, cleanSize, direct, inJerks, inTodaysWords, movedItself, movesInTheEdit, ranAway, standStill } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
 const { default: continuity, carryOn, ledger } = await import('../src/production/continuity.js');
 const { default: editor, lengthFor } = await import('../src/production/editor.js');
@@ -777,7 +777,7 @@ test('the picture model knows nobody by name, and whoever looks different is cop
 });
 
 test('"the three pigs" are three, and a crowd is painted from its words', async () => {
-  const { howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
+  const { countedIn, howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
   for (const [count, name, looks] of [
     [3, 'the three pigs'], [3, 'the big clouds', 'three big fat clouds with round faces'], [Infinity, 'the neighbours', 'an old man in a white shirt, two women in summer dresses'], [10, 'the passengers', 'about ten very different people in warm coats'], [2, 'Mom and Dad'], [2, 'the cook and the waiter'],
     [2, 'the old couple'], [4, 'The Bridge Club', 'four old ladies in cardigans'], [Infinity, 'pigeons', 'a flock of grey pigeons'], [3, 'the boys next door', 'three boys in football shirts'], [Infinity, "Grandma's cats"], [Infinity, 'the crew'], [20, 'the class', 'twenty kids in school uniforms'], [Infinity, 'the wolf pack', 'grey wolves with yellow eyes'],
@@ -787,6 +787,9 @@ test('"the three pigs" are three, and a crowd is painted from its words', async 
   assert.deepEqual([isCrowd('the neighbours'), isCrowd('the three pigs'), isCrowd('Otto')], [true, false, false]);
   assert.equal(onceEach(['Otto', 'the cook'], 'in the picture'), 'There is exactly one Otto and one cook in the picture.');
   assert.equal(onceEach(['Bruno', 'the three pigs']), 'There is exactly one Bruno. The three pigs are there just once.');
+  // The picture model can't count, so somebody has to, but only what is there to be seen.
+  for (const [text, count] of [['Three tall, blue glass vases stand on the table.', 'three tall blue glass vases'], ['Four minutes later six birds land on the roof', 'six birds'], ['Bruno. the three pigs', 'three pigs'], ['5 red balloons', '5 red balloons']]) assert.equal(countedIn(text), count);
+  for (const text of ['He pressed it eleven times, for three years', 'two vases', 'forty cats', 'three of them wait', 'At seven the lights go on', 'It was ten, and nobody came', 'three scissors', '', null]) assert.equal(countedIn(text), null, text);
 
   const { isDrawnHere, referencesFor, setRedrawn, setWritten, sheetPrompt, toRedraw } = await import('../src/assets.js');
   const project = { id: '11111111-2222-4333-8444-555555555559', story: {}, options: { look: 'cartoon' } };
@@ -1047,6 +1050,15 @@ test('coming a little closer is left to the edit, and a camera that runs away is
   assert.equal(ranAway([1, 1.5, 2], { camera: 'still', action: 'Otto walks towards the hill.' }).what, 'closer');
 });
 
+test('whoever jumps from pose to pose is noticed, and whoever moves is not', () => {
+  // Measured in clips of the video AI: a cat that turned its head in two jerks, the same cat turning it once, a walk, and hardly anything.
+  const jerky = [1, 1, 1, 1, 6, 22, 59, 44, 5, 1, 1, 1, 1, 1, 6, 39, 39, 28, 11, 1, 1, 1, 1, 1];
+  assert.equal(inJerks(jerky), 2);
+  for (const pace of [
+    [2, 1, 3, 2, 2, 2, 2, 6, 2, 2, 2, 1, 1, 2, 2, 2, 1, 2, 2], [1, 2, 3, 6, 9, 9, 9, 17, 12, 27, 24, 21, 14, 9, 28, 52, 18], [1, 1, 1, 1, 1, 40, 60, 30, 4, 1, 1, 1, 1, 1, 1], jerky.map((v) => v / 5), [], undefined,
+  ]) assert.equal(inJerks(pace), 0, JSON.stringify(pace));
+});
+
 test('one movement a scene, only in words that say what does happen', () => {
   assert.equal(motionOf(plan({ camera: 'follow', sound: 'a clink' }), { names: ['Otto'] }), 'Otto pushes a cup. The camera moves along with them. At the end, the cup lies on the floor. A clink.');
   assert.match(motionOf(plan({ camera: 'pan left' }), { firstPerson: true }), /The view slowly turns to the left/);
@@ -1060,6 +1072,11 @@ test('one movement a scene, only in words that say what does happen', () => {
   for (const action of ['Bill opens the door of the jeep and climbs out.', 'My father gets into the car and waves.', 'She steps out of the old bus.', 'Bill opens the door and steps out.']) assert.equal(climbs(action), 1, action);
   for (const action of ['She steps into the light.', 'The cat climbs into the box.', 'My hand opens the closet door further.', 'The bus rolls down the hill.']) assert.equal(climbs(action), 0, action);
   assert.equal(animation.risks([plan({ action: 'My hand opens the closet door further.' })]).length, 1);
+  // The third test on the Mac: two small things in two seconds became poses with a jump between them. The shorter a scene is, the less fits into it.
+  const much = (action, seconds) => animation.check({ seconds: [seconds] }, [plan({ action, end: 'He looks at the hill.' })]).filter((p) => /^Too much happens in scene 1 for/.test(p.text)).length;
+  assert.deepEqual([2.5, 3.2, 5].map((s) => much('Kiln lifts the pot and shakes it, and only a little dust falls out.', s)), [1, 1, 0]);
+  assert.deepEqual([2, 3].map((s) => much('Otto looks up, and his hat falls down.', s)), [1, 0]);
+  assert.equal(much('Otto pushes the cup over the edge and looks straight ahead.', 2), 0);
 });
 
 test('objects stay where they are from one scene to the next', () => {

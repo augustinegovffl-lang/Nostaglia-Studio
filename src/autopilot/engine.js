@@ -6,6 +6,7 @@
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
 import { canDraw } from '../draw.js';
+import { closeDrawer } from '../drawer.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
@@ -118,17 +119,19 @@ async function turn() {
 function goesOn() {
   if (closing || !isThere() || emergency()) return false;
   if (waiting?.awake) return true;
-  const mine = isOn() && settings().mode !== 'manual';
-  return all("SELECT origin FROM jobs WHERE state = 'waiting' AND later > ? AND coalesce(note, '') <> ?", now(), NO_PAGE).some((job) => mine || job.origin === 'person');
+  return all("SELECT origin, wants FROM jobs WHERE state = 'waiting' AND later > ? AND coalesce(note, '') <> ?", now(), NO_PAGE).some((job) => !sleeps(job));
 }
+// What the Autopilot thought up by itself only goes on while it is on, or when a person has said about just this piece that it shall. What a person
+// ordered always does.
+const alone = () => isOn() && settings().mode !== 'manual';
+export const sleeps = (job) => job.origin !== 'person' && !job.wants.anyway && !alone();
 // The next job that may be worked on, or null. What a person started themselves is made before what the Autopilot thought up, and also when
 // the Autopilot is off or has made enough for today.
 async function nextJob() {
   waiting = null;
   if (!isThere() || emergency()) return null;
-  const mine = isOn() && settings().mode !== 'manual';
-  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || canDraw()));
-  if (!ready.length && !mine) return null;
+  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => !sleeps(job) && (job.note !== NO_PAGE || canDraw()));
+  if (!ready.length && !alone()) return null;
   const mac = await macNow();
   const why = whyWait(settings(), mac);
   if (why) { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; }
@@ -234,7 +237,8 @@ async function doStep(me, step) {
   let ended = false;
   try {
     const gave = await step.does(hands);
-    if (me.halt) throw me.halt;
+    // Somebody may have pressed Pause meanwhile. What is finished stays finished all the same, or it would be made a second time afterwards.
+    if (closing) throw me.halt;
     setStep(me.id, step.id, { state: 'done', gave: gave ?? null, ended: now(), error: null });
     ended = true;
   } finally {
@@ -301,24 +305,38 @@ export function addJob({ kind, title, wants = {}, origin = 'person', experiment 
   const id = newId();
   const { place } = one('SELECT coalesce(max(place), 0) + 1 AS place FROM jobs');
   add('jobs', { id, kind, title: String(title).slice(0, 120), state: 'waiting', origin, place, project, experiment, wants, made: now() });
-  if (origin === 'person') soon();
+  if (origin === 'person') { lift(); soon(); }
   return id;
 }
 export function turnOn(on) {
-  if (on && emergency()) setSetting('emergency', null);
   setSetting('on', on === true);
   if (on) {
     note('The Autopilot was started.');
-    change("UPDATE jobs SET state = 'waiting', note = NULL WHERE state = 'paused' AND note = ?", HALTED);
-    // Somebody was so quick that the emergency stop is still ending the work. That one goes on as well, once it has ended.
-    if (doing?.halt?.text === HALTED) doing.halt = new Halt('waiting', 'Goes on where it was');
-    soon();
+    startAgain();
   } else {
     note('The Autopilot was stopped. It finishes the clip that is being made, and then it rests.');
+    for (const job of all("SELECT * FROM jobs WHERE origin <> 'person' AND state NOT IN ('done', 'stopped')")) if (job.wants.anyway) edit('jobs', job.id, { wants: { ...job.wants, anyway: false } });
     if (doing && jobOf(doing.id)?.origin === 'pilot') rests(doing, new Halt('waiting', 'Waits until you start the Autopilot again'));
   }
 }
 const HALTED = 'Emergency stop. Everything that is made so far is saved.';
+// An emergency stop holds until a person wants something again: they start it, order something new, answer a question or let a piece go on. Whoever
+// presses such a button gets what stands on it, or it would wait for ever without a word.
+const lift = () => { if (emergency()) setSetting('emergency', null); };
+// Somebody wants this piece, so it goes on, also while the Autopilot is off.
+function wanted(id) {
+  lift();
+  const { wants } = needJob(id);
+  if (!wants.anyway) edit('jobs', id, { wants: { ...wants, anyway: true } });
+}
+// Everything that the emergency stop has put aside goes on where it was.
+export function startAgain() {
+  lift();
+  for (const { id } of all("SELECT id FROM jobs WHERE state = 'paused' AND note = ?", HALTED)) { wanted(id); edit('jobs', id, { state: 'waiting', note: null }); }
+  // Somebody was so quick that the emergency stop is still ending the work. That one goes on as well, once it has ended.
+  if (doing?.halt?.text === HALTED) { wanted(doing.id); doing.halt = new Halt('waiting', 'Goes on where it was'); }
+  soon();
+}
 // Everything ends right now. This is written down first, so it also counts when the app is closed or falls over a second later.
 export async function stopEverything() {
   setSetting('emergency', { at: now() });
@@ -328,7 +346,8 @@ export async function stopEverything() {
   if (doing) rests(doing, new Halt('paused', HALTED), { atOnce: true });
   restAuto({ atOnce: true });
   await endLook();
-  if (!listRuns().some((r) => r.status === 'running' && !r.auto)) await stopComfy(); // a video that a person makes goes on
+  // A video that a person makes goes on, and so does whatever it is made with.
+  if (!listRuns().some((r) => r.status === 'running' && !r.auto)) await Promise.all([stopComfy(), closeDrawer()]);
 }
 export function pauseJob(id) {
   const job = needJob(id);
@@ -338,9 +357,10 @@ export function pauseJob(id) {
 // A job that is paused or ran into something goes on where it was.
 export function goOn(id) {
   const job = needJob(id);
-  if (emergency()) setSetting('emergency', null);
+  lift();
   if (!['paused', 'failed', 'waiting'].includes(job.state)) return;
-  if (job.step) setStep(job.id, job.step, { state: 'waiting', tries: 0, error: null });
+  wanted(id);
+  if (job.step && stepOf(job.id, job.step)?.state !== 'done') setStep(job.id, job.step, { state: 'waiting', tries: 0, error: null });
   // After the longest time somebody wants to go on all the same, so it gets that time once more.
   edit('jobs', job.id, { state: 'waiting', later: null, error: null, note: null, ended: null, worked: 0 });
   soon();
@@ -359,9 +379,10 @@ export function jobFirst(id) {
 // pick: what somebody would rather have, the text of another idea with a yes, or the number of another story with a no.
 // read: whether they looked at the others before they said yes.
 export function answer(id, { yes, words = '', pick = null, read = false, scenes = [] }) {
-  const job = needJob(id);
-  const step = kinds[job.kind]?.steps.find((s) => s.id === job.step);
-  if (job.state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
+  const step = kinds[needJob(id).kind]?.steps.find((s) => s.id === jobOf(id).step);
+  if (jobOf(id).state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
+  wanted(id);
+  const job = jobOf(id);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick, ...(read && { read: true }) }, ended: now() });
   else {

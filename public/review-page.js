@@ -117,7 +117,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       type: 'button', class: `mark ${s.state}${isOdd(s) ? ' odd' : ''}${at === s.id ? ' on' : ''}`, disabled: !s.made && s.state !== 'wrong', 'aria-pressed': at === s.id,
       'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}${isOdd(s) ? ', something seems odd' : ''}`, onclick: () => go(s.id),
     }, [
-      s.picture ? el('img', { src: s.picture, alt: '', loading: 'lazy' }) : s.moments ? el('i', { class: 'first', style: `background-image:url("${s.moments}")` }) : el('i', { class: 'first' }),
+      s.picture || s.was ? el('img', { src: s.picture ?? s.was, alt: '', loading: 'lazy', class: s.picture ? '' : 'was' }) : s.moments ? el('i', { class: 'first', style: `background-image:url("${s.moments}")` }) : el('i', { class: 'first' }),
       el('span', { class: 'n', textContent: String(i + 1) }), markOf(s) ? el('b', { textContent: markOf(s), 'aria-hidden': 'true' }) : null,
     ])),
   ]);
