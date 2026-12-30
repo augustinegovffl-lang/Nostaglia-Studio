@@ -4,9 +4,10 @@
 // heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
 import { alongFilm, facesOf, goAlong, goodSpot, movesItself } from './along.js';
 import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
+import { leadOf } from './led.js';
 import { GROUNDS, PLACES } from './sound.js';
 import { MOST_NEARER, viewKey } from './nearer.js';
-import { DOES, tell } from './you.js';
+import { bodyFor, DOES, tell } from './you.js';
 
 export { widthOf };
 export const MOST_SECONDS = 60;
@@ -109,6 +110,7 @@ export function cleanScene(s) {
   const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
   const sound = cleanSound(s.sound);
   const you = cleanYou(s.you);
+  const led = c.kind === 'led' ? cleanLed(c) : null;
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
     background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined), nearer: cleanNearer(b.nearer) })
@@ -116,7 +118,7 @@ export function cleanScene(s) {
     // The horizon can be outside of the picture when somebody looks far down or up.
     view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },
     light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1) },
-    camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
+    camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
@@ -124,6 +126,14 @@ export function cleanScene(s) {
     front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),
     ...(sound && { sound }), ...(you && { you }),
   };
+}
+
+// The way of somebody's eyes, see led.js.
+function cleanLed(c) {
+  const eyes = (Array.isArray(c.eyes) ? c.eyes : []).slice(0, MOST_SECONDS * 24 + 1).map((e) => [6, 6, 12, 180, 89, 60].map((most, i) => number(e?.[i], -most, most, 0)));
+  if (eyes.length < 2) return null;
+  const hands = (Array.isArray(c.hands) ? c.hands : []).slice(0, 8).map((h) => ({ hand: one(h?.hand, ['right', 'left'], 'right'), how: 'wave', at: number(h?.at, 0, MOST_SECONDS, 0), to: number(h?.to, 0, MOST_SECONDS, 0) })).filter((h) => h.to > h.at);
+  return only({ kind: 'led', of: id(c.of) ?? undefined, eyes, body: c.body === false ? false : undefined, hands: hands.length ? hands : undefined });
 }
 
 // How far away a part of the background stands: where its lowest point touches the ground. What goes on below the picture is at least as near as
@@ -154,6 +164,7 @@ export function planOf(video, scene) {
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
   if (along?.view) plan.things = things.map((t) => (kit[t.asset].kind === 'model' ? t : { ...t, faces: facesOf(plan, t) }));
+  if (scene.camera.kind === 'led') return scene.camera.body === false ? plan : { ...plan, you: leadOf(plan, bodyFor(plan.view)) };
   if (scene.camera.kind !== 'you') return plan;
   // What the viewer does there is played through once. What it does to the things is worked into them, so everybody who draws or hears them knows it.
   const you = tell({ ...plan, you: scene.you ?? { does: [] } });
