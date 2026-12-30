@@ -17,7 +17,7 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 export const LONG = 3.4; // metres that an ordinary small car with an open top is long
 const CAN = 0.42; // metres that a fuel can is tall, with its handle
 // Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
-const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
+const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.5 }, { id: 'near', what: 'closer' }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
 
 // Whether somebody sits in the picture of a vehicle: they were put into its seat, or somebody has shown the app their eyes in it, because they are drawn there.
 export const someoneIn = (asset) => !!(asset?.joined || asset?.eyes?.length);

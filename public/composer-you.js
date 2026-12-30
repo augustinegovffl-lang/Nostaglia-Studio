@@ -36,6 +36,7 @@ export function sentenceOf(a, name = (id) => id) {
     case 'touch': return `Lay your hand on ${to}`;
     case 'wave': return to ? `Wave to ${to}` : 'Wave';
     case 'back': return 'Take a step back';
+    case 'closer': return 'Lean closer to see better';
     case 'wait': return 'Wait a moment';
     case 'say': return 'Say your words';
     case 'out': return 'Open the door and get out of your car';
@@ -131,7 +132,7 @@ export function choicesFor(plan, list = []) {
     ['walk', 'Walk to', any ? { to: (large ?? any).id } : { to: { side: 0, far: 4 } }], ['look', 'Look at', any ? { to: any.id } : { at: 'feet' }], ['take', 'Pick up', small && { thing: small.id }],
     ['give', 'Give', large && (hands[0] ?? small?.id) && { thing: hands[0] ?? small.id, to: large.id, ...(large.kind === 'character' && { then: 'stays' }) }], ['pour', 'Fill something up', large && (hands[0] ?? small?.id) && { thing: hands[0] ?? small.id, to: (vehicle ?? large).id }], ['put', 'Put down', hands[0] && { thing: hands[0] }],
     ['touch', 'Lay your hand on', (large ?? any) && { to: (large ?? any).id }], ['wave', 'Wave', { ...((large ?? any) && { to: (large ?? any).id }) }], ['back', 'Take a step back', {}],
-    ['out', 'Get out of your car', sitsInCar(plan) && {}], ['say', 'Say your words', !list.some((a) => a.what === 'say') && {}], ['wait', 'Wait', last?.what !== 'wait' && {}],
+    ['out', 'Get out of your car', sitsInCar(plan) && {}], ['say', 'Say your words', !list.some((a) => a.what === 'say') && {}], ['closer', 'Lean closer to see better', last?.what !== 'closer' && {}], ['wait', 'Wait', last?.what !== 'wait' && {}],
   ];
   const others = [['starts', 'An engine starts', vehicle && { thing: vehicle.id }], ['drives', 'Something drives away', vehicle && drivesAway(plan, vehicle.id)], ['looks', 'Somebody looks', looker && { thing: looker.id }], ['comes', 'Something appears', any && { thing: any.id }], ['goes', 'Something disappears', any && { thing: any.id }]];
   const usable = (group) => group.filter(([, , more]) => more).map(([what, label, more]) => ({ what, label, step: { what, ...more } }));
@@ -233,6 +234,7 @@ export function youPart(ui) {
       touch: () => [some(everybody, 'On what', 'to'), hand, last(2.4), spot(a.to, 'Click where you lay your hand.')],
       wave: () => [some(everybody, 'To whom', 'to'), hand, last(2.2, 8)],
       back: () => [slider('How far', a.near ?? 1.6, [0.4, 5, 0.1], set('near', 1.6), { as: (v) => `${two(v)} m` })],
+      closer: () => [last(1.7, 8, 0.6)],
       wait: () => [last(1)],
       out: () => [last(LONG, 9.8, 3.5)],
       say: () => {
@@ -286,7 +288,7 @@ export function youPart(ui) {
 
   // How the scene begins for the viewer: they stand there, or sit in their own car, at one of its doors. When the scene goes on from the one before,
   // that is already so.
-  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
+  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: d.camera.kind === 'you' ? d.camera.much ?? 1 : 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
   function begins() {
     const { start, car } = ui.scene().composite.you ?? {};
     if (start) return car && !car.out ? el('p', { class: 'hint', textContent: 'You still sit in your car, as at the end of the scene before.' }) : null;

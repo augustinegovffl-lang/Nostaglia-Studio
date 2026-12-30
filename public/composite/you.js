@@ -34,12 +34,15 @@ const V = (list) => list.map(round);
 const gently = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
 // Everything that can be in the list, in the words of the page. things: it happens to a thing, and the viewer watches.
 export const DOES = {
-  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car',
+  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car', closer: 'Lean closer',
   starts: 'Its engine starts', drives: 'It drives away', looks: 'It looks', comes: 'It appears', goes: 'It disappears',
 };
 const PICTURE = 9 / 16; // its width for one height
 export const TIMES = { grab: 1.15, take: 2.5, hang: 1.3, given: 1.3, give: 2.3, lifted: 0.95, tipped: 1.5, laid: 1.5, put: 2.9 }; // seconds after which something has happened
 const CLOSE = 1.5; // metres from where one stands after getting out, up to which the own car is shown
+// Coming closer with the head: seconds until what follows begins, seconds to go back, and how far the upper body bends, in degrees: to the front for whoever
+// stands, and to the window for whoever sits in their car.
+const CLOSER = { first: 0.4, back: 1.2, lean: 9, tilt: 4.5, twist: -4 };
 const FEET = new Set(['walk', 'back', 'take', 'give', 'pour', 'put', 'touch']); // what nobody can do from a car
 const REACH = 0.86; // metres from the middle of the body to what a hand can take, bending over a little
 const ARM = 0.535; // from the shoulder to the wrist of an arm that is almost straight, see encounter/body.js
@@ -778,6 +781,16 @@ export function tell(plan) {
       t = from + (LONG - 0.3) * k;
       return undefined;
     },
+    // Whoever wants to see something better comes a little closer with the head, and goes back when that, or what is said meanwhile, is over.
+    closer(a) {
+      const next = queue[0];
+      const words = next?.what === 'say' && !next.runs ? next.seconds ?? 0 : 0;
+      const back = t + Math.max(a.seconds ?? 1.7, words && CLOSER.first + words + 0.2);
+      const [to, from] = seated ? [{ near: 1 }, { near: 0 }] : [{ lean: CLOSER.lean }, { lean: 0 }];
+      out.back.push({ at: round(t), ...to, over: 1.1 }, { at: round(back), ...from, over: CLOSER.back });
+      note(a, t, back + CLOSER.back - 0.6);
+      t = ['say', 'wait'].includes(next?.what) || !next ? t + CLOSER.first : back + CLOSER.back - 0.2;
+    },
     wait(a) { const long = a.seconds ?? 1; note(a, t, t + long); t += long; },
     say(a) {
       // Words for the moment in which something is filled up wait until it runs, and it runs as long as they last.
@@ -1098,7 +1111,14 @@ export function youOf(plan) {
   // In their own car they sit, until they have got out of it.
   const { car } = you;
   const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(-(you.since ?? 0) / (you.runs ?? 1)), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
-  const at0 = (t) => (ride && t < ride.until ? ride.at(t, stands(t)) : stands(t));
+  // Whoever sits there and wants to see something better bends to the window beside them, see closer above.
+  const nears = you.back.some((b) => b.near) ? (t) => tracked(you.back, t, 'near') : null;
+  const at0 = (t) => {
+    if (!ride || t >= ride.until) return stands(t);
+    const w = ride.at(t, stands(t));
+    const by = (nears?.(t) ?? 0) * (car.mirrored ? -1 : 1);
+    return by ? { ...w, tilt: w.tilt + CLOSER.tilt * RAD * by, twist: w.twist + CLOSER.twist * RAD * by } : w;
+  };
   const bent = (t) => [tracked(you.back, t, 'crouch'), tracked(you.back, t, 'lean') + (ride?.lean(t) ?? 0)];
   // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
   const lookAt = (t) => {

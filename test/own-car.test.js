@@ -44,6 +44,38 @@ const planned = (...args) => planOf(video, sceneOf(...args));
 const OUT = [{ what: 'out' }, { what: 'wait', seconds: 1 }];
 const STORY = [{ what: 'out' }, { what: 'take', thing: 't1' }, { what: 'give', thing: 't1', to: 't2' }, { what: 'back' }, { what: 'drives', thing: 't2' }];
 
+test('whoever leans closer comes nearer to the window with the head, until what they say is over, and sits as before when the scene ends', () => {
+  const WAITS = { what: 'wait', seconds: 1.5 };
+  const LEANS = [WAITS, { what: 'closer' }, { what: 'say', wait: false }, { what: 'wait', seconds: 2.1 }];
+  for (const side of ['right', 'left']) {
+    const [plan, calm] = [planned(LEANS, { side }), planned([{ ...WAITS, seconds: 1.9 }, ...LEANS.slice(2)], { side })];
+    assert.deepEqual([plan.you.seconds, plan.you.says], [calm.you.seconds, calm.you.says], 'it takes no time of its own');
+    const by = (t) => { const [a, b] = [eyesOf(plan, t), eyesOf(calm, t)]; return [a.x - b.x, a.y - b.y, a.z - b.z, a.yaw - b.yaw, a.pitch - b.pitch, a.roll - b.roll]; };
+    for (const t of [0, 1, 2.45, plan.seconds - 0.05, plan.seconds]) near(Math.max(...by(t).map(Math.abs)), 0, 0.003, `${side} at ${t}`);
+    const [x, y, z, ...turned] = by(4);
+    assert.ok(z > 0.025 && z < 0.06 && Math.abs(x) < 0.035 && Math.abs(y) < 0.015, `to the window: ${[x, y, z]}`);
+    assert.ok(Math.sign(x) === (side === 'right' ? 1 : -1) && Math.max(...turned.map(Math.abs)) < 1, `and looks where they have looked: ${turned}`);
+    // It begins and ends softly: never faster than a fifth of a metre in a second, and without any jerk.
+    const way = Array.from({ length: Math.round(plan.seconds * 50) }, (_, i) => eyesOf(plan, i / 50));
+    const fast = way.slice(1).map((e, i) => Math.hypot(e.x - way[i].x, e.y - way[i].y, e.z - way[i].z) * 50);
+    assert.ok(Math.max(...fast) < 0.2 && Math.max(...fast.slice(1).map((v, i) => Math.abs(v - fast[i]))) < 0.02, `${Math.max(...fast)}`);
+  }
+  // As long as the words last, and the scene waits until they sit as before.
+  const long = planned([WAITS, { what: 'closer' }, { what: 'say', wait: false, seconds: 3 }, { what: 'wait', seconds: 0.5 }]);
+  const quiet = planned([{ ...WAITS, seconds: 1.9 }, { what: 'say', wait: false, seconds: 3 }, { what: 'wait', seconds: 0.5 }], { seconds: long.seconds });
+  const closer = (t) => eyesOf(long, t).z - eyesOf(quiet, t).z;
+  assert.ok(closer(long.you.says + 2.9) > 0.035, `still there while they speak: ${closer(long.you.says + 2.9)}`);
+  near(closer(long.seconds), 0, 0.002, 'and back in the end');
+  // Whoever gets out then leans back first, and whoever stands there bends to the front.
+  const out = planned([WAITS, { what: 'closer' }, { what: 'out' }]);
+  const [lean, leaves] = [out.you.does.find((d) => d.what === 'closer'), out.you.car.leaves];
+  assert.ok(leaves.at >= lean.to, `${leaves.at} and ${lean.to}`);
+  const [there, still] = [[{ what: 'closer' }, { what: 'wait', seconds: 2.5 }], [{ what: 'wait', seconds: 2.9 }]].map((does) => planned(does, { car: undefined }));
+  assert.ok(eyesOf(there, 2.4).z - eyesOf(still, 2.4).z > 0.05 && Math.abs(eyesOf(there, there.seconds).z - eyesOf(still, there.seconds).z) < 0.005);
+  assert.equal(sentenceOf({ what: 'closer' }), 'Lean closer to see better');
+  assert.ok(choicesFor(planned([]), [])['You do'].some((x) => x.what === 'closer'));
+});
+
 test('the first moment is seen from the seat exactly as the background was, at either door', () => {
   for (const view of VIEWS) for (const side of ['right', 'left']) {
     const plan = planned(OUT, { view, side });

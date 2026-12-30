@@ -170,6 +170,7 @@ function handsIn(plan, name, from, to) {
     const [soon, done] = [at >= to - CUT, at < from - CUT];
     if (what === 'walk') say(where ? `The viewer walks up to ${where}.` : 'The viewer walks a few steps forward.');
     else if (what === 'back') say('The viewer takes a slow step back.');
+    else if (what === 'closer') say(`The viewer leans a little closer${begins < (leaves(plan)?.[0] ?? -Infinity) ? ' to the car window' : ''} to see better, and then leans back again.`);
     else if (what === 'look' && a.at === 'feet') say('The viewer looks down at the own shoes.');
     else if (what === 'look' && where) say(`The viewer looks at ${where}.`);
     else if (what === 'wave') say(`${hand} waves${where ? ` at ${where}` : ''} at the edge of the picture.`);
