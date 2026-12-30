@@ -229,6 +229,7 @@ async function oneOf({ made }, dir) {
 const number = (v, least, most) => { const n = Number(v); return Number.isFinite(n) ? Math.min(most, Math.max(least, n)) : null; };
 const words = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 export async function changeAsset(profileId, id, wish) {
+  await mending.get(id);
   const asset = structuredClone(needAsset(needProfile(profileId), id));
   let again = false;
   if (wish.name !== undefined) asset.name = words(wish.name, 60) || asset.name;
@@ -281,9 +282,11 @@ export const setTall = (profileId, tall) => change(profileId, (p) => { p.tall = 
 // ---------- Without its background ----------
 const MOST_STEPS = 12; // so many can be taken back
 const cutting = new Set();
+const mending = new Map(); // see mendColours. Whoever changes the same file waits until that is done, or one of the two would get lost
 // wish: {} the app does it by itself, { inside: true } also inside of it, { taken: [[x, y]] } also these places inside, { keep, away } pictures of
 // what somebody has painted over, { back: true } the step before this one, { whole: true } the whole picture again.
 export async function cutOut(profileId, id, wish = {}) {
+  await mending.get(id);
   const asset = structuredClone(needAsset(needProfile(profileId), id));
   if (asset.kind === 'model') throw fail('A 3D file has no background.');
   if (cutting.has(id)) throw fail('This one is being cut out already.', 409);
@@ -334,9 +337,13 @@ async function cutNow(asset, dir, { inside = null, taken, keep, away }) {
 
 // Older versions of the app didn't know that a picture can be saved for one certain screen, see screen-colours.js. What they cut out of such a one is duller than
 // the picture itself, and so is the copy of a photo that lay on its side. That is put right once, in every step, and was says which file each of them was before. It
-// happens only here: a video goes on showing the older one and says so, see showKit.
+// happens only here: a video goes on showing the older one and says so, see showKit. The app does it beside everything else after it was started.
 export async function mendColours() {
-  for (const { id: profile, assets = [] } of listProfiles()) for (const { id } of assets) await mendOne(profile, id).catch(console.error);
+  for (const { id: profile, assets = [] } of listProfiles()) for (const { id } of assets) {
+    mending.set(id, mendOne(profile, id).catch(console.error));
+    await mending.get(id);
+    mending.delete(id);
+  }
 }
 async function mendOne(profileId, id) {
   const asset = structuredClone(needAsset(needProfile(profileId), id));

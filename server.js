@@ -1062,9 +1062,9 @@ async function goOn() {
   await endLeftovers().catch(console.error);
   await endForgottenDrawer().catch(console.error);
   await wakeTest().catch(console.error);
-  await shelf.mendColours().catch(console.error);
   openLine();
   begin();
+  await shelf.mendColours().catch(console.error);
 }
 export function createServer() {
   const server = http.createServer((req, res) => {

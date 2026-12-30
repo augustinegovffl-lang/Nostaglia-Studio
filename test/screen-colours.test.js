@@ -214,9 +214,13 @@ test('the copy of a photo that lay on its side is put right as well, and a file 
   const video = await call('POST', '/api/composites', { title: 'A meadow', uses: [{ profile: photo.profile }], seconds: 1 });
   const other = await call('POST', '/api/composites', { title: 'A hill', uses: [{ profile: plain.profile }], seconds: 1 });
 
-  await mendColours();
+  // What somebody changes meanwhile waits for it, so nothing gets lost.
+  const mended = mendColours();
+  while (!fs.readdirSync(assetDir(photo.profile, photo.asset)).includes('upright-2.jpg')) await new Promise((r) => { setTimeout(r, 2); });
+  await call('PUT', `/api/library/${photo.profile}/files/${photo.asset}`, { name: 'My meadow' });
+  await mended;
   const [now, hill] = [await fileOf(photo), await fileOf(plain)];
-  assert.deepEqual([now.width, now.height, now.shown, now.colours, hill.shown, hill.colours], [H, W, 'upright-2.jpg', true, 'upright.jpg', true]);
+  assert.deepEqual([now.width, now.height, now.shown, now.colours, now.name, hill.shown, hill.colours], [H, W, 'upright-2.jpg', true, 'My meadow', 'upright.jpg', true]);
   const { stdout } = spawnSync(FF, ['-v', 'error', '-i', inLibrary(photo, now.shown), '-vf', `transpose=cclock,scale=${W}:${H}:flags=neighbor`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1e9 });
   near(FIELDS.map((_, i) => [...stdout.subarray((100 * W + 50 + 80 * i) * 4, (100 * W + 50 + 80 * i) * 4 + 3)]), SEEN, 5, 'after');
   const kitOf = async (one, used) => (await call('GET', `/api/projects/${one.id}`)).kit[used.asset];
