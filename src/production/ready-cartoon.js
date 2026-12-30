@@ -152,7 +152,7 @@ Feeling: in a panic, and then strangely calm
           line: 5, place: 'the bank street', who: ['Dex', 'Walter'],
           things: [{ what: 'a bulging brown money sack', where: 'on the back seat of the blue car' }],
           start: 'Dex stands on the street behind the small open blue car and pushes against its back with both paws, leaning far forward with his eyes squeezed shut. Walter sits at the steering wheel with the yellow seat belt across his belly and looks ahead. The brown money sack lies on the back seat.',
-          action: 'The blue car begins to roll, and Dex pushes with all his strength.', end: 'The blue car stands one step further down the street.',
+          action: 'Dex pushes with all his strength, and the blue car begins to roll.', end: 'The blue car stands one step further down the street.',
           size: 'wide', camera: 'still', why: 'we see how small he is behind the car, and how near the bank still is', feeling: 'desperate', sound: 'small steps on the street',
         },
         {
@@ -220,7 +220,7 @@ Feeling: scared, and then safe
           line: 2, place: 'the bedroom', who: ['Edgar'],
           things: [{ what: 'an oval old painting of an old man in the same striped nightcap', where: 'on the wall beside Edgar' }],
           start: 'Edgar floats in front of the wall and looks at an oval old painting in a golden frame. The painting shows an old man with a white moustache who wears the same blue and white striped nightcap as Edgar. A black ribbon hangs over one corner of the frame.',
-          action: 'Edgar tilts his head and pulls his nightcap straight.', end: 'Edgar\'s nightcap sits exactly like the one in the painting.',
+          action: 'Edgar slowly pulls his nightcap straight.', end: 'Edgar\'s nightcap sits exactly like the one in the painting.',
           size: 'close', camera: 'still', why: 'the two nightcaps have to be seen side by side', feeling: 'puzzled', sound: 'an old clock that ticks',
         },
         {
@@ -262,7 +262,7 @@ Feeling: scared, and then safe
           line: 8, place: 'the bedroom', who: ['Edgar', 'Mia'],
           things: [{ what: 'a small red flashlight', where: 'in Mia\'s hand' }],
           start: 'Edgar lies tucked into the small iron bed with the white blanket up to his chin and looks down over the edge. Mia lies on her belly on the wooden floor and shines a small red flashlight under the bed.',
-          action: 'Mia looks up and holds her thumb up, and Edgar closes his eyes.', end: 'Edgar sleeps with a smile, and Mia is still there.',
+          action: 'Mia holds her thumb up, and Edgar slowly closes his eyes.', end: 'Edgar sleeps with a smile, and Mia is still there.',
           size: 'wide', camera: 'pull back', why: 'we leave the two alone, and the room looks safe now', feeling: 'safe', sound: 'a small snore',
         },
       ],

@@ -1072,6 +1072,11 @@ test('one movement a scene, only in words that say what does happen', () => {
   for (const action of ['Bill opens the door of the jeep and climbs out.', 'My father gets into the car and waves.', 'She steps out of the old bus.', 'Bill opens the door and steps out.']) assert.equal(climbs(action), 1, action);
   for (const action of ['She steps into the light.', 'The cat climbs into the box.', 'My hand opens the closet door further.', 'The bus rolls down the hill.']) assert.equal(climbs(action), 0, action);
   assert.equal(animation.risks([plan({ action: 'My hand opens the closet door further.' })]).length, 1);
+  // The third test on the Mac: two small things in two seconds became poses with a jump between them. The shorter a scene is, the less fits into it.
+  const much = (action, seconds) => animation.check({ seconds: [seconds] }, [plan({ action, end: 'He looks at the hill.' })]).filter((p) => /^Too much happens in scene 1 for/.test(p.text)).length;
+  assert.deepEqual([2.5, 3.2, 5].map((s) => much('Kiln lifts the pot and shakes it, and only a little dust falls out.', s)), [1, 1, 0]);
+  assert.deepEqual([2, 3].map((s) => much('Otto looks up, and his hat falls down.', s)), [1, 0]);
+  assert.equal(much('Otto pushes the cup over the edge and looks straight ahead.', 2), 0);
 });
 
 test('objects stay where they are from one scene to the next', () => {

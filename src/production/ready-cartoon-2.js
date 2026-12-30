@@ -234,7 +234,7 @@ Ending: Bob gets a medal made of wood, and he eats that as well
           line: 4, place: 'the bare bridge', who: ['Bob'],
           things: [{ what: 'a short piece of carved wood', where: 'in Bob\'s mouth' }, { what: 'light wood chips', where: 'on the boards around Bob' }],
           start: 'Bob sits in the middle of the bare bridge with a round belly and looks straight ahead with a perfectly calm face. A short piece of carved wood sticks out of his mouth, and light wood chips lie on the boards around him.',
-          action: 'Bob chews slowly, and the piece of wood gets shorter.', end: 'The piece of wood has disappeared in his mouth, and Bob looks straight ahead.',
+          action: 'Bob slowly chews the piece of wood shorter.', end: 'The piece of wood has disappeared in his mouth, and Bob looks straight ahead.',
           size: 'medium', camera: 'still', why: 'the joke is his calm face, so everything stands still', feeling: 'perfectly calm', sound: 'somebody who chews crunchy wood',
         },
         {
