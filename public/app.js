@@ -813,8 +813,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -1299,7 +1299,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
-  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(),
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(), movements: () => openMoves('.move-test'),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};
@@ -1332,7 +1332,19 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 // One button for the three ways to animate: with one's own files, with the video AI, or both.
-$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) }));
+// at: the part of it that is shown first, as soon as it is there.
+function openMoves(at = null) {
+  const box = $('#move');
+  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
+  const found = () => { const part = box.querySelector(at); if (part?.children.length) part.scrollIntoView({ block: 'start' }); return !!part?.children.length; };
+  if (!at || found()) return;
+  const watch = new MutationObserver(() => { if (found()) watch.disconnect(); });
+  watch.observe(box, { childList: true, subtree: true });
+  box.addEventListener('close', () => watch.disconnect(), { once: true });
+}
+$('#animate').addEventListener('click', () => openMoves());
+// The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
+$('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 
 // ---------- One shot ----------
 const NAMES = {

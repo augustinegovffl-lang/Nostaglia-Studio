@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { sayYes } from './helpers.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
 const { dir, ok, over, add } = await ownLibrary(test);
@@ -246,8 +247,12 @@ test('A finished film out of own files is compared with these files, and the rep
   // Somebody has decided a few things about this film. Only one place in it is taken so far.
   start.direction = { id: 'stranded', driver: s.composite.things[0].asset, vehicle: null, fuel: null };
   saveProject(start);
-  await ok('POST', `/api/projects/${made.id}/runs`, { kind: 'video' });
-  for (let i = 0; i < 1200; i += 1) { const mine = (await ok('GET', '/api/status')).runs.find((x) => x.projectId === made.id); if (!mine || !['queued', 'running'].includes(mine.status)) { assert.ok(!mine?.error, mine?.error); break; } await new Promise((r) => { setTimeout(r, 50); }); }
+  const filmed = async () => {
+    await ok('POST', `/api/projects/${made.id}/runs`, { kind: 'video' });
+    for (let i = 0; i < 1200; i += 1) { const mine = (await ok('GET', '/api/status')).runs.find((x) => x.projectId === made.id); if (!mine || !['queued', 'running'].includes(mine.status)) { assert.ok(!mine?.error, mine?.error); return; } await new Promise((r) => { setTimeout(r, 50); }); }
+  };
+  await filmed();
+  if (await sayYes(made.id)) await filmed(); // first it shows the picture beside the originals
   const p = getProject(made.id);
   const [film] = p.exports;
   const compared = async () => nextToGiven(p, film, plannedFor(p, film));

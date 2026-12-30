@@ -215,3 +215,38 @@ test('a vehicle stands on the slope with both wheels, and it is dark below it', 
   for (let x = -2.6; x < -1.75; x += 0.02) steepest = Math.max(steepest, Math.abs(at(...seen(x, -0.12))[0] - at(...seen(x + 0.02, -0.12))[0]));
   assert.ok(steepest <= 9, `the shadow is soft at its ends too: ${steepest}`);
 });
+
+test('first a yes to the opening beside the originals, then the movement test, and nothing is filmed on the way', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
+  const now = () => ok('GET', `/api/projects/${film.id}`);
+  const over = async () => { for (;;) { const run = (await ok('GET', '/api/status')).runs.find((r) => r.projectId === film.id); if (!run || !['queued', 'running'].includes(run.status)) { assert.ok(!run?.error, run?.error); return; } await new Promise((r) => { setTimeout(r, 50); }); } };
+  assert.deepEqual((await now()).steps, { opening: false, movement: null, ready: false });
+  assert.equal((await ok('GET', `/api/projects/${(await ok('POST', '/api/composites', { title: 'Without a plan' })).id}`)).steps, null);
+  // The button on the page. It draws the first picture and asks.
+  await ok('POST', `/api/projects/${film.id}/runs`, { kind: 'pictures' });
+  await over();
+  const asked = await now();
+  assert.deepEqual(asked.asks.map((a) => [a.about, a.scene]), [['look', film.scenes[0].id]]);
+  const names = asked.asks[0].originals.map((o) => o.name);
+  assert.ok(names.includes('Cart') && names.includes('Can'), names.join());
+  assert.equal(asked.steps.opening, false);
+  // The can is found later. That it can't be seen yet is no mistake.
+  assert.deepEqual(asked.asks[0].checks.filter((x) => /Can/.test(x.text)), [{ level: 'info', text: 'Can is there already, outside of this view. You find it in a later scene.' }]);
+  // After the yes there is still no film of it.
+  await ok('POST', `/api/projects/${film.id}/approval/${asked.asks[0].id}`, { answer: 'yes' });
+  await over();
+  const agreed = await now();
+  assert.deepEqual([agreed.asks, agreed.steps, agreed.exports], [[], { opening: true, movement: null, ready: false }, []]);
+  assert.ok(!getProject(film.id).media?.[film.scenes[0].id]?.clips.length, 'nothing was filmed');
+  // The way that they keep in the movement test.
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'roadside.json'), JSON.stringify({ versions: {}, saved: { id: 'c', way: 'real' } }));
+  assert.deepEqual((await now()).steps, { opening: true, movement: 'c', ready: true });
+  // Whoever moves the vehicle afterwards is asked once more. What is only heard doesn't matter.
+  const c = structuredClone(agreed.scenes[0].composite);
+  await ok('PUT', `/api/projects/${film.id}`, { part: true, scenes: [{ id: film.scenes[0].id, composite: { ...c, sound: { ...c.sound, much: 0.3 } } }] });
+  assert.equal((await now()).steps.opening, true);
+  c.things[0].keys[0].far += 1;
+  const moved = await ok('PUT', `/api/projects/${film.id}`, { part: true, scenes: [{ id: film.scenes[0].id, composite: c }] });
+  assert.deepEqual(moved.steps, { opening: false, movement: 'c', ready: false });
+});

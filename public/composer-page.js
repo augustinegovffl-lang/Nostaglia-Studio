@@ -1080,7 +1080,8 @@ export function composerPage(box, hooks) {
     const own = project().shots?.[scene().id]?.ready;
     const asks = done && filming?.of === project().id;
     makes.hidden = busy;
-    if (settling()) { makes.replaceChildren(el('p', { textContent: 'Is this how the video should begin? Look at the whole picture first.' }), el('div', { class: 'row' }, [button('See it large', safely(seeLarge), { class: 'big primary', disabled: !engine })])); return; }
+    if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
+    if (project().direction && !project().steps?.movement) { makes.replaceChildren(...theMovement(busy)); return; }
     makes.replaceChildren(
       el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video. You see its first picture beside your originals before anything is filmed.' }),
       ...wishFor(project(), scene().id),
@@ -1093,6 +1094,25 @@ export function composerPage(box, hooks) {
       ...(asks ? filmedBy() : []),
     );
   }
+  // The first picture of a video that follows a plan: somebody sees it beside their originals and says yes to it, before anything else is made.
+  function theOpening(busy, empty) {
+    const open = (project().asks ?? []).some((a) => a.scene === scene().id);
+    return [
+      el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.' : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
+      ...wishFor(project(), scene().id),
+      el('div', { class: 'row' }, [
+        button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: 'big primary', disabled: busy || empty || !hooks.canMake() }),
+        button('See it large', safely(seeLarge), { class: 'big', disabled: !engine }),
+      ]),
+    ];
+  }
+  const theMovement = (busy) => [
+    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, made in three ways on this Mac, and you keep the best one. It costs nothing.' }),
+    el('div', { class: 'row' }, [
+      button('Go to the movement test', () => hooks.movements(), { class: 'big primary' }),
+      button('Make this scene now', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || !!project().shots?.[scene().id]?.ready || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here, without the video AI' }),
+    ]),
+  ];
   // The same scene once more, filmed by the video AI. What it takes is said before.
   function filmedBy() {
     const { why, ways, way, clips, minutes, madeUp } = filming;
@@ -1125,18 +1145,21 @@ export function composerPage(box, hooks) {
   }
 
   // ---------- A video that follows a plan ----------
-  // Which step somebody is at. Nothing moves and nothing is made before they have said yes to the opening picture: project.direction.opening.
-  function settling() { return !!project().direction && !project().direction.opening; }
+  // Which step somebody is at, see src/composite/steps.js. Nothing moves and nothing is made before they have said yes to the opening picture.
+  const stepNow = () => (!project().steps?.opening ? 1 : project().steps.movement ? 3 : 2);
+  function settling() { return !!project().direction && stepNow() === 1; }
   const STEPS = [
     ['Your pictures', 'Choose others with a click.'],
-    ['The opening picture', 'Drag them in the picture. Size, place, perspective, light, shadow and depth are on the right. Nothing moves yet.'],
-    ['The movement test', 'After your yes to the picture.'], ['The scenes, one by one', 'After the movement test.'], ['The check', 'When all scenes are there.'], ['The whole film', 'After your yes to all scenes.'],
+    ['Opening picture', 'Drag them in the picture. Size, place, perspective, light, shadow and depth are on the right. Nothing moves yet.'],
+    ['Movement test', 'The same 8 seconds, made in three ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'When all scenes are there.'], ['Whole film', 'After your yes to all scenes.'],
   ];
+  let shownStep = null;
   function drawStory() {
     const { direction } = project();
+    shownStep = direction ? stepNow() : null;
     story.hidden = !direction;
     if (!direction) { story.replaceChildren(); return; }
-    const now = settling() ? 1 : 2;
+    const now = stepNow();
     story.replaceChildren(
       el('ol', { class: 'story-steps' }, STEPS.map(([name, says], i) => {
         const inside = [el('span', { class: 'story-n', textContent: i < now ? '✓' : i + 1 }), el('span', { textContent: name })];
@@ -1252,7 +1275,15 @@ export function composerPage(box, hooks) {
       draw();
     },
     // Only what the work on it has changed.
-    refresh() { drawMakes(); parts.querySelector('[data-part=versions]')?.replaceWith(versions()); speaker(); const now = project().shots?.[scene().id]?.voice?.url ?? null; if (now !== heardVoice) { heardVoice = now; if (refit()) draw(); soonHeard(); } },
+    refresh() {
+      // A yes, or a change after it, leads to another step, and there other things can be done. Whoever is sliding or typing right now is left alone.
+      if (project().direction && shownStep !== stepNow()) { drawStory(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
+      drawMakes();
+      parts.querySelector('[data-part=versions]')?.replaceWith(versions());
+      speaker();
+      const now = project().shots?.[scene().id]?.voice?.url ?? null;
+      if (now !== heardVoice) { heardVoice = now; if (refit()) draw(); soonHeard(); }
+    },
     openScene(id) { if (project().scenes.some((s) => s.id === id)) { sceneId = id; t = 0; chosen = null; draw(); } box.scrollIntoView({ block: 'start' }); },
     close,
     // For tests: what is on screen now.

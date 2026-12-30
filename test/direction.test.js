@@ -79,7 +79,7 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
-    ['ending', () => change(film(), 2, (c) => { c.seconds = 10; c.you.does = c.you.does.filter((d) => d.id !== 'i'); }), /The empty sunset should stay for three/],
+    ['ending', () => change(film(), 2, (c) => { c.seconds = 6.5; c.you.does = c.you.does.filter((d) => d.id !== 'i'); }), /The empty sunset should stay for three/, ['long']],
     ['same', () => { const p = film(); p.kit.other = flat('other', 'Somebody else', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)] }); return change(p, 1, (c) => { c.things.push(thing('t8', 'other', 'Somebody else', -4, 12, 1.9)); }); }, /there is Somebody else as well as Pip in the Rover/, ['joins']],
   ];
   const kept = rulesOf(film());

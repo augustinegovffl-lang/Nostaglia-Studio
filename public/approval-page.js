@@ -5,6 +5,9 @@ import { labelOf, sideBySide } from './side-by-side.js';
 
 const QUESTION = { look: 'Is this how it should look?' };
 const NAMES = { look: { yes: 'Yes, film it', no: 'No', change: 'Change something' } };
+// The first picture of a video that follows a plan is its opening. After a yes to it nothing is filmed yet, see src/composite/steps.js.
+const opens = (ask, { direction, scenes }) => ask.about === 'look' && !!direction && scenes[0]?.id === ask.scene;
+const OPENING = { question: 'Is this how the video should begin?', names: { ...NAMES.look, yes: 'Yes, this is the opening' } };
 
 // What was done with every piece, in plain words.
 export const whatWasDone = (pieces) => pieces.map((p) => el('div', { class: 'piece' }, [
@@ -42,7 +45,8 @@ export function asksPanel(box, hooks) {
       box.replaceChildren(
         ...(asks.length > 1 ? [el('p', { class: 'hint', textContent: `${asks.length} pictures wait for you. This is the first of them.` })] : []),
         sideBySide({
-          ...ask, question: `${scenes}${QUESTION[ask.about] ?? 'Is this right?'}`, says: [ask.says, 'Nothing is filmed before your yes.'], names: NAMES[ask.about], onAnswer: answer(ask),
+          ...ask, question: opens(ask, hooks.project()) ? OPENING.question : `${scenes}${QUESTION[ask.about] ?? 'Is this right?'}`, says: [ask.says, 'Nothing is filmed before your yes.'],
+          names: opens(ask, hooks.project()) ? OPENING.names : NAMES[ask.about], onAnswer: answer(ask),
           more: [el('details', { class: 'pieces' }, [el('summary', { textContent: 'What the app did with each of them' }), ...whatWasDone(ask.pieces ?? [])])],
         }),
       );

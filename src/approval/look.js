@@ -154,8 +154,11 @@ export function oddIn(project, scene) {
   const plan = planOf(project, cleanScene(scene.composite));
   const { never } = momentsOf(plan);
   const { found } = checkPlan(plan, { aspect: ASPECT, height: FILM.height });
+  // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js.
+  const later = project.direction ? plan.things.find((x) => x.asset === project.direction.fuel)?.name : null;
   return [
-    ...never.map((name) => ({ level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
+    ...never.map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
+      : { level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
     ...found.filter((f) => ['soft', 'floating', 'sinking', 'collision'].includes(f.kind) && f.at < 0.5 && f.bad >= 0.3).slice(0, 3).map((f) => ({ level: 'warn', text: f.text })),
   ];
 }
