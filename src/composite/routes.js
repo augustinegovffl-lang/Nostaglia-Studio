@@ -9,7 +9,7 @@ import * as store from '../storage.js';
 import { needProfile } from '../library.js';
 import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
 import { cameraFor, followFilm } from './follow.js';
-import { createMeeting } from './meeting.js';
+import { createMeeting, someoneIn } from './meeting.js';
 import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
 import { capAgain } from '../../public/composite/cap.js';
@@ -53,6 +53,8 @@ const CHANGES = {
     const now = bringAsset(project, before.from.id, body.asset, { again: true });
     // When more or less of it is seen now, its cap stays at the same spot of it.
     for (const { composite } of project.scenes) for (const t of composite.things) if (t.asset === body.asset && t.cap) t.cap = capAgain(t.cap, before, now);
+    // Somebody is drawn in the vehicle already, and now the app knows where their eyes are.
+    if (project.direction && !project.direction.driver && project.direction.vehicle === body.asset && someoneIn(now)) project.direction.driver = body.asset;
     return {};
   },
   // Another file of the same character at the same place, for example another movement.

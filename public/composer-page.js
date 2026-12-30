@@ -1134,12 +1134,19 @@ export function composerPage(box, hooks) {
   function theOpening(busy, empty) {
     const open = (project().asks ?? []).some((a) => a.scene === scene().id);
     // You look into their eyes when you see them, and at the end they glance at you. So the app has to know where the eyes are before the first yes.
-    const [who, both] = [c().things.find((x) => x.asset === project().direction?.driver), kit(project().direction?.driver)];
-    const eyes = !open && who && both?.kind === 'picture' && !both.eyes?.length;
+    // Nobody was put into the vehicle: then somebody may be drawn in it already, and only the person at the screen knows that.
+    const { driver, vehicle } = project().direction ?? {};
+    const [who, both] = [c().things.find((x) => x.asset === (driver ?? vehicle)), kit(driver ?? vehicle)];
+    const none = !open && who && both?.kind === 'picture' && !both.eyes?.length;
+    const eyes = none && driver;
     return [
       el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.'
-        : eyes ? 'First show the app where the eyes are, with one click on each pupil. You look into them, and at the end they glance at you once. The picture stays as it is.'
+        : eyes ? 'First show the app where the eyes are, with one click on each pupil that can be seen. You look into them, and at the end they glance at you once. The picture stays as it is.'
           : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
+      ...(none && !eyes ? [el('div', { class: 'row' }, [
+        el('span', { class: 'hint', textContent: 'Does somebody sit in this picture already? Then show the app where the eyes are, with one click on each pupil that can be seen. You look into them, and at the end they glance at you once.' }),
+        button('Mark the eyes', findItsEyes(who, both, { opens: false }), { class: 'quiet', disabled: busy }),
+      ])] : []),
       ...(eyes ? [] : capToSee()),
       ...wishFor(project(), scene().id),
       el('div', { class: 'row' }, [

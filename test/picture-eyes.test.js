@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { alike, anyEye, drawEyes, truthOf } from './eye-shapes.js';
+import { alike, anyEye, drawEyes, sideEye, truthOf } from './eye-shapes.js';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
@@ -48,6 +48,19 @@ test('one click on the pupil is enough: eyes of all sorts are found, with their 
   }
   // Very small, very noisy or grey ones on grey skin can go wrong. For those there are lines to move.
   assert.ok(wrong.length <= 2, `wrong: ${wrong}`);
+});
+
+test('in a face seen from the side the iris lies in a corner, and one click on it is enough there too', () => {
+  const wrong = [];
+  const some = Array.from({ length: 16 }, (_, i) => 2001 + i);
+  for (const n of some) {
+    const { scene, truth, click } = sideEye(n);
+    const pixels = drawEyes(scene);
+    const eye = clickOn(pixels, ...click);
+    const right = eye && alike(eye, pixels, truth) > 0.8 && Math.hypot(eye.x * pixels.width - truth.x, eye.y * pixels.height - truth.y) < 0.45 * truth.r && Math.abs(((eye.rx + eye.ry) * pixels.height) / (truth.r + truth.tall) - 1) < 0.35;
+    if (!right) wrong.push(n);
+  }
+  assert.ok(wrong.length <= 3, `wrong: ${wrong}`);
 });
 
 test('sleepy eyes: the lid cuts the iris, and the line goes on behind it', () => {
@@ -104,6 +117,50 @@ test('without a look not one point changes, and with one the iris is there and t
   const [a, b] = eyesAtTime({ keys: [{ t: 0, x: 1, y: 0 }] }, list, 1);
   near(Math.atan2(a.y, a.x) * (180 / Math.PI), Math.atan2(b.y, b.x) * (180 / Math.PI), 9);
   assert.ok(lookOf(list, 400 / 600).x < -0.15, 'the picture itself looks to the left');
+});
+
+// The eye in numbers, exactly as it was drawn, so that only what is made of it counts.
+function exactly({ x: ex, y: ey }, pixels, truth) {
+  const reach = truth.reach * 1.1;
+  let [n, sx, sy] = [0, 0, 0];
+  for (let y = ey - reach; y <= ey + reach; y += reach / 60) for (let x = ex - reach; x <= ex + reach; x += reach / 60) if (truth.open(x, y)) { n += 1; sx += x; sy += y; }
+  const [mx, my] = [sx / n, sy / n];
+  const edge = Array.from({ length: 96 }, (_, k) => { const a = Math.PI + (k / 48) * Math.PI; let q = reach * 1.5; while (q > 0 && !truth.open(mx + Math.cos(a) * q, my + Math.sin(a) * q)) q -= 0.1; return [(mx + Math.cos(a) * q - truth.x) / pixels.height, (my + Math.sin(a) * q - truth.y) / pixels.height]; });
+  return { x: truth.x / pixels.width, y: truth.y / pixels.height, rx: truth.r / pixels.height, ry: truth.tall / pixels.height, edge, right: 48 };
+}
+test('an iris that a lid or the outline cuts off is whole when it looks elsewhere, as if it had been drawn there, with one pupil', () => {
+  const off = [];
+  for (const [made, x] of [...[1, 2, 3, 5, 7, 9, 10, 12, 14, 17].map((n) => [sideEye(n), 0]), ...[3, 8, 14, 27].map((n) => [anyEye(n), 0.8])]) {
+    const { scene, truth } = made;
+    const pixels = drawEyes({ ...scene, noise: 0 });
+    const { width, height } = pixels;
+    const eye = exactly(scene.eyes[0], pixels, truth);
+    const pieces = piecesOf(pixels, [eye]);
+    const [now] = eyesAtTime({ keys: [{ t: 0, x, y: 0 }] }, [eye], 1, { aspect: width / height });
+    // The same eye with its iris at that place from the start.
+    const lean = ((scene.eyes[0].lean ?? 0) * Math.PI) / 180;
+    const [gx, gy] = [now.x * height, now.y * height];
+    const { iris } = scene.eyes[0];
+    const want = drawEyes({ ...scene, noise: 0, eyes: [{ ...scene.eyes[0], iris: { ...iris, x: iris.x + gx * Math.cos(lean) + gy * Math.sin(lean), y: iris.y - gx * Math.sin(lean) + gy * Math.cos(lean) } }] });
+    let [sum, many, same] = [0, 0, 0];
+    const reach = truth.reach * 1.2;
+    for (let py = Math.floor(scene.eyes[0].y - reach); py < scene.eyes[0].y + reach; py += 1) for (let px = Math.floor(scene.eyes[0].x - reach); px < scene.eyes[0].x + reach; px += 1) {
+      const k = (py * width + px) * 4;
+      const before = [0, 1, 2].map((q) => pixels.data[k + q] / 255);
+      const after = eyeColour(pieces, 0, now, (px + 0.5 - truth.x) / height, (py + 0.5 - truth.y) / height, before);
+      // White that the iris neither leaves nor covers stays point by point as it was drawn.
+      const away = (ox, oy) => Math.hypot((px + 0.5 - truth.x - ox) / truth.r, (py + 0.5 - truth.y - oy) / truth.tall) > 1.8;
+      if (away(0, 0) && away(gx, gy)) { assert.deepEqual(after, before); same += 1; }
+      if (!truth.open(px + 0.5, py + 0.5)) continue;
+      many += 1;
+      sum += [0, 1, 2].reduce((v, q) => v + Math.abs(after[q] * 255 - want.data[k + q]), 0) / 3;
+    }
+    assert.ok(same > 0);
+    off.push(sum / many);
+  }
+  // Most of what is left is the edge of an iris that isn't exactly round.
+  assert.ok(Math.max(...off) < 14, `off by ${off.map((v) => v.toFixed(1))}`);
+  assert.ok(off.reduce((a, b) => a + b, 0) / off.length < 7.5, `off by ${off.map((v) => v.toFixed(1))}`);
 });
 
 test('they jump to a new place, close and open again, and blink now and then', () => {

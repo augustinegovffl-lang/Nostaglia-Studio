@@ -17,7 +17,9 @@ const { givenIn } = await import('../src/sight/given.js');
 const { layersFor } = await import('../src/shelf.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { eyesSeen, isTurned, pointsAt, turnedPart } = await import('../public/composite/seen.js');
-const { layersIn, seenFrom, staysTurned, towards } = await import('../public/composite/towards.js');
+const { driveOf } = await import('../public/composite/drive.js');
+const { viewKey } = await import('../public/composite/nearer.js');
+const { layersIn, seenFrom, towards } = await import('../public/composite/towards.js');
 const { pointsAboard, toWhole } = await import('../public/composite/aboard.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const skip = BROWSER ? false : 'needs a browser without a window';
@@ -44,8 +46,11 @@ const bring = async (file, to) => {
 };
 
 const within = (x, y, a, b, c, d) => x > a && x < c && y > b && y < d;
-// The cart: a door whose edge is at 150, a bonnet before it and a bed behind it, two wheels, and a thin post that stands right before the face of whoever sits in it.
-const CART = paint(600, 330, (x, y) => ([130, 470].some((c) => Math.hypot(x - c, y - 250) < 50) ? [30, 30, 34, 255]
+// The cart: a door whose edge is at 150, a bonnet before it and a bed behind it, two wheels, a thin post that stands right before the face of whoever sits in it, and
+// the back of their seat.
+const WHEELS = [[130, 250, 50], [470, 250, 50]];
+const SEAT = [232, 74, 241, 152];
+const CART = paint(600, 330, (x, y) => (WHEELS.some(([a, b, r]) => Math.hypot(x - a, y - b) < r) ? [30, 30, 34, 255] : within(x, y, ...SEAT) ? [150, 84, 36, 255]
   : within(x, y, 200, 150, 380, 240) || within(x, y, 380, 110, 570, 240) || within(x, y, 30, 120, 200, 240) ? [40, 150, 70, 255] : within(x, y, 306, 20, 312, 152) ? [20, 90, 40, 255] : null));
 // The figure: a round head with two eyes and three dots, and a body.
 const DOTS = { left: [48, 62, [40, 60, 220]], right: [112, 62, [230, 210, 30]], chin: [80, 98, [220, 30, 190]] };
@@ -103,22 +108,10 @@ test('in front of them nobody is turned, and from the side their face is never s
     const out = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]];
     const left = Math.acos(dot(out, from(side, high, 1))) / RAD;
     assert.ok(left < 27.5 && by > 0, `from ${side}, ${high} they are seen from ${left} degrees at the side`);
-    // As far as only half of the way, and not at all.
-    const half = towards(flat, from(side, high), 0.5);
-    near(half.by, by / 2, 1e-9); assert.equal(towards(flat, from(side, high), 0).by, 0);
   }
   // Through its back a picture is seen the other way round, and it is the same there.
   const [front, back] = [towards(flat, from(50, 10)), towards(flat, from(130, 10))];
   near(back.by, front.by, 1e-9); near(back.right[0], front.right[0], 1e-9); near(back.right[2], -front.right[2], 1e-9);
-});
-
-test('as soon as it drives they are as they are in the picture, and they get there softly', () => {
-  assert.equal(staysTurned({}, 5), 1);
-  const drive = (begins) => ({ from: begins + 0.5, engine: begins, line: [[0, 4, 0], [12, 6, 0], [30, 9, 1]], axles: [{ x: -1, y: 0, r: 0.3 }, { x: 1, y: 0, r: 0.3 }] });
-  const all = Array.from({ length: 41 }, (_, i) => staysTurned({ drive: drive(2) }, i / 10));
-  assert.ok(all[0] === 1 && all[8] === 1 && all[20] === 0 && all[40] === 0, all.join());
-  assert.ok(all.every((v, i) => !i || (v <= all[i - 1] && all[i - 1] - v < 0.13)), all.join());
-  assert.equal(staysTurned({ drive: drive(0.3) }, 0), 1, 'a scene that begins like that goes on from the one before');
 });
 
 test('both files are found again in the picture of the two, however they were put together', () => {
@@ -145,7 +138,8 @@ function middleOf(pixels, [r, g, b]) {
   return n ? { x: x / n / w, y: y / n / h, n } : null;
 }
 
-test('seen from beside the vehicle the face is as it was drawn, what stands before it stays before it, and not one point of the vehicle moves', { skip }, async () => {
+// A video with the two of them in one picture, with the eyes marked as somebody does it. of: where a point of either is in that picture.
+async function besideThem(more) {
   const { both } = together(PLACE);
   const [cart, figure] = [await bring(saved('cart.png', CART), { type: 'vehicle' }), await bring(saved('figure.png', FIGURE), { type: 'character' })];
   const joined = await bring(saved('both.png', both), { profile: cart.profile });
@@ -157,14 +151,17 @@ test('seen from beside the vehicle the face is as it was drawn, what stands befo
     return { x, y, rx: (5.4 * 0.88) / 300, ry: (3.6 * 0.88) / 300, edge: [...line(Math.PI, 0), ...line(0, -Math.PI).slice(1, -1)], right: 8 };
   });
   await call('PUT', `/api/library/${cart.profile}/files/${joined.asset}`, { joined: { who: figure, in: cart, ...PLACE }, eyes });
-  const made = await call('POST', '/api/composites', { title: 'Beside the cart', uses: [{ profile: cart.profile, asset: joined.asset }], seconds: 4 });
+  const made = await call('POST', '/api/composites', { title: 'Beside the cart', uses: [{ profile: cart.profile, asset: joined.asset }], seconds: 4, ...more });
   const project = getProject(made.id);
   const kit = project.kit[joined.asset];
   assert.deepEqual(Object.keys(kit.layers), ['who', 'in']);
   assert.ok(Object.values(kit.layers).every(({ file }) => fs.existsSync(path.join(projectDir(project.id), 'kit', joined.asset, file))));
   assert.deepEqual([kit.layers.who.width, kit.layers.who.height, kit.eyes.length], [160, 300, 2]);
+  return { project, scene: project.scenes[0], joined, kit, of };
+}
 
-  const scene = project.scenes[0];
+test('seen from beside the vehicle the face is as it was drawn, what stands before it stays before it, and not one point of the vehicle moves', { skip }, async () => {
+  const { project, scene, joined, kit, of } = await besideThem();
   const seen = async (yaw, { layers = true, eyes: look } = {}) => {
     const things = [{ ...scene.composite.things[0], tall: 1.8, turn: undefined, sway: undefined, keys: [{ t: 0, side: 0.1, far: 2.5 }], yaw, shadow: false, look: { asIs: true }, ...(look && { eyes: look }) }];
     scene.composite = cleanScene({ ...scene.composite, background: { colour: '#c9ced6' }, view: { horizon: 0.42, eye: 1.5, fov: 60 }, things });
@@ -228,6 +225,83 @@ test('seen from beside the vehicle the face is as it was drawn, what stands befo
   assert.ok(one.at.length > 1 && one.at.every(([, corners, front]) => corners && front.length === 1), JSON.stringify(one.at));
   scene.composite.things[0].yaw = 5;
   assert.ok(givenIn(project, [{ scene, from: 0, to: 2 }]).all[0].at.every(([, , front]) => !front.length));
+});
+
+test('while the engine runs and when it drives off they stay turned, go up and down with it, and never come out behind their own seat', { skip }, async () => {
+  const background = await bring(saved('grey.png', paint(540, 960, (x, y) => (y < 400 ? [150, 160, 180, 255] : [96, 104, 92, 255]))), { type: 'place' });
+  const { project, scene, kit, of } = await besideThem({ background });
+  kit.wheels = WHEELS.map(([x, y, r]) => { const [[a, b], [, c]] = [of.cart([x, y]), of.cart([x, y + r])]; return { x: a, y: b, r: c - b }; });
+  const { id } = scene.composite.things[0];
+  scene.composite = cleanScene({
+    ...scene.composite, view: { horizon: 0.42, eye: 1.5, fov: 60 }, camera: { kind: 'you' },
+    you: { start: { side: -1.7, far: 2.6, turn: 48 }, does: [{ id: 'a1', what: 'wait', seconds: 1.5 }, { id: 'a2', what: 'starts', thing: id }, { id: 'a3', what: 'wait', seconds: 1 }, { id: 'a4', what: 'drives', thing: id, way: 'road' }, { id: 'a5', what: 'wait', seconds: 1 }] },
+    things: [{ ...scene.composite.things[0], tall: 1.8, turn: undefined, sway: undefined, yaw: undefined, keys: [{ t: 0, side: 0, far: 4 }], shadow: false, look: { asIs: true } }],
+  });
+  project.kit[scene.composite.background.asset].road = { line: [[-6, 4, 0], [0, 4, 0], [3, 4.1, 0.1], [7, 4.8, 0.3], [14, 7, 0.8]], wide: 3, of: viewKey(scene.composite) };
+  const plan = planOf(project, scene.composite);
+  assert.deepEqual(plan.you.problems, []);
+  scene.composite.seconds = Math.ceil(plan.you.seconds);
+  const [thing] = plan.things;
+  const { begins } = driveOf(thing.drive);
+  const { from } = thing.drive;
+  const { layers } = kit;
+  const seen = async (t, { turned = true, eyes } = {}) => {
+    const file = path.join(dir, `drives-${t}-${turned}-${eyes ? 'look' : ''}.png`);
+    if (!turned) delete kit.layers;
+    scene.composite.things[0].eyes = eyes;
+    await stillAt(project, t, file, { width: w, height: h, sceneId: scene.id, only: 'things' });
+    kit.layers = layers;
+    return read(file);
+  };
+  const dots = Object.values(DOTS).map(([x, y]) => of.figure([x, y]));
+  const shape = ([a, b, c]) => Math.hypot(a.x - b.x, ((a.y - b.y) * h) / w) / Math.hypot((a.x + b.x) / 2 - c.x, (((a.y + b.y) / 2 - c.y) * h) / w);
+  const drawn = (DOTS.right[0] - DOTS.left[0]) / (DOTS.chin[1] - DOTS.left[1]);
+  const shapes = [];
+  for (const t of [begins - 0.1, begins + 0.1, begins + 0.7, from + 0.6, from + 1.2, from + 2.4].map((v) => Math.round(v * 100) / 100)) {
+    const pixels = await seen(t);
+    const is = Object.values(DOTS).map((d) => middleOf(pixels, d[2]));
+    pointsAt(plan, thing, t, dots, w / h, { seated: true }).forEach((p, i) => { near(is[i].x * w, p.x * w, 0.8, `at ${t} s across ${i}`); near(is[i].y * h, p.y * h, 0.8, `at ${t} s down ${i}`); });
+    shapes.push(shape(is) / drawn);
+    // Nothing of their grey clothes is seen on the other side of the back of their seat.
+    const [top, low] = pointsAt(plan, thing, t, [[SEAT[0], SEAT[1]], [SEAT[0], SEAT[3]]].map(of.cart), w / h).map((p) => [p.x * w, p.y * h]);
+    const behind = (x, y) => y > top[1] && x < top[0] + ((low[0] - top[0]) * (y - top[1])) / (low[1] - top[1]);
+    let [beyond, clothes] = [0, 0];
+    for (let i = 0; i < w * h; i += 1) {
+      const k = i * 4;
+      if (Math.max(Math.abs(pixels[k] - 120), Math.abs(pixels[k + 1] - 120), Math.abs(pixels[k + 2] - 132)) > 14) continue;
+      clothes += 1;
+      const [x, y] = [(i % w) + 0.5, Math.floor(i / w) + 0.5];
+      if (y < low[1] && behind(x, y)) beyond += 1;
+    }
+    assert.ok(clothes > 5000 && beyond === 0, `at ${t} s ${beyond} of ${clothes} points of their clothes are behind their seat`);
+    // And there is no hole in them, also not where the post is before the line between their head and their shoulders.
+    const own = [];
+    for (let y = 8; y < 170; y += 2) for (let x = 40; x < 134; x += 2) if (FIGURE.data[(y * FIGURE.width + x) * 4 + 3] && [[-3, 0], [3, 0], [0, -3], [0, 3]].every(([a, b]) => FIGURE.data[((y + b) * FIGURE.width + x + a) * 4 + 3])) own.push([x, y]);
+    const holes = pointsAt(plan, thing, t, own.map(of.figure), w / h, { seated: true }).map((p) => [p.x * w, p.y * h]).filter(([x, y]) => !behind(x - 1, y) && !pixels[(Math.floor(y) * w + Math.floor(x)) * 4 + 3]).length;
+    assert.ok(own.length > 2000 && !holes, `at ${t} s ${holes} of ${own.length} points of them are missing`);
+  }
+  assert.ok(Math.min(...shapes) > 0.88 && Math.max(...shapes) < 1.08 && Math.max(...shapes.map((v, i) => (i ? Math.abs(v - shapes[i - 1]) : 0))) < 0.03, `the face stays as it was drawn: ${shapes.map((v) => v.toFixed(3))}`);
+  // Not one point of the vehicle is anywhere else because of that, and nobody who stays flat keeps their face there.
+  for (const t of [begins + 0.7, from + 1.2].map((v) => Math.round(v * 100) / 100)) {
+    const [now, flat] = [await seen(t), await seen(t, { turned: false })];
+    let [green, moved] = [0, 0];
+    for (let k = 0; k < now.length; k += 4) if (flat[k + 1] > 1.6 * flat[k] && flat[k + 1] > 1.6 * flat[k + 2]) { green += 1; if (Math.max(...[0, 1, 2].map((c) => Math.abs(now[k + c] - flat[k + c]))) > 12) moved += 1; }
+    assert.ok(green > 20000 && moved < 0.006 * green, `at ${t} s ${moved} of ${green} points of the vehicle`); // those are its soft edges before them
+    const squeezed = shape(Object.values(DOTS).map((d) => middleOf(flat, d[2]))) / drawn;
+    assert.ok(squeezed < 0.72, `at ${t} s a flat picture is squeezed: ${squeezed}`);
+    // They can look at the viewer then, and only their eyes change.
+    const aside = await seen(t, { eyes: { keys: [{ t: 0, x: 1, y: 0 }] } });
+    const [pupils, corners] = [0, 10.5].map((more) => pointsAt(plan, thing, t, PUPILS.map(([x, y]) => of.figure([x + more, y])), w / h, { seated: true }));
+    const wide = pupils.map((p, i) => 1.15 * Math.hypot((corners[i].x - p.x) * w, (corners[i].y - p.y) * h) + 1.5);
+    let changed = 0;
+    for (let i = 0; i < w * h; i += 1) {
+      const k = i * 4;
+      if (Math.max(...[0, 1, 2].map((c) => Math.abs(now[k + c] - aside[k + c]))) < 12) continue;
+      changed += 1;
+      assert.ok(pupils.some((p, n) => Math.hypot((i % w) + 0.5 - p.x * w, Math.floor(i / w) + 0.5 - p.y * h) < wide[n]), `at ${t} s a point beside the eyes has changed: ${i % w}, ${Math.floor(i / w)}`);
+    }
+    assert.ok(changed > 20, `at ${t} s ${changed} points of the eyes`);
+  }
 });
 
 test('an older video gets the two files when they are still in the library, and without them, or with another one, nobody is turned', { skip }, async () => {

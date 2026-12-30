@@ -5,7 +5,7 @@ export const chance = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x
 
 // One eye. a, b: half of its width and height. lean: how it is turned, in degrees. upper, lower: how far the lids come down and up, as parts of b (0: not at
 // all). iris: { x, y, r, tall } from the middle of the eye. line: how thick its outline is. rim: the same for the iris. shine: { x, y, r } in the iris.
-export function drawEyes({ width, height, skin = '#e0ac7e', eyes, blur = 0, noise = 0, seed = 1, shade = 0 }) {
+export function drawEyes({ width, height, skin = '#e0ac7e', eyes, blur = 0, noise = 0, seed = 1, shade = 0, front = null }) {
   const sum = new Float32Array(width * height * 3);
   const base = rgb(skin);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (const c of [0, 1, 2]) sum[(y * width + x) * 3 + c] = base[c] * (1 - shade * (y / height));
@@ -24,12 +24,32 @@ export function drawEyes({ width, height, skin = '#e0ac7e', eyes, blur = 0, nois
       for (const c of [0, 1, 2]) sum[at + c] = mean[c];
     }
   }
-  let from = sum;
-  for (let n = 0; n < blur; n += 1) for (const by of [3, width * 3]) { const to = Float32Array.from(from); for (let k = by; k < from.length - by; k += 1) to[k] = (from[k - by] + 2 * from[k] + from[k + by]) / 4; from = to; }
+  const there = new Float32Array(width * height).fill(1);
+  if (front) headOf(front, eyes[0], { width, height, sum, there });
+  const soft = (list, n) => { let from = list; for (let q = 0; q < blur; q += 1) for (const by of [n, width * n]) { const to = Float32Array.from(from); for (let k = by; k < from.length - by; k += 1) to[k] = (from[k - by] + 2 * from[k] + from[k + by]) / 4; from = to; } return from; };
+  const from = soft(sum, 3);
+  const seen = front ? soft(there, 1) : there;
   const dice = chance(seed);
   const data = new Uint8ClampedArray(width * height * 4);
-  for (let k = 0; k < width * height; k += 1) { const off = noise * (dice() + dice() - 1); for (const c of [0, 1, 2]) data[k * 4 + c] = from[k * 3 + c] + off; data[k * 4 + 3] = 255; }
+  for (let k = 0; k < width * height; k += 1) { const off = noise * (dice() + dice() - 1); for (const c of [0, 1, 2]) data[k * 4 + c] = from[k * 3 + c] + off; data[k * 4 + 3] = Math.round(255 * seen[k]); }
   return { data, width, height };
+}
+// In front of an eye that is seen from the side the head ends: a line goes up from its front corner, the forehead, and another one goes on ahead, the nose.
+// way: 1 to the right, -1 to the left. cut: whether there is nothing at all in front of them, or a plain grey.
+function headOf({ way, line, slope, nose, cut }, e, { width, height, sum, there }) {
+  const colour = rgb(e.colours?.line ?? '#1b1412');
+  const [cs, sn] = [Math.cos((e.lean ?? 0) * Math.PI / 180), Math.sin((e.lean ?? 0) * Math.PI / 180)];
+  const corner = [e.x + way * (e.a + line / 2) * cs, e.y + way * (e.a + line / 2) * sn - 0.45 * e.b];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const [u, v] = [way * (x + 0.5 - corner[0]), y + 0.5 - corner[1]]; // ahead of the corner, and below it
+    const [up, on] = [u + v * slope, v - u * nose]; // how far beyond the line of the forehead, and below that of the nose
+    const inFront = v < 0 ? up : Math.min(up, -on);
+    const wide = v < 0 && on < 0 ? Math.abs(up) / Math.hypot(1, slope) : u > 0 ? Math.abs(on) / Math.hypot(1, nose) : 1e9;
+    const ink = Math.min(1, Math.max(0, line / 2 - wide + 0.5));
+    const k = y * width + x;
+    for (const c of [0, 1, 2]) sum[k * 3 + c] += (colour[c] - sum[k * 3 + c]) * ink;
+    if (inFront > line / 2) { if (cut) there[k] = Math.max(0, 1 - (inFront - line / 2)); else for (const c of [0, 1, 2]) sum[k * 3 + c] = 217; }
+  }
 }
 // Where the lids are at a place: from the edge of the round eye at its corners to where they come to in the middle.
 const lidsAt = (e, x) => {
@@ -52,7 +72,7 @@ function pointOf(e, x, y) {
   const from = Math.hypot(x - ix, (y - iy) / tall);
   if (from < r) {
     if (s && Math.hypot(x - ix - s.x * r, y - iy - s.y * r) < s.r * r) return 'shine';
-    if (e.pupil && from < e.pupil * r) return 'pupil';
+    if (e.pupil && Math.hypot(x - ix - (e.ahead ?? 0) * r, (y - iy) / tall) < e.pupil * r) return 'pupil';
     return e.rim && from > r - e.rim ? 'line' : 'iris';
   }
   return 'white';
@@ -106,4 +126,37 @@ export function anyEye(seed) {
   // People click on what they see of it, and not on the lid.
   for (let k = 0; k < 40 && !truth.open(...click); k += 1) click[1] += r * 0.05;
   return { scene, eye, truth, click };
+}
+// An eye seen from the side, as in a drawing in profile, also always the same one for a number: the iris lies in the front corner, the outline of the eye cuts
+// off a part of it, and lines lead away from that corner, the forehead and the nose. In front of them there is nothing, or a plain grey.
+export function sideEye(seed) {
+  const d = chance(seed * 6151 + 29);
+  const pick = (...l) => l[Math.floor(d() * l.length)];
+  const between = (a, b) => a + (b - a) * d();
+  const front = d() < 0.5 ? 1 : -1; // where they look
+  const a = between(12, 60);
+  const b = a * between(0.5, 0.85);
+  const r = b * between(0.45, 0.75);
+  const line = Math.max(1.5, a * between(0.07, 0.17));
+  const upper = d() < 0.7 ? between(0.05, 0.35) : 0;
+  const lower = d() < 0.3 ? between(0.03, 0.12) : 0;
+  const lean = -front * between(-6, 26);
+  const eye = {
+    a, b, lean, upper, lower, line, bend: between(0, 0.4), lids: d() < 0.4 ? pick('#c98f63', '#a9744d', '#d8a0a0') : undefined, shadow: d() < 0.4 ? between(0, 0.2) : 0,
+    iris: { r, tall: between(1, 1.3), x: front * (a - r * between(0.2, 0.95)), y: between(-0.35, 0.15) * b }, pupil: d() < 0.8 ? between(0.4, 0.65) : 0, ahead: front * between(0, 0.35),
+    shine: d() < 0.3 ? { x: -front * between(0.1, 0.45), y: between(-0.5, 0), r: between(0.12, 0.25) } : null,
+    colours: { white: pick('#f6f3ec', '#ffffff', '#fdfdfd', '#e9e4d2'), iris: pick('#5a3a20', '#3f6796', '#2a7f8f', '#3f7d3a', '#14100e', '#6b6f75'), line: pick('#1b1412', '#000000', '#3a2214') },
+  };
+  const [width, height] = [Math.round(a * between(5, 9)), Math.round(a * between(5, 10))];
+  eye.x = width * between(0.42, 0.58); eye.y = height * between(0.3, 0.6);
+  const skin = pick('#e0ac7e', '#f3cfae', '#8a5a3a', '#e6b86a', '#b9c4cc', '#c7e08a');
+  const scene = { width, height, skin, eyes: [eye], blur: Math.round(between(0, 6)), noise: d() < 0.5 ? between(2, 8) : 0, seed, shade: between(0, 0.2), front: { way: front, line: line * between(0.9, 1.4), cut: d() < 0.6, slope: between(0.05, 0.35), nose: between(-0.1, 0.3) } };
+  const truth = truthOf(eye);
+  // Where somebody clicks: near the middle of what can be seen of it.
+  let [n, sx, sy] = [0, 0, 0];
+  for (let y = -r * 1.4; y <= r * 1.4; y += r / 12) for (let x = -r; x <= r; x += r / 12) if (Math.hypot(x, y / (eye.iris.tall)) < r && truth.open(truth.x + x, truth.y + y)) { n += 1; sx += x; sy += y; }
+  const angle = d() * 2 * Math.PI;
+  const off = 0.35 * Math.sqrt(d());
+  const click = [truth.x + sx / n + Math.cos(angle) * off * r, truth.y + sy / n + Math.sin(angle) * off * r];
+  return { scene, eye, truth, click, share: n / (Math.PI * 144 * eye.iris.tall) };
 }

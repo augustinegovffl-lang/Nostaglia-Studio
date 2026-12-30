@@ -122,6 +122,19 @@ test('without a vehicle there is nobody to meet, and the can may be missing', as
   assert.deepEqual(last, { who: null, vehicle: wagon.profile, fuel: null });
 });
 
+test('somebody who is drawn in the vehicle from the start is the one to meet as soon as their eyes are marked in it', async () => {
+  const both = await bring(painted('Both.png', 600, 400, (x, y) => cart((a, b) => (inside(a, b, 250, -60, 310, 130) ? [230, 200, 160, 255] : null))(x, y - 70)), { type: 'vehicle', name: 'Somebody in a cart' });
+  const made = await ok('POST', '/api/composites', { meeting: { vehicle: both, fuel: can } });
+  assert.equal(made.direction.driver, null, 'the app can\'t know that by itself');
+  await ok('PUT', `/api/library/${both.profile}/files/${both.asset}`, { eyes: [0.44, 0.49].map((x) => ({ x, y: 0.1, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] })) });
+  // The can has no eyes, so nothing changes with it.
+  assert.equal((await ok('POST', `/api/projects/${made.id}/composite/fresh`, { asset: can.asset })).direction.driver, null);
+  const now = await ok('POST', `/api/projects/${made.id}/composite/fresh`, { asset: both.asset });
+  assert.deepEqual([now.direction.driver, now.direction.vehicle], [both.asset, both.asset]);
+  assert.deepEqual(now.scenes[0].composite.things, made.scenes[0].composite.things, 'and nothing else of the opening changes');
+  assert.equal((await ok('POST', '/api/composites', { meeting: { vehicle: both } })).direction.driver, both.asset, 'the next film knows it from the start');
+});
+
 test('somebody who is put into the seat in another way leaves the vehicle as large as it was, in every scene', async () => {
   // The same cart with somebody of blocks in it, once low and once with a tall hat, so that the whole picture is higher.
   const EYES = [0.44, 0.49].map((x) => ({ x, y: 0.12, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] }));

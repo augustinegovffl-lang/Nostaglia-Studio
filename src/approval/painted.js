@@ -70,8 +70,11 @@ export function broughtTo(project, scene) {
 // ---------- The question ----------
 const saidTo = (project, file) => project.approval?.pictures?.[file] ?? null;
 const inFilm = (project, file) => (project.exports ?? []).some((x) => !x.preview && madeOf(project, x.file)?.scenes.some((s) => s.picture === file));
+// A film in one take has its clips with its parts, and the first of them begins with the picture, or with the same one without the viewer's hand.
+const inOneShot = (project, { file, without }) => Object.values(project.oneTake?.parts ?? {}).some((p) => (p.versions ?? []).some((v) => v.after && [file, without].includes(v.after)));
 // Whatever was filmed or shown in a finished video before there was this question is not asked about any more, and neither is what somebody kept in the review.
-const isSettled = (project, scene, { file }) => saidTo(project, file)?.said === 'yes' || project.review?.[scene.id]?.state === 'kept' || mediaOf(project, scene.id).clips.some((c) => c.picture === file) || inFilm(project, file);
+const isSettled = (project, scene, picture) => saidTo(project, picture.file)?.said === 'yes' || project.review?.[scene.id]?.state === 'kept'
+  || mediaOf(project, scene.id).clips.some((c) => c.picture === picture.file) || inOneShot(project, picture) || inFilm(project, picture.file);
 const showsOwn = (project, scene) => broughtTo(project, scene).filter((b) => !b.style);
 
 // The scenes whose picture waits for a yes.

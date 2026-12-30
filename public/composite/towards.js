@@ -3,13 +3,13 @@
 // narrow and leans over, until nobody knows it any more. So there the one who sits in it is turned towards the viewer, just as far as it takes for the face to
 // stay as it was drawn, and the vehicle stays where it is. The middle of the face doesn't move, so whoever looks there looks at the same spot as before.
 //
-// It depends only on where the viewer stands, not on where they look. In front of the vehicle nothing is turned at all.
+// It depends only on where the viewer stands, not on where they look. In front of the vehicle nothing is turned at all. While its engine runs, and when it drives
+// off, they stay turned and go with its body, up and down on its springs, so nobody's face changes in the moment in which it starts.
 //
 // Only numbers in and out, no page, so tests can look at it. Directions and places are [x, y, z] in the world of the drawing, in metres.
 import { frameAboard } from './aboard.js';
-import { driveOf } from './drive.js';
 import { boxOf } from './eyes.js';
-import { clamp, RAD, soft } from './moves.js';
+import { RAD } from './moves.js';
 
 // Up to so many degrees at the side they are seen as they are, and never from further at the side than the other number.
 const SIDE = [12, 23];
@@ -21,32 +21,26 @@ export const seenFrom = (degrees, [free, most] = SIDE) => {
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mixed = (a, k, b, l) => a.map((v, i) => v * k + b[i] * l);
-// right, up, out: where these are for the flat picture, each one metre long. to: from the face to the eyes of the viewer. much: how far of the whole way, from 0 to 1.
+// right, up, out: where these are for the flat picture, each one metre long. to: from the face to the eyes of the viewer.
 // Gives { right, up, by }: the same directions for whoever sits in it, and by how many degrees they are turned.
-export function towards({ right, up, out }, to, much = 1) {
+export function towards({ right, up, out }, to) {
   const [r, u, o] = [dot(right, to), dot(up, to), dot(out, to)];
   // From behind one sees the picture through its back, and there it is the same the other way round.
   const front = o < 0 ? out.map((v) => -v) : out;
   const [side, high] = [Math.atan2(r, Math.abs(o)) / RAD, Math.atan2(u, Math.hypot(r, o)) / RAD];
-  const [a, b] = [(side - seenFrom(side)) * much, (high - seenFrom(high, HIGH)) * much];
+  const [a, b] = [side - seenFrom(side), high - seenFrom(high, HIGH)];
   const [ca, sa, cb, sb] = [Math.cos(a * RAD), Math.sin(a * RAD), Math.cos(b * RAD), Math.sin(b * RAD)];
   const ahead = mixed(front, ca, right, sa);
   return { right: mixed(right, ca, front, -sa), up: mixed(up, cb, ahead, -sb), by: Math.hypot(a, b) };
 }
-// What drives is one picture again, without its wheels, see wheels.js. So by then whoever sits in it has softly gone back to the way they are in it. How far they
-// may be turned at a moment, from 0 to 1.
-export function staysTurned(thing, t) {
-  if (!thing.drive) return 1;
-  const { begins } = driveOf(thing.drive);
-  const over = clamp(begins, 0.05, 1.2);
-  return 1 - soft((t - begins + over) / over);
-}
+
+const NECK = 0.9; // so much of what is above the middle of a face, with its hair or a hat, a head goes down below it at most
 
 // The two files that such a picture was made of, as a video keeps them with it: asset.layers = { who, in }, each { file, width, height, box }. Gives where they are
 // in it, or null when it doesn't have them:
 //   who, in   two rows each. A point [x, y] of the whole picture, from 0 to 1, is at row[0] * x + row[1] * y + row[2] of that file, once for its x and once for its y
 //   cut       below this line of the picture nothing of whoever sits in it is seen      front   whether they are in front of the vehicle
-//   face      the middle of their face in the picture       box   the part of it in which they are seen: [left, top, right, bottom]
+//   face      the middle of their face in the picture       neck  how far down their head goes at most       box   the part of it in which they are seen: [left, top, right, bottom]
 export function layersIn(asset) {
   const { layers, joined } = asset ?? {};
   if (!layers?.who || !layers.in || !joined) return null;
@@ -64,8 +58,9 @@ export function layersIn(asset) {
   const cut = (joined.cut - top) / high;
   const corners = [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]].map(back);
   const edges = [0, 1].map((k) => [Math.min(...corners.map((p) => p[k])), Math.max(...corners.map((p) => p[k]))]);
+  const face = faceIn(asset) ?? back([bx + bw / 2, by + 0.16 * bh]);
   return {
-    who: rows, in: [[wide / into, 0, left / into], [0, high, top]], cut, front: joined.front === true, face: faceIn(asset) ?? back([bx + bw / 2, by + 0.16 * bh]),
+    who: rows, in: [[wide / into, 0, left / into], [0, high, top]], cut, front: joined.front === true, face, neck: face[1] + NECK * (face[1] - edges[1][0]),
     box: [edges[0][0], edges[1][0], edges[0][1], Math.min(cut, edges[1][1])],
   };
 }
