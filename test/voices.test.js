@@ -397,3 +397,24 @@ test('a voice that never changes is told apart from one that lives', () => {
   assert.ok(alive.loudness > 2.5 && alive.pace > 0.2);
   assert.equal(pulseOf([null, {}]), null);
 });
+
+test('whoever meets somebody of their own speaks with the voice of the gaming videos, all lines in one take, each as it is meant', async () => {
+  const { createComposite } = await import('../src/composite/film.js');
+  const { sanitizeScenes } = await import('../src/storyboard.js');
+  const { kindOf } = await import('../src/voices.js');
+  await call('PUT', '/api/voices', { key: KEY });
+  const { id } = await createComposite({ title: 'A meeting', background: { place: 'evening-hill' } });
+  assert.equal(kindOf(store.getProject(id)), 'custom', 'a scene of own files has no kind yet');
+  const said = [['Wait... Otto?', 'quiet, hesitant voice, hardly believing it'], ["It's been a while.", 'soft, slightly out of breath'], ['I... I never forgot about you.', 'very quiet, trembling voice']];
+  const project = store.getProject(id);
+  const [{ composite }] = project.scenes;
+  project.direction = { id: 'stranded', driver: null, vehicle: null, fuel: null };
+  project.scenes = sanitizeScenes(said.map(([narration, say]) => ({ narration, say, composite: structuredClone(composite) })));
+  project.options.voice = voiceFor(kindOf(project));
+  store.saveProject(project);
+  const before = asked.length;
+  const { run, p } = await again(id, 'voice');
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(asked.slice(before).map((a) => [a.voice, a.text]), [['v1', said.map(([line, say]) => `[${say}] ${line}`).join('\n\n')]], 'Sean, asked once');
+  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].voice), [true, true, true]);
+});
