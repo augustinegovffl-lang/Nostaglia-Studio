@@ -406,7 +406,7 @@ test('whoever meets somebody of their own speaks with the voice of the gaming vi
   await call('PUT', '/api/voices', { key: KEY });
   const { id } = await createComposite({ title: 'A meeting', background: { place: 'evening-hill' } });
   assert.equal(kindOf(store.getProject(id)), 'custom', 'a scene of own files has no kind yet');
-  const said = [['Wait... Otto?', 'quiet, hesitant voice, hardly believing it'], ["It's been a while.", 'soft, slightly out of breath'], ['I... I never forgot about you.', 'very quiet, trembling voice']];
+  const said = [['Otto... is it you?', 'quiet, hesitant voice, hardly believing it'], ["You're still here.", 'soft, slightly out of breath'], ['I... I kept the old map.', 'very quiet, trembling voice']];
   const project = store.getProject(id);
   const [{ composite }] = project.scenes;
   project.direction = { id: 'stranded', driver: null, vehicle: null, fuel: null };
