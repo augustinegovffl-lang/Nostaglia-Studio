@@ -2765,8 +2765,8 @@
     ]
    }
   },
-  "fuel-flap": {
-   "file": "fuel-flap.flac",
+  "flap": {
+   "file": "flap.flac",
    "what": "the small flap over the fuel cap of a car clicks",
    "kind": "hit",
    "seconds": 0.45,
@@ -2781,8 +2781,8 @@
     ]
    }
   },
-  "fuel-in": {
-   "file": "fuel-in.flac",
+  "nozzle-in": {
+   "file": "nozzle-in.flac",
    "what": "a metal spout is pushed into the filler of a car",
    "kind": "hit",
    "seconds": 0.58,
@@ -2797,8 +2797,8 @@
     ]
    }
   },
-  "fuel-out": {
-   "file": "fuel-out.flac",
+  "nozzle-out": {
+   "file": "nozzle-out.flac",
    "what": "a metal spout is pulled out of the filler of a car",
    "kind": "hit",
    "seconds": 0.52,

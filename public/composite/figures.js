@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
 import { CARRY, takesAt } from './you.js';
+import { BLOWN } from './wind.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
 const clamp = THREE.MathUtils.clamp;
@@ -189,7 +190,7 @@ export function dress(object, own, shared, within = null) {
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine }, within);
+      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens }, within);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
@@ -202,11 +203,13 @@ export function dress(object, own, shared, within = null) {
         vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
         vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
         float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-        float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+        float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        ${BLOWN}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         if (cSink > 0. && cMirror <= 0.) {
           vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
           vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
+          cuv = blownUv(cuv, cCrop);
           float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
           float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
           float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);

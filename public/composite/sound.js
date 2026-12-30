@@ -49,7 +49,7 @@ export const placeFor = (words) => WORDS.find(([what]) => what.test(words ?? '')
 // The recordings in groups, to choose one. What stands in none of them comes last.
 export const GROUPS = Object.entries({
   'Cars and machines': 'starter engine-start engine car-horn car-pass car-alarm car-hit car-handle car-door-open car-door-stop belt-off motorbike tractor bus-stop bus-pass air-brake siren train plane vacuum sewing hammer saw',
-  'Cans, metal and glass': 'can-handle can-touch slosh-1 slosh-2 slosh-3 canister-1 canister-2 pour fuel-flap cap-off fuel-in fuel-out cap-on metal-smash keys coins clink dishes glass-1 glass-2 glass-3 slide-glass bonk-1 bonk-2 bonk-3',
+  'Cans, metal and glass': 'can-handle can-touch slosh-1 slosh-2 slosh-3 canister-1 canister-2 pour flap cap-off nozzle-in nozzle-out cap-on metal-smash keys coins clink dishes glass-1 glass-2 glass-3 slide-glass bonk-1 bonk-2 bonk-3',
   'Doors and the house': 'door-open door-slam creak-door creak-wood drawer knock knock-one knock-two knock-three switch lights-on phone clock typewriter typing paper rip-1 rip-2 pencil-1 pencil-2 zipper camera scrape scrub tap drip toilet frying cash-register',
   People: 'sigh sigh-man sigh-woman gasp-man gasp-girl laugh-man laugh-woman laugh-kid kids-laugh kids-woah cough cough-woman breath snore gulp baby scream-1 scream-2 claps applause crowd-cheer crowd-gasp murmur kids-play playground',
   Steps: 'steps-dirt steps-leaves steps-street steps-wood steps-stairs steps-snow',
