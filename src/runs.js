@@ -13,6 +13,7 @@ import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
 import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { soundOfScene } from './animate/index.js';
@@ -1945,9 +1946,10 @@ async function makeComposite(run) {
 async function composeScene(run, sceneId) {
   const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
   const target = path.join(mediaDir(run.projectId), file);
+  run.workingOn = { sceneId, what: 'clip' };
+  await alongItsFilm(run, sceneId);
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
-  run.workingOn = { sceneId, what: 'clip' };
   run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
@@ -1975,6 +1977,16 @@ async function composeScene(run, sceneId) {
     if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
+}
+// A scene that goes along with the camera of its film has to know that way first. In the page that is there long before, and otherwise it is worked out now.
+async function alongItsFilm(run, sceneId) {
+  const project = store.getProject(run.projectId);
+  const scene = project.scenes[position(project, sceneId)];
+  const before = JSON.stringify(scene.composite);
+  run.step = 'Working out how the camera of your film moves';
+  if (!await withItsFilm(project, scene, { check: check(run), onProgress: (part) => { run.part = part; } })) return;
+  run.part = 0;
+  change(run, (p) => { const now = p.scenes.find((s) => s.id === sceneId); if (now && JSON.stringify(now.composite) === before) now.composite = scene.composite; });
 }
 // Two films of one scene that fit onto each other exactly: everybody alone, with transparency, and the background alone.
 async function makeLayers(run) {

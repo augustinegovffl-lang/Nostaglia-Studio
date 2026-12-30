@@ -39,7 +39,7 @@ const OWN = {
 // When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different, or the viewer does something. video: whose
 // scene it is, because what the viewer does has to be played through first, see public/composite/you.js.
 export function newIn(scene, video = null) {
-  const plan = scene.camera?.kind === 'you' && video ? planOf(video, cleanScene(scene)) : scene;
+  const plan = ['you', 'film'].includes(scene.camera?.kind) && video ? planOf(video, cleanScene(scene)) : scene;
   const { things } = plan;
   const at = isYou(plan) ? plan.you.does.filter((d) => !['wait', 'say'].includes(d.what)).map((d) => d.from) : [];
   for (const { keys, acts, from = 0 } of things) {

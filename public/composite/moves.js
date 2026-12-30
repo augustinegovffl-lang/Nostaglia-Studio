@@ -15,13 +15,15 @@ export const FAR = 80; // where the ground ends and the background stands
 export const focal = (view) => 0.5 / Math.tan((view.fov * RAD) / 2);
 
 // ---------- Between the world and the picture ----------
-// Both from 0 to 1, from the top left. aspect: width by height.
-export const toPicture = (view, { side, far, above = 0 }, aspect) => ({ x: 0.5 + (focal(view) * side) / (far * aspect), y: view.horizon + (focal(view) * (view.eye - above)) / far });
+// Both from 0 to 1, from the top left. aspect: width by height. view.across: where the middle of the lens is from left to right, when that is not the
+// middle of the picture, because only a part of a film is shown.
+const across = ({ across: a = 0.5 }) => a;
+export const toPicture = (view, { side, far, above = 0 }, aspect) => ({ x: across(view) + (focal(view) * side) / (far * aspect), y: view.horizon + (focal(view) * (view.eye - above)) / far });
 // The spot on the ground below a point of the picture. Above the horizon there is no ground, so that gives the furthest one.
 export function toGround(view, x, y, aspect) {
   const down = Math.max(y - view.horizon, (focal(view) * view.eye) / FAR);
   const far = clamp((focal(view) * view.eye) / down, NEAR, FAR);
-  return { side: ((x - 0.5) * aspect * far) / focal(view), far };
+  return { side: ((x - across(view)) * aspect * far) / focal(view), far };
 }
 // Which part of the background is seen, [x, y, w, h] in parts of the whole picture. zoom: 1 shows as much as fits. x, y: where the middle is.
 export function cropOf({ zoom = 1, x = 0.5, y = 0.5 }, [w, h], aspect) {
@@ -31,7 +33,7 @@ export function cropOf({ zoom = 1, x = 0.5, y = 0.5 }, [w, h], aspect) {
   return [clamp(x - pw / 2, 0, 1 - pw), clamp(y - ph / 2, 0, 1 - ph), pw, ph];
 }
 // The same while the viewer has moved or turned: e is what eyesAt() gives.
-const turned = ({ yaw = 0, pitch = 0, roll = 0 }, [x, y, z], back = false) => {
+export const turned = ({ yaw = 0, pitch = 0, roll = 0 }, [x, y, z], back = false) => {
   const [a, b, c] = [-yaw * RAD, pitch * RAD, -roll * RAD];
   const about = { z: ([u, v, w], k) => [u * Math.cos(k) - v * Math.sin(k), u * Math.sin(k) + v * Math.cos(k), w], x: ([u, v, w], k) => [u, v * Math.cos(k) - w * Math.sin(k), v * Math.sin(k) + w * Math.cos(k)], y: ([u, v, w], k) => [u * Math.cos(k) + w * Math.sin(k), v, -u * Math.sin(k) + w * Math.cos(k)] };
   return back ? about.z(about.x(about.y([x, y, z], -a), -b), -c) : about.y(about.x(about.z([x, y, z], c), b), a);
@@ -39,15 +41,44 @@ const turned = ({ yaw = 0, pitch = 0, roll = 0 }, [x, y, z], back = false) => {
 export function toPictureFrom(view, e, { side, far, above = 0 }, aspect) {
   const [x, y, z] = turned(e, [side - (e.x ?? 0), above - view.eye - (e.y ?? 0), -far + (e.z ?? 0)], true);
   const away = Math.max(0.02, -z);
-  return { x: 0.5 + (focal(view) * x) / (away * aspect), y: view.horizon - (focal(view) * y) / away, away };
+  return { x: across(view) + (focal(view) * x) / (away * aspect), y: view.horizon - (focal(view) * y) / away, away };
 }
 export function toGroundFrom(view, e, x, y, aspect) {
-  const [dx, dy, dz] = turned(e, [((x - 0.5) * aspect) / focal(view), (view.horizon - y) / focal(view), -1]);
+  const [dx, dy, dz] = turned(e, [((x - across(view)) * aspect) / focal(view), (view.horizon - y) / focal(view), -1]);
   const eye = view.eye + (e.y ?? 0);
   const k = dy < -1e-4 ? eye / -dy : Infinity;
   const far = (e.z ?? 0) - dz * k;
   if (!Number.isFinite(k) || far > FAR) { const n = (FAR - (e.z ?? 0)) / Math.max(0.05, -dz); return { side: (e.x ?? 0) + dx * n, far: FAR }; }
   return { side: (e.x ?? 0) + dx * k, far: Math.max(NEAR, far) };
+}
+// When each picture of a film begins, and how long all of it is. each: how long they are shown, one number for all of them or one for each. In older files
+// that was rounded to a ten-thousandth of a second, which adds up to whole pictures. Films have a whole number of them in a second, or a thousandth less.
+export function startsOf(each, count = each.length) {
+  const exact = (d) => {
+    if (Math.abs(d * 1e4 - Math.round(d * 1e4)) > 1e-6) return d;
+    const n = Math.round(1 / d);
+    return [1 / n, 1.001 / n].find((v) => Math.abs(Math.round(v * 1e4) / 1e4 - d) < 1e-9) ?? d;
+  };
+  const starts = [];
+  let long = 0;
+  for (let i = 0; i < count; i += 1) { starts.push(long); long += exact(Array.isArray(each) ? each[i] ?? 0 : each); }
+  return { starts, long };
+}
+// Which picture of a film is shown after so many seconds of it. starts: when each of them begins. long: how long all of it is. loop: again, back (there
+// and back) or once.
+export function pictureAt({ starts, long }, seconds, loop = 'again') {
+  const count = starts.length;
+  // A moment that lies right between two pictures belongs to the later one, also when their times are not quite exact. Otherwise the first picture of a
+  // film stays twice as long, and all others come too late.
+  let s = Math.max(0, seconds) + Math.min(0.01, long / count / 4);
+  if (loop === 'once') s = Math.min(s, long - 1e-6);
+  else if (loop === 'back' && count > 1) {
+    s %= 2 * long;
+    if (s >= long) s = 2 * long - s - 1e-6;
+  } else s %= long;
+  let [low, high] = [0, count - 1];
+  while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid] <= s + 1e-7) low = mid; else high = mid - 1; }
+  return low;
 }
 // How high something is in the picture that is this tall and this far away.
 export const highAt = (view, tall, far) => (focal(view) * tall) / far;
@@ -129,12 +160,22 @@ export const CAMERAS = {
   push: 'Goes in slowly',
   turn: 'You look from one side to the other',
   own: 'My own way',
+  film: 'Goes along with the camera of your film',
 };
 export const STEP = 0.72; // metres that one step of the viewer takes
-export function eyesAt(camera, t, seconds) {
+// shown: only for a film that is followed: which of its pictures is shown, and in parts of one how far before or after it.
+export function eyesAt(camera, t, seconds, shown = null) {
   const { kind = 'still', much = 1 } = camera ?? {};
   const p = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   if (kind === 'still') return p;
+  if (kind === 'film') {
+    const { eyes, first = 0 } = camera;
+    if (!eyes?.length) return p; // nobody knows it yet, see planOf
+    const at = clamp((shown ?? pictureAt(camera, (camera.from ?? 0) + t * (camera.speed ?? 1), camera.loop)) - first, 0, eyes.length - 1);
+    const [a, b] = [eyes[Math.floor(at)], eyes[Math.ceil(at)]];
+    ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].forEach((key, i) => { p[key] = mix(a[i], b[i], at % 1); });
+    return p;
+  }
   // Nobody ever stands completely still. Slow waves that never line up.
   const calm = (a, b, c) => Math.sin(t * a + c) * 0.6 + Math.sin(t * b + c * 1.7) * 0.4;
   if (kind === 'breath' || kind === 'walk') {

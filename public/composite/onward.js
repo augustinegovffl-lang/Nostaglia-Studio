@@ -23,5 +23,10 @@ export function onwardFrom(video, from) {
     const looks = t.eyes?.keys?.filter((k) => k.t < c.seconds).at(-1); // where the eyes looked at the end
     return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
   };
-  return cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] }, you: ends ? { does: [], start: ends.start, has: ends.has, car: ends.car } : undefined });
+  // A film that the scene goes along with runs on, as long as there is some of it left.
+  const film = c.camera.kind === 'film' ? video.kit?.[c.background.asset] : null;
+  const pace = c.background.speed ?? 1;
+  const begins = (c.background.from ?? 0) + c.seconds * pace;
+  const left = film ? (film.seconds - begins) / pace : 0;
+  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, you: ends ? { does: [], start: ends.start, has: ends.has, car: ends.car } : undefined });
 }

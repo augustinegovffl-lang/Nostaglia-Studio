@@ -79,14 +79,15 @@ export function leansBack(where, eye, at, taken = 0) {
   const turn = to + shortest(at.turn - to) * taken; // what is in the hand is turned as the body is
   const ahead = (where.side - eye[0]) * Math.sin(turn) + (-where.far - eye[2]) * -Math.cos(turn);
   const down = clamp(Math.atan2(eye[1] - where.above - 0.5 * where.tall, Math.max(ahead, 0.02)) - 0.2, 0, 1.35);
-  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : 0, turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
+  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : -(where.faces ?? 0), turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
 }
 const shortest = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // A flat picture of somebody never shows its edge. Whoever comes to its side sees it turn along, as somebody does who keeps an eye on them, and its own
 // eyes do the rest of the way. In radians, as walk.turn.
-export function turnsTo({ side, far }, [x, , z]) {
-  const a = Math.atan2(x - side, z + far); // where the viewer is, 0 is right in front of it
-  return -a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
+// faces: the direction to which it shows its front by itself, see facesOf in along.js.
+export function turnsTo({ side, far, faces = 0 }, [x, , z]) {
+  const a = shortest(Math.atan2(x - side, z + far) - faces); // where the viewer is, 0 is right in front of it
+  return -faces - a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
 }
 export const isSomebody = (asset) => asset?.kind !== 'model' && asset?.from?.type === 'character' && widthOf(asset, 1) < 1.1;
 // Where a point of it is then: side and above from where it touches the ground.
@@ -833,7 +834,9 @@ export const isYou = (plan) => plan?.camera?.kind === 'you' && !!plan.you?.looks
 // Where the viewer's own car stands at a moment, how far its door is open and its handle pulled, in degrees: { at, size, mirrored, open, pull }.
 export const carAt = (plan, t) => (!plan?.you?.car ? null : isYou(plan) ? youOf(plan).car(t) : { open: 0, pull: 0, near: true, ...plan.you.car });
 // From where everything is seen, whatever kind of camera it is.
-export const eyesOf = (plan, t) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds));
+export const eyesOf = (plan, t, shown = null) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds, shown));
+// Whether the scene goes along with the camera of a film, see along.js.
+export const goesAlong = (plan) => plan?.camera?.kind === 'film' && !!plan.camera.eyes;
 // Where a thing is, also while the viewer has it.
 export function whereOf(plan, thing, t) {
   const where = placeOf(plan, thing, t);

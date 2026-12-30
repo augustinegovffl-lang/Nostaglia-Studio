@@ -1,10 +1,12 @@
 // What the page asks for when somebody puts scenes together from their own files, see src/composite/film.js.
 //   POST /api/composites                       a new video: { title, uses: [{ profile, asset }], background: { profile, asset } or { colour }, seconds }
 //   POST /api/projects/<id>/composite/<what>   a change in one, what is below
+//   POST /api/projects/<id>/composite/follow   { asset, horizon }: how the camera of a film moves, asked again until it is known, see follow.js
 //   GET  /api/projects/<id>/composite/sound?scene=<id>   what is heard in a scene as it is now: { url, place, seconds }
 import * as store from '../storage.js';
 import { needProfile } from '../library.js';
 import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
+import { cameraFor, followFilm } from './follow.js';
 import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
 import { onwardFrom } from '../../public/composite/onward.js';
@@ -23,7 +25,7 @@ const CHANGES = {
     const kit = bringAsset(project, who.id, asset);
     // Whoever stood in an earlier scene of this video looks the same again: as tall, and with the same settings of its look.
     const last = project.scenes.flatMap((s) => s.composite.things).findLast((t) => t.asset === asset);
-    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }), ...(kit.eyes && last.eyes?.blinks && { eyes: { blinks: true } }) } }) }, { name: who.name });
+    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }), ...(kit.eyes && last.eyes?.blinks && { eyes: { blinks: true } }) } }) }, { name: who.name, film: project.kit[scene.composite.background.asset] });
     scene.composite = cleanScene({ ...scene.composite, things: [...scene.composite.things, thing] });
     return { added: thing.id };
   },
@@ -35,7 +37,7 @@ const CHANGES = {
       const kit = bringAsset(project, who.id, asset);
       // A place that was used in this video before keeps its light, its horizon, its sound and what stands in front.
       const same = project.scenes.find((s) => s !== scene && s.composite.background.asset === asset)?.composite;
-      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], ...(same && { view: same.view, light: same.light }), sound: { ...scene.composite.sound, place: same?.sound?.place }, ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
+      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], camera: cameraFor(kit, scene.composite.camera, { same: same?.camera, empty: !scene.composite.things.length }), ...(same && { view: same.view, light: same.light }), sound: { ...scene.composite.sound, place: same?.sound?.place }, ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
     }
     return {};
   },
@@ -86,6 +88,12 @@ export async function whatStandsInFront(id, sceneId, bytes, { marks, old }) {
   const project = store.getProject(id);
   if (!isComposite(project.options)) throw fail('Only scenes of your own files can be changed like this.');
   return paintFront(project, sceneIn(project, sceneId), { old, [marks === 'away' ? 'away' : 'keep']: bytes });
+}
+// How the camera of the film behind a scene moves: { at } as long as the app works it out, from 0 to 1, and then { way }.
+export async function followNow(id, { asset, horizon }) {
+  const project = store.getProject(id);
+  if (!isComposite(project.options)) throw fail('Only scenes of your own files can be changed like this.');
+  return followFilm(project, String(asset), { horizon });
 }
 // What is heard in a scene as it is saved now, for the preview.
 export async function soundNow(id, sceneId) {

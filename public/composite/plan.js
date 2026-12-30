@@ -2,6 +2,7 @@
 //
 // A scene: { seconds, background, view, light, camera, things, front, sound }, see engine.js for what each of them does, and sound.js for what is
 // heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
+import { alongFilm, facesOf, goAlong, goodSpot, movesItself } from './along.js';
 import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
 import { GROUNDS, PLACES } from './sound.js';
 import { DOES, tell } from './you.js';
@@ -60,6 +61,7 @@ function cleanThing(t) {
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
+    loose: t.loose === true || undefined, // the app has put it there, before it knew how the camera of the film moves, see joinFilm
     by: id(t.by?.who) && t.by.who !== t.id ? { who: t.by.who, hand: one(t.by.hand, ['right', 'left'], 'right') } : undefined, // somebody has it in their hand
   });
 }
@@ -105,7 +107,7 @@ export function cleanScene(s) {
     // The horizon can be outside of the picture when somebody looks far down or up.
     view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },
     light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1) },
-    camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined),
+    camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
@@ -132,20 +134,24 @@ export function planOf(video, scene) {
   const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }) } });
   const back = kit[scene.background.asset];
   const things = scene.things.filter((t) => kit[t.asset]);
+  // Along with the camera of the film, once the app knows its way. Until then the camera stands still.
+  const along = scene.camera.kind === 'film' ? alongFilm(scene, back) ?? { camera: { kind: 'still' } } : null;
   const plan = {
-    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things, ...(scene.sound && { sound: scene.sound }),
+    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
-    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }) },
+    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
+  if (along?.view) plan.things = things.map((t) => (kit[t.asset].kind === 'model' ? t : { ...t, faces: facesOf(plan, t) }));
   if (scene.camera.kind !== 'you') return plan;
   // What the viewer does there is played through once. What it does to the things is worked into them, so everybody who draws or hears them knows it.
   const you = tell({ ...plan, you: scene.you ?? { does: [] } });
   return { ...plan, you, things: things.map((t) => ({ ...t, ...you.changes[t.id] })) };
 }
 
-// Somebody new in a scene: where there is room, at the size they really have, and not in the middle of somebody else.
-export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
+// Somebody new in a scene: where there is room, at the size they really have, and not in the middle of somebody else. film: what is known about the film
+// in the background, for a scene that goes along with its camera.
+export function placeNew(scene, asset, { aspect = 9 / 16, name, film = null } = {}) {
   const { view } = scene;
   const tall = asset.tall ?? 1.7;
   const [wide, deep] = [widthOf(asset, tall), asset.figure ? widthOf(asset, tall, 90) : 0];
@@ -161,9 +167,21 @@ export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
   const free = (x) => Math.min(9, ...taken.map((t) => Math.abs(t.side - x) - t.half));
   const side = [0, -0.4, 0.4, -0.7, 0.7, -1, 1].map((x) => x * room).sort((a, b) => free(b) - free(a))[0];
   const round = (v) => Math.round(v * 100) / 100;
+  const along = film ? alongFilm(scene, film, aspect) : null;
+  const spot = along ? goodSpot(along, scene.seconds, { tall, wide, deep, others: scene.things }, aspect) : { side: taken.length ? side : 0, far };
   let n = 1;
   while (scene.things.some((t) => t.id === `t${n}`)) n += 1;
-  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.eyes?.length && { eyes: { blinks: true } }), ...(asset.last ?? {}) };
+  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(spot.side), far: round(spot.far) }], ...(film && !film.way && scene.camera.kind === 'film' && { loose: true }), ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.eyes?.length && { eyes: { blinks: true } }), ...(asset.last ?? {}) };
+}
+// From now on along with the camera of its film, see goAlong in along.js. Whoever the app has put there itself, before it knew how that moves, and nobody
+// has moved since, gets a place that fits it.
+export function joinFilm(scene, kit, aspect = 9 / 16) {
+  const film = kit[scene.background.asset];
+  const next = goAlong(scene, film, aspect);
+  if (next === scene || !next.things.some((x) => x.loose)) return next;
+  const here = next.things.filter((x) => !x.loose);
+  for (const x of next.things) if (x.loose) here.push({ ...x, ...(kit[x.asset] && { keys: placeNew({ ...next, things: here }, { ...kit[x.asset], tall: x.tall }, { aspect, film }).keys }) });
+  return { ...next, things: next.things.map((x) => { const { loose, ...y } = here.find((h) => h.id === x.id); return y; }) };
 }
 // What somebody out of a 3D file does before anybody has chosen: the movement of the file, or standing there. And which one it has for walking.
 export function usualActs({ clips = [], moves = [], can = {} }) {
