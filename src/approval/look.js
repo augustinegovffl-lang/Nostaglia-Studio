@@ -7,10 +7,11 @@
 //
 // In a film that follows a plan, a scene that only goes on from the one before needs no yes of its own beforehand, see onlyGoesOn.
 //
-// Kept in project.approval.looks[id of the scene]: { key, eyes, pictures: [{ at, file, shows, looks, anew }], madeAt, said, note, saidAt, before }.
+// Kept in project.approval.looks[id of the scene]: { key, eyes, parts, pictures: [{ at, file, shows, looks, anew }], madeAt, said, note, saidAt, before }.
 //   eyes: whose eyes look elsewhere, if anybody's do.   pictures: the first one of the scene, and more only for whoever is not in that one yet, or looks
 //   elsewhere.   said: 'yes', 'no', 'change', or null while it is open.
 //   before: { file, said, note }, the one that somebody didn't like.   last: { said, note }, when the very same picture was not liked before.
+//   parts: what is in it, see partsOf.   agreed: the parts of the one that they said yes to before this one, see whyAgain.
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkPlan } from '../../public/composite/check.js';
@@ -22,10 +23,11 @@ import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js
 import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
 import { stateOf } from '../review.js';
+import { showKit } from '../shelf.js';
 import { mediaDir } from '../shot-files.js';
 import { dataDir, newId, readJson } from '../storage.js';
 import { fingerprint } from '../storyboard.js';
-import { blinksThen, eyesAway, looksAway, paintedHere, planNow } from './does.js';
+import { blinksThen, eyesAway, listed, looksAway, paintedHere, planNow } from './does.js';
 
 const ASPECT = FILM.width / FILM.height;
 const MOST_MORE = 3; // pictures of later moments
@@ -39,15 +41,52 @@ const fileOf = (a) => a && [a.shown ?? a.made?.file ?? a.whole ?? a.original[0].
 function standing({ name, keys: [{ t, ...first }], way, sway, play, from, to, sound, rolls, glides, eyes, loose, acts, ...rest }) {
   return { ...rest, first, comesLater: from > 0, face: acts && [acts.feeling, acts.expression] };
 }
+const mineIn = ({ camera, you }) => (camera.kind === 'you' && you ? { car: you.car, start: you.start, has: you.has } : camera.kind === 'led' ? { eyes: camera.eyes[0], body: camera.body !== false } : null);
 export function lookKey(project, scene) {
-  const { background, view, light, camera, things, front, you } = cleanScene(scene.composite);
+  const c = cleanScene(scene.composite);
+  const { background, view, light, camera, things, front } = c;
   // In place are also its pictures from other spots (nearer): an AI has painted them, so nobody uses them in a film without having shown them.
   const { from, speed, loop, ...place } = background;
-  const mine = camera.kind === 'you' && you ? { car: you.car, start: you.start, has: you.has } : camera.kind === 'led' ? { eyes: camera.eyes[0], body: camera.body !== false } : null;
   return fingerprint('look 1', {
-    place, starts: from, view, light, front, tip: camera.tip, mine, things: things.map(standing),
+    place, starts: from, view, light, front, tip: camera.tip, mine: mineIn(c), things: things.map(standing),
     files: [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => [id, fileOf(project.kit?.[id])]),
   });
+}
+// The same in parts that have a name, so that the app can say what has changed when it asks for a yes once more, see whyAgain.
+export function partsOf(project, scene) {
+  const c = cleanScene(scene.composite);
+  const { speed, loop, ...place } = c.background;
+  const print = (...what) => fingerprint(...what).slice(0, 8);
+  const away = eyesTold(project, scene);
+  return {
+    background: print(place, fileOf(project.kit?.[place.asset])), view: print(c.view, c.camera.tip, mineIn(c)), light: print(c.light), front: print(c.front),
+    things: Object.fromEntries(c.things.map((t) => {
+      const a = project.kit?.[t.asset];
+      const [file, , , wheels, eyes] = fileOf(a) ?? [];
+      // Two that are put together once more can have a picture of another height. How large they are doesn't change by that, see seat in src/composite/routes.js.
+      const { asset, tall, cap, first: { tall: _, ...spot }, ...look } = standing(t);
+      const size = Math.round((200 * tall) / ((a?.box?.[3] ?? 1) * (a?.joined?.high ?? 1)));
+      return [t.id, { name: t.name, picture: `${asset} ${file}`, size, place: print(spot), look: print(look), cap: print(cap), eyes: print(eyes), wheels: print(wheels), glance: away.includes(t.id) }];
+    })),
+  };
+}
+// Why somebody is asked although they said yes to this scene before, in one line, or null. Of a yes from an older version nobody knows any more what it was for.
+const OF_THING = { size: 'size', place: 'place', look: 'look', cap: 'fuel cap', eyes: 'eyes', wheels: 'wheels', glance: 'glance' };
+const OF_SCENE = { background: 'the background', view: 'the view', light: 'the light', front: 'what stands in front' };
+export function whyAgain({ agreed, parts }) {
+  if (!agreed) return null;
+  const before = 'You said yes to this scene before';
+  if (!agreed.things || !parts) return `${before}, and something in it has changed since then.`;
+  // Its cap, its eyes and its wheels are at other places of another picture, and nobody has done anything to them.
+  const differs = (now, was) => Object.keys(OF_THING).filter((key) => (key === 'size' ? Math.abs(now.size - was.size) > 1 : now[key] !== was[key]) && (now.picture === was.picture || !['cap', 'eyes', 'wheels'].includes(key))).map((key) => OF_THING[key]);
+  const all = Object.entries(parts.things);
+  const known = all.filter(([id]) => agreed.things[id]).map(([id, now]) => [now, [...(now.picture === agreed.things[id].picture ? [] : ['picture']), ...differs(now, agreed.things[id])]]).filter(([, what]) => what.length);
+  const changed = [...known.map(([now, what]) => `${listed(what.map((w) => `the ${w}`))} of ${now.name}`), ...Object.entries(OF_SCENE).filter(([key]) => parts[key] !== agreed[key]).map(([, name]) => name)];
+  const isOne = changed.length === 1 && !(known[0]?.[1].length > 1 || ['eyes', 'wheels'].includes(known[0]?.[1][0]));
+  const [added, gone] = [all.filter(([id]) => !agreed.things[id]), Object.entries(agreed.things).filter(([id]) => !parts.things[id])].map((list) => list.map(([, t]) => t.name));
+  const are = (list) => `${listed(list)} ${list.length > 1 ? 'are' : 'is'}`;
+  const said = [changed.length && `${listed(changed)} ${isOne ? 'has' : 'have'} changed`, added.length && `${are(added)} new in it`, gone.length && `${are(gone)} not in it any more`].filter(Boolean);
+  return said.length ? `${before}. Since then ${listed(said)}.` : `${before}, and now it is as it was then.`;
 }
 // Whose eyes are to look elsewhere than in their file at some moment: ids.
 function eyesTold(project, scene) {
@@ -218,7 +257,7 @@ export async function drawLook(project, scene, { check = () => {} } = {}) {
     for (const { file } of pictures) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     throw err;
   }
-  return { key, ...(eyes.length && { eyes }), pictures, madeAt: new Date().toISOString(), said: null };
+  return { key, ...(eyes.length && { eyes }), parts: partsOf(project, scene), pictures, madeAt: new Date().toISOString(), said: null };
 }
 const drop = (project, files) => { for (const file of files) if (/^look-[\w-]+\.png$/.test(file ?? '')) fs.rmSync(path.join(mediaDir(project.id), file), { force: true }); };
 const filesIn = (look) => [...(look?.pictures ?? []).map((p) => p.file), look?.before?.file].filter(Boolean);
@@ -230,7 +269,8 @@ export function keepLook(project, sceneId, look) {
   if (!project.scenes.some((s) => s.id === sceneId)) return drop(project, filesIn(look));
   const said = ['no', 'change'].includes(old?.said) ? old : old?.last;
   const before = said ? { file: old.pictures[0].file, said: said.said, ...(said.note && { note: said.note }) } : old?.said === null ? old.before : undefined;
-  looks[sceneId] = { ...look, ...(before && { before }) };
+  const agreed = old?.said === 'yes' ? old.parts ?? {} : old?.agreed;
+  looks[sceneId] = { ...look, ...(before && { before }), ...(agreed && { agreed }) };
   const keeps = new Set(filesIn(looks[sceneId]));
   drop(project, filesIn(old).filter((f) => !keeps.has(f)));
   for (const id of Object.keys(looks)) if (!project.scenes.some((s) => s.id === id)) { drop(project, filesIn(looks[id])); delete looks[id]; }
@@ -245,7 +285,7 @@ export function answerLook(project, sceneId, { answer, note = '' }) {
   Object.assign(look, { said: answer, saidAt: new Date().toISOString() });
   if (note) look.note = note; else delete look.note;
   delete look.last;
-  if (answer === 'yes') { drop(project, [look.before?.file]); delete look.before; }
+  if (answer === 'yes') { drop(project, [look.before?.file]); delete look.before; delete look.agreed; }
 }
 // Somebody who asks for the video once more, without having changed anything after a no, is asked once more.
 export function askAgain(project, sceneId) {
@@ -264,6 +304,11 @@ function besideLater(project, scene, plan) {
   return [{ level: 'warn', text: `Later in this film you stand beside ${thing.name}. ${asset.layers ? 'You let whoever sits in it stay flat, so the face looks about half as wide there.'
     : 'Whoever is drawn into this picture looks about half as wide there. Give the app the vehicle and whoever sits in it as two pictures, and it turns them towards you, so that the face keeps its shape.'}` }];
 }
+// Whose cut-out was corrected in the library after it came into this video, see showKit in src/shelf.js. A scene never changes by that alone.
+function olderIn(project, plan) {
+  const kit = showKit(project.kit ?? {});
+  return plan.things.filter((x) => kit[x.asset]?.touched).map((x) => ({ level: 'warn', text: `You have touched up ${listed(kit[x.asset].touched)} in your library since then, and this scene still has the older one. To take the newest version, click on ${x.name} in the scene.` }));
+}
 // What could go wrong in it, worked out from where everything stands. Only what is seen in the first picture, or never.
 export function oddIn(project, scene) {
   const plan = planNow(project, scene);
@@ -273,6 +318,7 @@ export function oddIn(project, scene) {
   const later = project.direction ? plan.things.find((x) => x.asset === project.direction.fuel)?.name : null;
   const narrow = found.filter((f) => f.kind === 'narrow').map((f) => ({ level: 'warn', text: f.text }));
   return [
+    ...olderIn(project, plan),
     ...(narrow.length ? narrow : besideLater(project, scene, plan)),
     ...never.map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
       : { level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { EYES } from './eyes.js';
 import { angle, boneOf, BONES, DRAWN, isAside, jointNumber, jointOf, LIMBS, long, orderOf, restOf, shortest, turned, twinOf, waysOf } from './joints.js';
 import { clamp, mix, RAD, soft } from './moves.js';
+import { pointsIn } from './shrink.js';
 
 const V = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -293,12 +294,7 @@ export async function cutUp(image, skin, foot, name = null) {
   if (!made) {
     const s = Math.min(1, SMALL / Math.max(image.width, image.height));
     const [w, h] = [image.width, image.height].map((v) => Math.max(8, Math.round(v * s)));
-    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const pen = canvas.getContext('2d', { willReadFrequently: true });
-    pen.imageSmoothingQuality = 'high';
-    pen.drawImage(image, 0, 0, w, h);
-    const { data } = pen.getImageData(0, 0, w, h);
-    made = beside({ data, width: w, height: h }, skin);
+    made = beside({ data: pointsIn(image, w, h).data, width: w, height: h }, skin);
     if (key) { kept.set(key, made); made.catch(() => kept.delete(key)); }
   } else kept.delete(key), kept.set(key, made); // the latest one is the last one to go
   while (kept.size > KEPT) kept.delete(kept.keys().next().value);

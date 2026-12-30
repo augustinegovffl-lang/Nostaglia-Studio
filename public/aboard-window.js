@@ -1,15 +1,15 @@
 // Puts somebody into a vehicle: two pictures of the library become one, with the person behind the door. The app makes a first guess, and in the window it
 // can be moved, turned and made larger or smaller. Neither of the two files is changed, and how they were put together is kept with the new one, so it can be
 // opened and changed again at any time. The sums are in public/composite/aboard.js.
-import { cleanJoined, drawAboard, eyesAboard, guessAboard, pointsAboard, wheelsAboard } from './composite/aboard.js';
+import { cleanJoined, drawAboard, eyesAboard, guessAboard, pictureIn, pointsAboard, readyAboard, shownOf, twoIn, wheelsAboard } from './composite/aboard.js';
 import { cleanEyes } from './composite/eyes.js';
 import { findWheels } from './composite/find-wheels.js';
 import { clamp } from './composite/moves.js';
+import { pointsIn } from './composite/shrink.js';
 import { el } from './dom.js';
-import { bringFiles, markEyes } from './shelf-page.js';
+import { bringFiles, hasBackground, markEyes } from './shelf-page.js';
 
 const canvasOf = (width, height) => Object.assign(el('canvas'), { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
-const pixelsOf = (canvas) => canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
 async function pictureOf(asset) {
   const res = await fetch(asset.urls.shown ?? asset.urls.original);
   if (!res.ok) throw new Error('One of the two pictures could not be read.');
@@ -21,10 +21,7 @@ async function pictureOf(asset) {
 // A small copy, for finding things in it.
 function smallOf(canvas, tall = 420) {
   const f = Math.min(1, tall / canvas.height);
-  const small = canvasOf(canvas.width * f, canvas.height * f);
-  Object.assign(small.getContext('2d'), { imageSmoothingQuality: 'high' });
-  small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
-  return pixelsOf(small);
+  return pointsIn(canvas, Math.max(1, Math.round(canvas.width * f)), Math.max(1, Math.round(canvas.height * f)));
 }
 
 // Everything that is known about two files while they are put together. vehicle, rider: files of the library, as the page has them.
@@ -50,28 +47,62 @@ export const wheelsOf = (asset, canvas) => (asset.wheels?.length ? asset.wheels 
 export const wheelsIn = async (asset) => wheelsOf(asset, await pictureOf(asset));
 
 // Makes the picture and puts it into the library, as another file of the vehicle. vehicle, rider: { profile: { id, name }, asset }. Gives { profile, asset }.
-// before: the id of the picture that it takes the place of. That one is put aside, not thrown away.
-export async function putAboard(api, { vehicle, rider, place, both = null, before = null }) {
-  const pictures = both ?? await bothOf(vehicle.asset, rider.asset);
-  const now = { ...(place ?? pictures.guess()), who: { profile: rider.profile.id, asset: rider.asset.id }, in: { profile: vehicle.profile.id, asset: vehicle.asset.id } };
+// place: where they sit, or null for a guess. pictures: as from bothOf(), when they are open already. before: the picture of both that it takes the place of. That
+// one is put aside, not thrown away, and what was marked in it stays marked, as long as they sit where they were.
+export async function putAboard(api, { vehicle, rider, place = null, pictures = null, before = null }) {
+  const open = async () => (pictures ??= await bothOf(vehicle.asset, rider.asset));
+  const of = ({ profile, asset }) => ({ profile: profile.id, asset: asset.id, file: shownOf(asset) });
+  const now = { ...(place ?? (await open()).guess()), who: of(rider), in: of(vehicle) };
   const files = `/api/library/${vehicle.profile.id}/files`;
+  const library = await api('/api/library');
+  const there = library.find((p) => p.id === vehicle.profile.id);
+  const old = there.assets.find((a) => a.id === before?.id) ?? before;
+  const change = (id, body) => api(`${files}/${id}`, { method: 'PUT', body });
   const done = async (id, profile) => {
-    if (before && before !== id) profile = await api(`${files}/${before}`, { method: 'DELETE', body: {} });
+    if (there.assets.find((a) => a.id === id)?.away) profile = await api(`${files}/${id}/back`, { method: 'POST', body: {} });
+    if (old && old.id !== id && there.assets.some((a) => a.id === old.id && !a.away)) profile = await api(`${files}/${old.id}`, { method: 'DELETE', body: {} });
     return { profile, asset: id };
   };
   // Exactly like this they may have been put together before.
-  const how = (j) => { const { high, ...rest } = cleanJoined(j) ?? {}; return JSON.stringify(rest); };
-  const there = (await api('/api/library')).find((p) => p.id === vehicle.profile.id);
-  const had = there?.assets?.find((a) => a.joined && how(a.joined) === how(now));
+  const had = readyAboard(library, there.assets, now, old?.id);
   if (had && rider.asset.eyes?.length && !had.eyes?.length) await withTheirEyes(api, { vehicle, rider }, had);
-  if (had) return done(had.id, had.away ? await api(`${files}/${had.id}/back`, { method: 'POST', body: {} }) : there);
+  if (had) return done(had.id, there);
 
-  const made = await joinedOf(pictures, now, { wheels: wheelsOf(vehicle.asset, pictures.vehicle), eyes: rider.asset.eyes });
-  const name = `${rider.profile.name} in ${vehicle.profile.name}`.slice(0, 60);
+  const { vehicle: v } = await open();
+  const made = await joinedOf(pictures, now, { wheels: wheelsOf(vehicle.asset, v), eyes: rider.asset.eyes });
+  const joined = cleanJoined({ ...now, high: made.high });
+  const stays = old?.joined && old.width === made.width && old.height === made.height && JSON.stringify(placeIn(old.joined)) === JSON.stringify(placeIn(joined));
+  const marked = Object.fromEntries(['wheels', 'eyes'].map((key) => [key, stays && old[key]?.length ? old[key] : made[key]]));
+  // What was touched up can be hidden behind the door. Then the picture is the very same one, and it only has to say now of what it was made.
+  const sum = await sumOf(made.blob);
+  const same = sum && there.assets.find((a) => a.original[0].sha256 === sum);
+  if (same) return done(same.id, await change(same.id, { joined, ...Object.fromEntries(Object.entries(marked).filter(([key]) => !same[key]?.length)) }));
+  const name = old?.name ?? `${rider.profile.name} in ${vehicle.profile.name}`.slice(0, 60);
   const { added, problems } = await bringFiles(api, [new File([made.blob], `${name}.png`, { type: 'image/png' })], { profile: vehicle.profile.id });
   if (!added.length) throw new Error(problems[0]?.why ?? 'The picture could not be kept.');
   const { asset } = added[0];
-  return done(asset, await api(`${files}/${asset}`, { method: 'PUT', body: { name, joined: cleanJoined({ ...now, high: made.high }), wheels: made.wheels, eyes: made.eyes } }));
+  return done(asset, await change(asset, { name, joined, ...marked }));
+}
+const placeIn = ({ who, in: into, ...place }) => place;
+const sumOf = async (blob) => (globalThis.crypto?.subtle ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('') : null);
+
+async function twoOf(api, both) {
+  const two = twoIn(await api('/api/library'), both);
+  if (!two) throw new Error('One of the two files is not in your library any more. Bring it back there first.');
+  return two;
+}
+// One of the two was touched up after they were put together, see touchedUp() in public/composite/aboard.js: they are put together once more, exactly where they
+// were. both: the picture of both, as the library or a video has it. Gives { profile, asset }.
+export async function joinAnew(api, both) {
+  const two = await twoOf(api, both);
+  // In the library somebody may have gone back to the whole picture.
+  for (const [part, { profile, asset }] of Object.entries(two)) if (hasBackground(asset) && pictureIn(both, part, asset) !== shownOf(asset)) throw new Error(`${profile.name} has its background again. Cut it out in your library first.`);
+  return putAboard(api, { vehicle: two.in, rider: two.who, place: both.joined, before: both });
+}
+// Opens the window with both of them where they sit now. use: does what follows with { profile, asset }, and the window stays open until it is done.
+export async function seatAnew(api, both, use) {
+  const { who: rider, in: vehicle } = await twoOf(api, both);
+  await aboardWindow({ vehicle, rider, place: both.joined, use: async ({ place, both: pictures }) => use(await putAboard(api, { vehicle, rider, place, pictures, before: both })) });
 }
 
 // What was marked in the own picture of whoever sits in it comes into the one of both. both: that one, as the library or a video has it.
@@ -83,10 +114,9 @@ const withTheirEyes = (api, { vehicle, rider }, both) => {
 // The eyes of whoever sits in a vehicle are marked in their own picture. That one is larger, and so they are known however somebody is put into the seat later.
 // Gives whether anything was marked, or null when one of the two files is not in the library any more.
 export async function markEyesAboard(api, both) {
-  const library = await api('/api/library');
-  const file = ({ profile, asset }) => { const p = library.find((x) => x.id === profile); return { profile: p, asset: p?.assets?.find((a) => a.id === asset) }; };
-  const [vehicle, rider] = [file(both.joined.in), file(both.joined.who)];
-  if (!vehicle.asset || !rider.asset) return null;
+  const two = twoIn(await api('/api/library'), both);
+  if (!two) return null;
+  const { who: rider, in: vehicle } = two;
   const saved = await markEyes(api, rider.profile.id, rider.asset.id, rider.profile.name);
   if (saved) await withTheirEyes(api, { vehicle, rider: { profile: saved, asset: saved.assets.find((a) => a.id === rider.asset.id) } }, both);
   return !!saved;
@@ -94,7 +124,7 @@ export async function markEyesAboard(api, both) {
 
 // The window. place: how it is put together so far, or null for a guess. use: does what follows, and the window stays open until it is done.
 // Resolves when it is closed: { place, both }, or null when nothing should change.
-export function aboardWindow({ vehicle, rider, place = null, use = async () => {} }) {
+function aboardWindow({ vehicle, rider, place = null, use = async () => {} }) {
   const dialog = el('dialog', { class: 'card brush aboard' });
   const names = [rider.profile.name, vehicle.profile.name];
   let both = null;

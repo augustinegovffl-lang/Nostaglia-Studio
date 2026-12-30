@@ -71,7 +71,7 @@ export function asksPanel(box, hooks) {
       ])] : []),
       ...(again ? [again] : []),
       sideBySide({
-        ...ask, question: `${scene}${question}`, says: [ask.says, NOTHING[ask.about]].flat(), names, onAnswer: answer(ask),
+        ...ask, question: `${scene}${question}`, says: [ask.why, ask.says, NOTHING[ask.about]].flat(), names, onAnswer: answer(ask),
         more: [...(ask.pieces?.length ? [el('details', { class: 'pieces' }, [el('summary', { textContent: 'What the app did with each of them' }), ...whatWasDone(ask.pieces)])] : []), ...wordsFor(ask.words)],
       }),
     ];

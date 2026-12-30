@@ -10,7 +10,7 @@ const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
-const { RAD, thingAt } = await import('../public/composite/moves.js');
+const { facingAt, RAD, thingAt } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
 const { checkDirection } = await import('../src/inspect/direction.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
@@ -38,6 +38,7 @@ function opening({ can = true, car = true, road = true, cap = true } = {}) {
 const add = (project) => { const next = nextOfStory(project); project.scenes = [...project.scenes, ...sanitizeScenes([{ ...next, visual: next.title, narration: '' }])]; return next; };
 const whole = (project) => { while (whatIsNext(project)) add(project); return project; };
 const whats = (project) => project.scenes.map((s) => s.composite.you.does.map((d) => d.what));
+const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const plansOf = (project) => project.scenes.map((s) => planOf(project, s.composite));
 // How fast the head turns at a moment, in degrees a second.
 const turns = (plan, t) => { const [a, b] = [eyesOf(plan, t - 0.03), eyesOf(plan, t)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.03; };
@@ -166,10 +167,34 @@ test('what isn\'t there is left out, and what somebody has already done is not d
   const own = opening();
   own.scenes = [...own.scenes, ...sanitizeScenes([{ title: 'Over there', visual: 'a hill', narration: '', composite: { ...own.scenes[0].composite, seconds: 12, you: { ...own.scenes[0].composite.you, does: [{ id: 'a', what: 'out' }, { id: 'b', what: 'walk', to: 't1', near: 5 }] } } }])];
   assert.equal(whatIsNext(own).name, 'The can');
+  // Whoever has driven away is gone: a scene that was left out before isn't offered after that, nor is one from before the scenes that are there.
+  const gone = whole(opening());
+  gone.scenes.splice(2, 1);
+  assert.equal(whatIsNext(gone), null);
+  gone.scenes.splice(-3, 3);
+  assert.equal(gone.scenes.at(-1).title, 'The can');
+  assert.equal(whatIsNext(gone).name, 'Filling it up');
   // A video without a direction has no story.
   const plain = opening(); delete plain.direction;
   assert.equal(whatIsNext(plain), null);
   assert.equal(nextOfStory({ ...plain, direction: { id: 'something else' } }), null);
+});
+
+test('a vehicle out of a 3D file stands as it stood, and turns into its way while it drives off', () => {
+  const project = opening();
+  Object.assign(project.kit.rover, { kind: 'model', wheels: undefined, eyes: undefined, figure: { can: { roll: true }, moves: [], clips: [], size: { x: 2, y: 1.6, z: 4 } } });
+  const [scene] = project.scenes;
+  scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.asset === 'rover' ? { ...t, slope: undefined, cap: undefined, rolls: 1, acts: { turns: true }, look: { facing: 70 } } : t)) });
+  whole(project);
+  const drives = plansOf(project).at(-1);
+  const [thing] = drives.things;
+  assert.ok(thing.drives, 'it is sent off');
+  near(facingAt(thing, 0), 70, 0.3, 'in the first picture');
+  const from = thing.keys.at(-2).t;
+  let was = facingAt(thing, 0);
+  for (let t = 0; t < from + 4; t += 1 / 24) { const now = facingAt(thing, t); assert.ok(Math.abs(now - was) < 1.5, `${Math.round(Math.abs(now - was))} degrees from one picture to the next, ${t.toFixed(2)} s`); was = now; }
+  const [a, b] = thing.keys.slice(-2);
+  near(was, Math.atan2(b.side - a.side, a.far - b.far) / RAD, 0.5, 'then it looks where it goes');
 });
 
 test('when an earlier scene was changed, the next one goes on from there again, with everything that happens in it', () => {

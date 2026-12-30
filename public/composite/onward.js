@@ -22,7 +22,7 @@ export function onwardFrom(video, from) {
   const onward = ({ from: _, to: __, ...t }) => {
     const { then, ...acts } = t.acts ?? {};
     const looks = t.eyes?.keys?.filter((k) => k.t < c.seconds).at(-1); // where the eyes looked at the end
-    return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
+    return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { ...then.at(-1), walk: acts.walk, turns: acts.turns, alive: acts.alive } : acts }) };
   };
   // A film that the scene goes along with runs on, as long as there is some of it left.
   const film = c.camera.kind === 'film' ? video.kit?.[c.background.asset] : null;

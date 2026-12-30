@@ -5,6 +5,7 @@ import { createComposition } from './composite/engine.js';
 import { guessJoints } from './composite/find-joints.js';
 import { cleanJoints, isAside, LIMBS, twinOf } from './composite/joints.js';
 import { clamp, focal } from './composite/moves.js';
+import { pointsIn } from './composite/shrink.js';
 import { el } from './dom.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -257,11 +258,7 @@ export function jointWindow({ asset, name = asset.name }) {
     picture.src = url;
     await picture.decode();
     const s = Math.min(1, TALL / Math.max(picture.naturalWidth, picture.naturalHeight));
-    const small = el('canvas', { width: Math.max(1, Math.round(picture.naturalWidth * s)), height: Math.max(1, Math.round(picture.naturalHeight * s)) });
-    const pen = small.getContext('2d', { willReadFrequently: true });
-    pen.imageSmoothingQuality = 'high';
-    pen.drawImage(picture, 0, 0, small.width, small.height);
-    return pen.getImageData(0, 0, small.width, small.height);
+    return pointsIn(picture, picture.naturalWidth * s, picture.naturalHeight * s);
   }
 
   return new Promise((over) => {
