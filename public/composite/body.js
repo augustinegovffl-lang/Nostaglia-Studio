@@ -1,11 +1,17 @@
-// Your own body in a scene, as you see it yourself: two hands, two sleeves, two legs and two shoes. How it moves is in public/encounter/body.js. Here it
-// gets real skin and real cloth. They are pictures, see public/composite/you/, out of which the light was taken, so the light of every place can fall
-// on them. And here a hand takes hold of what is picked up, whether that is a flat picture or a 3D thing.
+// Your own body in a scene, as you see it yourself: two hands, two sleeves, two legs, two shoes and the front of a jacket. How it moves is in
+// public/encounter/body.js. Here it gets real skin and real cloth. They are pictures, see public/composite/you/: the picture model of the app painted them
+// once over plain views of this very body, so nobody was photographed for them, and the light was taken out again, so the light of every place can fall on
+// them. And here a hand takes hold of what is picked up, whether that is a flat picture or a 3D thing.
 import * as THREE from 'three';
 import { Viewer, cloth } from '../encounter/body.js';
 import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
 import { clamp, ease, reachEase } from '../encounter/walk.js';
 import { capAt, handOnCap } from './cap.js';
+import { closeLight } from './close-light.js';
+import { clothLimb, loadCloth } from './cloth-limb.js';
+import { inTheGrass } from './in-the-grass.js';
+import { jacket } from './jacket.js';
+import { shoe } from './shoe.js';
 import { easedAt, gripAt, shownAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
@@ -13,70 +19,94 @@ const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] 
 
 // Before the fingers close around the edge of a cap.
 const AROUND = mixPose(HANDS.lid, HANDS.open, 0.45);
+// The bones of a hand as round bars: from, to, how thick at both ends in metres.
+const FINGERS = [...['index', 'middle', 'ring', 'pinky'].flatMap((f, i) => {
+  const k = [1, 1.02, 0.96, 0.84][i];
+  const [palm, first, second, last, tip] = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map((n) => `${f}-finger-${n}`);
+  return [[palm, first, 0.0125, 0.0115 * k], [first, second, 0.0098 * k, 0.0088 * k], [second, last, 0.0086 * k, 0.0076 * k], [last, tip, 0.0075 * k, 0.0062 * k]];
+}), ['thumb-metacarpal', 'thumb-phalanx-proximal', 0.0145, 0.0112], ['thumb-phalanx-proximal', 'thumb-phalanx-distal', 0.0106, 0.0098], ['thumb-phalanx-distal', 'thumb-tip', 0.0095, 0.0078]];
 const EASY = 46; // degrees that a wrist bends at most while it holds up something heavy
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const PICTURES = '/composite/you/';
 // What isn't on a picture, in the colours of the pictures.
 const LOOK = { sleeve: '#706748', rubber: '#ded6c6', canvas: '#282c44', lace: '#ece6d8' };
-const SIDES = 41; // points around a sleeve or a leg, the last one is the first one again, see limb in encounter/body.js
 
-let pictures = null;
-const load = () => (pictures ??= Promise.all(['hand', 'sleeve', 'leg', 'shoe'].map(async (name) => {
-  const t = await new THREE.TextureLoader().loadAsync(`${PICTURES}${name}.webp`);
-  Object.assign(t, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
-  if (name === 'sleeve' || name === 'leg') t.wrapS = THREE.RepeatWrapping;
-  return [name, t];
-})).then((list) => Object.fromEntries(list)));
+let brought = null;
+const load = () => (brought ??= Promise.all([
+  ...['hand', 'sleeve', 'leg', 'shoe', 'jacket'].map(async (name) => {
+    const t = await new THREE.TextureLoader().loadAsync(`${PICTURES}${name}.webp`);
+    Object.assign(t, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+    if (name === 'sleeve' || name === 'leg') t.wrapS = THREE.RepeatWrapping;
+    return [name, t];
+  }),
+  ...['sleeve', 'leg'].map(async (name) => [`${name}Folds`, await loadCloth(`${PICTURES}${name}.bin`)]),
+]).then((list) => Object.fromEntries(list)));
 
 // tall: metres. Gives the body with everything that a scene needs of it.
 export async function makeBody({ tall }) {
   const [skin] = await Promise.all([load(), loadHands()]);
   const object = new THREE.Group();
-  const viewer = new Viewer(object, { sleeve: '#ffffff', jeans: '#ffffff', shoes: { canvas: LOOK.canvas, rubber: LOOK.rubber, lace: LOOK.lace }, tall, brisk: 0.95, plain: true });
   const made = [];
   const own = (m) => { made.push(m); return m; };
-  // Around a limb and along it. The left one is the right one seen in a mirror.
-  const around = (mesh, right) => {
-    const n = mesh.geometry.attributes.position.count;
-    const rings = n / SIDES - 1;
-    const uv = new Float32Array(n * 2);
-    for (let i = 0; i < n; i += 1) { const u = (i % SIDES) / (SIDES - 1); uv[i * 2] = right ? u : 0.5 - u; uv[i * 2 + 1] = Math.floor(i / SIDES) / rings; }
-    mesh.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
-  };
   const clothOf = (picture, kind, bump) => {
     const map = picture.clone();
     map.channel = 1;
     return own(new THREE.MeshStandardMaterial({ map, bumpMap: cloth(kind).bumpMap, bumpScale: bump, roughness: 0.95, metalness: 0, vertexColors: true, side: THREE.DoubleSide }));
   };
   const [sleeve, leg] = [clothOf(skin.sleeve, 'canvas', 0.35), clothOf(skin.leg, 'denim', 0.45)];
-  const upper = own(new THREE.MeshStandardMaterial({ map: skin.shoe, roughness: 0.85, side: THREE.DoubleSide }));
+  const front = own(new THREE.MeshStandardMaterial({ map: skin.jacket, bumpMap: skin.jacket, bumpScale: 0.8, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+  const parts = {
+    cloth: own(new THREE.MeshStandardMaterial({ map: skin.shoe, bumpMap: skin.shoe, bumpScale: 1, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide })),
+    rubber: own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide })),
+    lace: own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide })),
+  };
+  const both = (make) => ({ right: make(true), left: make(false) });
+  const viewer = new Viewer(object, {
+    sleeve: '#ffffff', tall, brisk: 0.95,
+    own: {
+      arms: both((right) => clothLimb(skin.sleeveFolds, { right, joint: true, material: sleeve })),
+      legs: both((right) => clothLimb(skin.legFolds, { right, material: leg })),
+      shoes: both((right) => shoe(right, LOOK, parts)),
+      trunk: jacket(front),
+    },
+  });
+  const light = {}; // of every part, see close-light.js
   for (const side of ['right', 'left']) {
-    const right = side === 'right';
-    for (const [limb, material] of [[viewer.arms[side], sleeve], [viewer.legs[side], leg]]) limb.object.traverse((o) => { if (o.isMesh) { around(o, right); o.material = material; } });
     const { mesh } = viewer.hands[side];
     const was = mesh.material;
     // Skin lets a little light in, so its shaded side is never grey.
-    mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: was.bumpMap, bumpScale: 0.55, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
-    own(viewer.hands[side].withArm());
+    mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: skin.hand, bumpScale: 1.1, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
+    light[side] = closeLight([mesh.material, own(viewer.hands[side].withArm())], 'skin', { deep: [0.75, 1.1, 1.25], cool: [0.66, 0.88] });
     was.map.dispose();
+    was.bumpMap.dispose();
     was.dispose();
-    const meshes = [];
-    viewer.shoes[side].object.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    for (const [i, o] of meshes.entries()) {
-      if (i === 0) o.material = own(o.material.clone());
-      else if (i === 1) {
-        // The upper part of the shoe, from the heel to the toe. Its laces are on the picture.
-        const n = o.geometry.attributes.position.count;
-        const uv = new Float32Array(n * 2);
-        for (let k = 0; k < n; k += 1) { const u = (k % 41) / 40; uv[k * 2] = right ? u : 1 - u; uv[k * 2 + 1] = Math.floor(k / 41) / 64; }
-        o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-        o.material = upper;
-      } else o.visible = false;
-    }
   }
-  viewer.trunk.material = own(viewer.trunk.material.clone());
-  viewer.trunk.material.color.set(LOOK.sleeve);
+  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve'), leg: closeLight([leg], 'trousers'), shoe: closeLight(Object.values(parts), 'shoe'), trunk: closeLight([front], 'jacket') });
+  const grass = inTheGrass(Object.values(parts), { size: viewer.size });
+  // Everything that takes light away from something close to it, as round bars.
+  const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
+  function shade() {
+    const { size } = viewer;
+    const bars = { arms: [], hands: [], legs: [], shoes: [] };
+    for (const side of ['right', 'left']) {
+      const hand = viewer.hands[side];
+      const spots = hand.bones.map((b) => V().setFromMatrixPosition(b.matrix).applyMatrix4(hand.object.matrix));
+      light[side].bars(FINGERS.map(([a, b, r, s]) => [spots[hand.index[a]], spots[hand.index[b]], r * size, s * size]));
+      const [arm, thigh] = [viewer.arms[side].at, viewer.legs[side].at];
+      bars.arms.push([arm.top, arm.joint, 0.058 * size, 0.05 * size], [arm.joint, arm.end, 0.05 * size, 0.04 * size]);
+      bars.hands.push([spots[hand.index.wrist], spots[hand.index['middle-finger-phalanx-intermediate']], 0.03 * size, 0.026 * size]);
+      bars.legs.push([thigh.top, thigh.joint, 0.082 * size, 0.062 * size], [thigh.joint, thigh.end, 0.06 * size, 0.062 * size]);
+      const foot = viewer.shoes[side].object.children.find((o) => o.isBone).matrix;
+      bars.shoes.push([V0(foot, 0, 0.045, 0.05), V0(foot, 0, 0.035, -0.17), 0.042 * size, 0.036 * size]);
+    }
+    const { matrix } = viewer.trunk;
+    const trunk = [V0(matrix, 0, 0.95, 0.01), V0(matrix, 0, 1.36, 0.01), 0.135 * size, 0.14 * size];
+    light.sleeve.bars([trunk, ...bars.legs]);
+    light.leg.bars([trunk, ...bars.legs, ...bars.arms, ...bars.hands]);
+    light.shoe.bars([...bars.legs, ...bars.shoes]);
+    light.trunk.bars([...bars.arms, ...bars.legs]);
+  }
   let now = null;
 
   // How a hand takes something from above: the wrist over it, the thumb to the inside, the back of the hand away from the body.
@@ -159,6 +189,7 @@ export async function makeBody({ tall }) {
     const seen = viewer.set({ ...more, hands: jobs });
     // An arm that is too short brings the thing closer instead of letting it hang in the air.
     for (const x of held.values()) if (!x.goes) x.at = viewer.fist(x.hand);
+    shade();
     now = { t, seen, held, caps };
     return now;
   }
@@ -181,6 +212,10 @@ export async function makeBody({ tall }) {
 
   return {
     object, viewer, set, tall,
+    // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
+    light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
+    // The grass around the shoes, see in-the-grass.js.
+    grass,
     get now() { return now; },
     held: (id) => now?.held.get(id) ?? null,
     // The hand that has the cap of a thing right now: { hand, matrix }, or nothing while it is on.

@@ -192,7 +192,7 @@ export function dress(object, own, shared, within = null) {
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens }, within);
+      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, cBare: shared.bare }, within);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
@@ -238,6 +238,7 @@ export function dress(object, own, shared, within = null) {
 // In a car the light only comes through its windows and its open door. How much of it there is in the air was worked out for a grid of points, see car.js,
 // and further out it is the light of the place again.
 const WITHIN = `
+  #define IN_A_CAR
   uniform mediump sampler3D cAirMap; // for each point of the grid the light on the six sides of a small cube, one after the other
   uniform vec3 cAirFrom, cAirTo, cAirSize, cSame; // cSame: how bright the car is, compared with how bright somebody is in this place
   uniform mat4 cIntoCar;
@@ -484,10 +485,15 @@ export function figuresIn({ renderer, scene, shared }) {
       own.cSeed.value = seed;
       own.cTall.value = plan.you.tall;
       own.cDark.value = contrast;
+      body.light(sunAt, own.cAll.value);
       dark = Math.max(dark, contrast);
       const { walk: w } = self.state;
       area.expandByPoint(new THREE.Vector3(w.x - 0.75, 0, w.z - 0.95));
       area.expandByPoint(new THREE.Vector3(w.x + 0.75, plan.you.tall, w.z + 0.75));
+      // A shoe that stands in the grass has the blades in front of it as well, see in-the-grass.js. For that the place is wanted by itself.
+      const seen = (foot) => { const p = new THREE.Vector4(foot.x, 0, foot.z, 1).applyMatrix4(shared.now); return p.w > 0 && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1.4 * p.w; };
+      you.grass = only !== 'cut' && shadows && shared.wind.value.x > 0 && [w.right, w.left].some((foot) => foot.up < 0.05 && seen(foot));
+      body.grass.show(you.grass ? 1 : 0);
       // Right below each shoe it is dark. The ground around is far lighter, so each one is looked at from close by.
       if (shadows && only !== 'cut') for (const [i, side] of ['right', 'left'].entries()) {
         const foot = w[side];
@@ -630,5 +636,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, wear, park, drive, closed, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0) + (lids ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, park, drive, closed, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0) + (lids ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, get inGrass() { return !!you?.grass && you.body.object.visible; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
 }

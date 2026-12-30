@@ -1,0 +1,236 @@
+// The viewer's own clothes: the folds of sleeves and trousers, the canvas shoe, the front of the jacket, and the grass that leans over the soles. Measured
+// here is what anybody would notice at once: a gap, a hole, cloth that goes through cloth, a limb that gets longer, and blades that grow out of a road. How
+// real it looks was judged by eye.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as modules from 'node:module';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+import { Matrix4, MeshStandardMaterial, Vector3 } from '../public/vendor/three/three.module.js';
+
+const dir = sandbox();
+const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+// The page tells the browser where 'three' is. Here it has to be told as well.
+const THREE_AT = new URL('../public/vendor/three/three.module.js', import.meta.url).href;
+if (modules.registerHooks) modules.registerHooks({ resolve: (name, context, next) => (name === 'three' ? { url: THREE_AT, shortCircuit: true } : next(name, context)) });
+else modules.register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => (name === 'three' ? { url: ${JSON.stringify(THREE_AT)}, shortCircuit: true } : next(name, context));`)}`);
+const { clothLimb, loadCloth, sharesOf } = await import('../public/composite/cloth-limb.js');
+const { FRONT, jacket } = await import('../public/composite/jacket.js');
+const { shoe } = await import('../public/composite/shoe.js');
+const { BODY } = await import('../public/encounter/posture.js');
+const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
+const V = (...v) => new Vector3(...v);
+
+const YOU = path.join(import.meta.dirname, '..', 'public', 'composite', 'you');
+const folds = Object.fromEntries(await Promise.all(['sleeve', 'leg'].map(async (name) => [name, await loadCloth(`data:application/octet-stream;base64,${fs.readFileSync(path.join(YOU, `${name}.bin`)).toString('base64')}`)])));
+// Where the points of a sleeve or a trouser leg are when the limb goes from top over joint to end. looks: which way the cloth looks there instead.
+function pointsOf(limb, [top, joint, end], front = V(0, 0, -1), looks = false) {
+  limb.set(top, joint, end, front);
+  const { mesh } = limb;
+  const [p, s, w] = [mesh.geometry.attributes[looks ? 'normal' : 'position'], mesh.geometry.attributes.skinIndex, mesh.geometry.attributes.skinWeight];
+  const bones = mesh.skeleton.bones.map((b, i) => new Matrix4().multiplyMatrices(b.matrix, mesh.skeleton.boneInverses[i]));
+  const shapes = mesh.geometry.morphAttributes[looks ? 'normal' : 'position'];
+  return Array.from({ length: p.count }, (_, i) => {
+    const q = V().fromBufferAttribute(p, i);
+    for (const [k, m] of shapes.entries()) q.addScaledVector(V().fromBufferAttribute(m, i), mesh.morphTargetInfluences[k]);
+    const out = V();
+    for (let k = 0; k < 4; k += 1) if (w.getComponent(i, k) > 0) { const m = bones[s.getComponent(i, k)]; out.addScaledVector(looks ? q.clone().applyMatrix4(m).sub(V().setFromMatrixPosition(m)) : q.clone().applyMatrix4(m), w.getComponent(i, k)); }
+    return looks ? out.normalize() : out;
+  });
+}
+const bent = (cloth, degrees) => { const a = (degrees * Math.PI) / 180; const joint = V(0, -cloth.upper, 0); return [V(), joint, joint.clone().add(V(0, -Math.cos(a), Math.sin(a) * (cloth === folds.leg ? 1 : -1)).multiplyScalar(cloth.lower))]; };
+
+test('the cloth of sleeves and trousers goes around the limb at every bend, without a hole, and is never pulled long', () => {
+  for (const [name, cloth] of Object.entries(folds)) {
+    assert.ok(cloth.bends.length >= 3 && cloth.bends[0] < 20 && cloth.bends.at(-1) > 90 && cloth.bends.every((b, i) => !i || b > cloth.bends[i - 1]), `${name}: ${cloth.bends}`);
+    const W = cloth.sides + 1;
+    for (const right of [true, false]) {
+      const limb = clothLimb(cloth, { right, joint: name === 'sleeve', material: new MeshStandardMaterial() });
+      for (const degrees of [0, 12, 35, 60, 85, 110, 128]) {
+        const line = bent(cloth, degrees);
+        const points = pointsOf(limb, line, V(0, 0, -1));
+        const what = `${name}, ${right ? 'right' : 'left'}, bent by ${degrees}`;
+        assert.ok(points.every((p) => [p.x, p.y, p.z].every(Number.isFinite)), what);
+        let [longest, widest] = [0, 0];
+        for (let r = 0; r < cloth.rings; r += 1) {
+          assert.ok(points[r * W].distanceTo(points[r * W + cloth.sides]) < 1e-4, `${what}: ring ${r} doesn't close`);
+          for (let s = 0; s < cloth.sides; s += 1) { widest = Math.max(widest, points[r * W + s].distanceTo(points[r * W + s + 1])); if (r) longest = Math.max(longest, points[r * W + s].distanceTo(points[(r - 1) * W + s])); }
+        }
+        assert.ok(longest < 0.045 && widest < 0.03, `${what}: two neighbours are ${longest.toFixed(3)} and ${widest.toFixed(3)} m from each other`);
+        // The hem or the cuff is where the limb ends, all around it.
+        const middle = points.slice(-W, -1).reduce((sum, p) => sum.add(p), V()).divideScalar(cloth.sides);
+        assert.ok(middle.distanceTo(line[2]) < 0.07, `${what}: it ends ${middle.distanceTo(line[2]).toFixed(3)} m beside the end`);
+      }
+    }
+  }
+});
+
+test('in between two bends one shape goes over into the next, without a jump, and it never gets black in a fold', () => {
+  const { bends } = folds.leg;
+  for (const [i, b] of bends.entries()) sharesOf(bends, b).forEach((v, k) => near(v, k + 1 === i ? 1 : 0, 1e-9, `${b} degrees`));
+  let before = null;
+  for (let d = -5; d < 150; d += 0.5) {
+    const now = sharesOf(bends, d);
+    assert.ok(now.every((v) => v >= 0 && v <= 1) && now.reduce((a, b) => a + b, 0) <= 1 + 1e-9, `${d}: ${now}`);
+    if (before) for (const [k, v] of now.entries()) assert.ok(Math.abs(v - before[k]) < 0.05, `a jump at ${d} degrees`);
+    before = now;
+  }
+  for (const [name, cloth] of Object.entries(folds)) {
+    const { geometry } = clothLimb(cloth, { material: new MeshStandardMaterial() }).mesh;
+    const light = geometry.attributes.color.array;
+    for (const more of [null, ...geometry.morphAttributes.color]) { let least = 1; for (let i = 0; i < light.length; i += 1) least = Math.min(least, light[i] + (more ? more.array[i] : 0)); assert.ok(least > 0.12, `${name}: ${least}`); }
+  }
+});
+
+test('the front of the trousers stays on the knee when somebody sits, steps out of a car or kneels down, and the cloth over it looks outwards', () => {
+  const cloth = folds.leg;
+  const W = cloth.sides + 1;
+  const ring = Math.round((cloth.upper / (cloth.upper + cloth.lower)) * (cloth.rings - 1));
+  // The thigh hangs, lies or points up, the knee is almost straight or deeply bent, and the foot points forward all the time.
+  const pose = (lift, knee) => {
+    const [a, b] = [(lift * Math.PI) / 180, ((lift - knee) * Math.PI) / 180];
+    const joint = V(0, -Math.cos(a), -Math.sin(a)).multiplyScalar(cloth.upper);
+    const end = joint.clone().add(V(0, -Math.cos(b), -Math.sin(b)).multiplyScalar(cloth.lower));
+    return [V(), joint, end];
+  };
+  for (const right of [true, false]) {
+    const limb = clothLimb(cloth, { right, material: new MeshStandardMaterial() });
+    for (const knee of [15, 45, 80, 104, 121, 129]) {
+      let before = null;
+      for (let lift = 0; lift <= 125; lift += 5) {
+        const line = pose(lift, knee);
+        const what = `${right ? 'right' : 'left'}, thigh ${lift}, knee ${knee}`;
+        const way = line[2].clone().sub(line[0]).normalize();
+        const out = line[1].clone().addScaledVector(way, -line[1].dot(way)).normalize();
+        const [points, looks] = [pointsOf(limb, line), pointsOf(limb, line, undefined, true)];
+        // The front of the straight cloth is the point that lies furthest to -z.
+        const { position } = limb.mesh.geometry.attributes;
+        let front = 0;
+        for (let s = 0; s < cloth.sides; s += 1) if (position.getZ(ring * W + s) < position.getZ(ring * W + front)) front = s;
+        const i = ring * W + front;
+        const far = points[i].clone().sub(line[1]).dot(out);
+        assert.ok(far > 0.035 && far < 0.11, `${what}: the front of the cloth is ${far.toFixed(3)} m before the knee`);
+        assert.ok(looks[i].dot(out) > 0.7, `${what}: it looks ${looks[i].dot(out).toFixed(2)} to the front`);
+        if (before) { let most = 0; for (const [k, q] of points.entries()) most = Math.max(most, q.distanceTo(before[k])); assert.ok(most < 0.16, `${what}: a point jumps by ${most.toFixed(2)} m`); }
+        before = points;
+      }
+    }
+  }
+});
+
+const LOOK = { canvas: '#282c44', rubber: '#ded6c6', lace: '#ece6d8' };
+const shoes = Object.fromEntries([true, false].map((right) => [right ? 'right' : 'left', shoe(right, LOOK, { cloth: new MeshStandardMaterial(), rubber: new MeshStandardMaterial(), lace: new MeshStandardMaterial() })]));
+const shapeOf = (mesh) => { const p = mesh.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => V().fromBufferAttribute(p, i)); };
+
+test('a shoe has no gap between its sole and its cloth, and the left one is the right one in a mirror', () => {
+  const sole = shapeOf(shoes.right.meshes.sole);
+  const upper = shapeOf(shoes.right.meshes.upper);
+  assert.ok(Math.min(...sole.map((p) => p.y)) > -0.004 && Math.min(...sole.map((p) => p.y)) < 0.002, 'it stands on the ground');
+  // At every length of the foot the lowest cloth is below the upper edge of the sole, and inside of it.
+  for (let z = -0.19; z <= 0.07; z += 0.01) for (const side of [1, -1]) {
+    const at = (list) => list.filter((p) => Math.abs(p.z - z) < 0.006 && p.x * side > 0);
+    const [rubber, cloth] = [at(sole), at(upper)];
+    if (rubber.length < 4 || cloth.length < 4) continue;
+    const [edge, out] = [Math.max(...rubber.map((p) => p.y)), Math.max(...rubber.map((p) => p.x * side))];
+    const low = cloth.reduce((a, b) => (b.y < a.y ? b : a));
+    assert.ok(low.y < edge && low.x * side < out + 1e-3, `at ${z.toFixed(2)} on the ${side > 0 ? 'outer' : 'inner'} side: the cloth begins ${low.y.toFixed(4)} m high, the sole ends at ${edge.toFixed(4)}`);
+  }
+  for (const [name, mesh] of Object.entries(shoes.right.meshes)) {
+    const [a, b] = [shapeOf(mesh), shapeOf(shoes.left.meshes[name])];
+    assert.equal(a.length, b.length);
+    a.forEach((p, i) => { if (i % 7 === 0) assert.ok(Math.hypot(p.x + b[i].x, p.y - b[i].y, p.z - b[i].z) < 1e-5, `${name} ${i}`); });
+    const rim = mesh.geometry.attributes.rim.array;
+    assert.ok(rim.every((v) => v >= 0 && v < 0.06), `${name}: how far from the edge`);
+  }
+  const { rim } = shoes.right.meshes.sole.geometry.attributes;
+  assert.ok(Math.min(...rim.array) < 0.0005, 'the outermost points of the sole are its edge');
+});
+
+test('the front of the jacket has a hem as thick as cloth, all of its picture is used once, and the trousers stay in it when somebody stands', () => {
+  const mesh = jacket(new MeshStandardMaterial());
+  const { position, uv, color, normal } = mesh.geometry.attributes;
+  const points = shapeOf(mesh);
+  assert.ok(position.count < 20000, `${position.count} points`);
+  const low = Math.min(...points.map((p) => p.y));
+  const front = points.map((p, i) => ({ p, u: uv.getX(i), v: uv.getY(i), n: normal.getZ(i), light: color.getX(i) })).filter(({ p }) => p.z < 0);
+  assert.ok(front.every(({ u, v }) => u >= 0 && u <= 1 && v >= -0.01 && v <= 1.01), 'its picture is large enough');
+  const middle = front.filter(({ p }) => Math.abs(p.x) < 0.1 && p.y > low + 0.02 && p.y < 1.3);
+  assert.ok(middle.length > 500 && middle.every(({ n }) => n < 0), 'it looks to the front');
+  near(FRONT.low + FRONT.high * (1 - middle[0].v), middle[0].p.y, 1e-4, 'how high');
+  assert.ok(Math.min(...front.map(({ light }) => light)) > 0.15, 'nothing on it is black');
+  // The trouser legs of somebody who stands, at the height of the hem.
+  const limb = clothLimb(folds.leg, { material: new MeshStandardMaterial() });
+  const hip = V(0.09, BODY.hip ?? 0.93, 0.006);
+  const legs = pointsOf(limb, [hip, V(0.095, 0.5, -0.004), V(0.098, 0.5 - folds.leg.lower, 0.012)]);
+  const hem = points.filter((p) => p.y > low && p.y < low + 0.045);
+  const wide = (list, angle) => Math.max(...list.filter((p) => Math.abs(Math.atan2(p.x, -p.z) - angle) < 0.12).map((p) => Math.hypot(p.x, p.z)), 0);
+  for (const angle of [0.3, 0.6, 0.9, 1.2, 1.5]) {
+    const [jacketAt, legAt] = [wide(hem, angle), wide(legs.filter((p) => p.y > low && p.y < low + 0.045), angle)];
+    assert.ok(legAt < jacketAt + 0.006, `${((angle * 180) / Math.PI).toFixed(0)} degrees to the side the trousers are ${legAt.toFixed(3)} m out, and the hem ${jacketAt.toFixed(3)}`);
+  }
+});
+
+test('blades lean over the edge of a shoe where there is grass, none grow out of a road, and without them nothing is changed', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const { createServer } = await import('../server.js');
+  const { stillAt } = await import('../src/composite/film.js');
+  const { getProject } = await import('../src/storage.js');
+  const { toGroundFrom } = await import('../public/composite/moves.js');
+  const { viewKey } = await import('../public/composite/nearer.js');
+  const { blankScene, cleanScene } = await import('../public/composite/plan.js');
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  test.after(() => { server.close(); server.closeAllConnections(); });
+  const call = async (method, url, body, type = 'application/json') => (await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) })).json();
+  const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
+  // Dark ground with thin bright blades, and bare earth. Both places have both: once the viewer stands in the grass beside a road, once on the road.
+  const blade = (g) => { const v = Math.max(0, Math.sin(g.side * 210 + 2.2 * Math.sin(g.far * 37)) * 1.6 - 0.75); return [22 + 100 * v, 26 + 128 * v, 14 + 40 * v]; };
+  const road = (from, to) => (g) => (g.side > from && g.side < to ? [104, 46, 34] : blade(g));
+  const painted = (file, w, h, view, eyes, ground) => {
+    const b = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const g = toGroundFrom(view, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...eyes }, (x + 0.5) / w, (y + 0.5) / h, 9 / 16); b.set((g && g.far !== undefined && Math.hypot(g.side, g.far) < 70 ? ground(g) : [190, 90, 60]).map((v) => Math.max(0, Math.min(255, Math.round(v)))), (y * w + x) * 3); }
+    assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${w}x${h}`, '-i', '-', '-frames:v', '1', file], { input: b }).status, 0);
+    return file;
+  };
+  const [w, h] = [540, 960];
+  const draw = async (name, ground, wind) => {
+    const { id } = await call('POST', '/api/library/trays', {});
+    await call('POST', `/api/library/trays/${id}?name=${name}.png`, fs.readFileSync(painted(path.join(dir, `${name}.png`), 720, 1280, VIEW, {}, ground)), 'application/octet-stream');
+    const background = (await call('PUT', `/api/library/trays/${id}`, { type: 'place' })).added.at(-1);
+    const made = await call('POST', '/api/composites', { title: name, uses: [], background, seconds: 4 });
+    const project = getProject(made.id);
+    const [scene] = project.scenes;
+    const spot = { x: 0, y: 0, z: 0, yaw: 0, pitch: -62, fov: 90, width: 720, height: 1280 };
+    const plain = cleanScene({ ...blankScene(), background: scene.composite.background, view: VIEW, seconds: 4, camera: { kind: 'you' }, you: { wait: 0, does: [{ id: 'd0', what: 'look', at: 'feet', seconds: 3.6 }] } });
+    const media = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'media');
+    fs.mkdirSync(media, { recursive: true });
+    painted(path.join(media, 'nearer-feet.png'), spot.width, spot.height, { horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, spot, ground);
+    scene.composite = cleanScene({ ...plain, background: { ...plain.background, wind, nearer: [{ ...spot, file: 'nearer-feet.png', of: viewKey(plain) }] } });
+    const file = path.join(dir, `${name}-${wind}-seen.png`);
+    await stillAt(project, 3, file, { width: w, height: h, sceneId: scene.id });
+    return { file, pixels: spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout };
+  };
+  const seen = {};
+  for (const [name, ground] of [['in-the-grass', road(1.3, 4)], ['on-the-road', road(-1.1, 1.1)]]) for (const wind of [0, 1]) seen[`${name}-${wind}`] = await draw(name, ground, wind);
+  if (process.env.KEEP) for (const x of Object.values(seen)) fs.copyFileSync(x.file, path.join(process.env.KEEP, path.basename(x.file)));
+  // The light rubber of both shoes as it is without any grass, and what became of each of its points.
+  const changed = (name) => {
+    const [a, b] = [seen[`${name}-0`].pixels, seen[`${name}-1`].pixels];
+    let [rubber, other, green] = [0, 0, 0];
+    for (let i = Math.round(h * 0.8) * w * 3; i < a.length; i += 3) {
+      if (a[i] < 150 || a[i + 1] < 0.8 * a[i] || a[i + 2] < 0.55 * a[i]) continue;
+      rubber += 1;
+      if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 6) other += 1;
+      if (b[i + 1] > b[i] + 12) green += 1;
+    }
+    return { rubber, other: other / rubber, green: green / rubber };
+  };
+  const [grass, road_] = [changed('in-the-grass'), changed('on-the-road')];
+  assert.ok(grass.rubber > 500 && road_.rubber > 500, 'both shoes are seen');
+  assert.ok(grass.green > 0.06 && grass.green < 0.5, `blades in front of ${Math.round(grass.green * 100)} % of the rubber that is seen`);
+  assert.ok(grass.other > grass.green * 2, 'and it is darker between them');
+  assert.equal(road_.other, 0, 'on the road the shoes stay as they are');
+});
