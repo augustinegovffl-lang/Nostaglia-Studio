@@ -9,7 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { checkPlan } from '../../public/composite/check.js';
 import { guessHorizon, guessLight, readPlace } from '../../public/composite/light.js';
-import { meet, MEETINGS, roomToTurn, scenesOf, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
+import { meet, MEETINGS, roomToTurn, saysAt, scenesOf, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
 import { cropOf } from '../../public/composite/moves.js';
 import { blankScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, dropUnusedKit, usualAsset } from '../composite/film.js';
@@ -97,7 +97,7 @@ async function lookAtPlace(project, scene) {
 }
 
 // ---------- Putting it together ----------
-const FIRST_WORDS = [0.6, 0.45]; // seconds after a shot begins, when the viewer says something in it
+const FIRST_WORDS = [0.6, 0.45]; // seconds after a shot begins, when the viewer says something in it, unless the meeting says when
 // Fills a video of own files with one of these meetings. put: from meetingsWith(). What was in the video before is gone, so this is for one in which nothing
 // is made yet. Gives how good the places are in which everybody stands: 0 when nothing is wrong with them.
 export async function putTogether(project, put) {
@@ -117,7 +117,7 @@ export async function putTogether(project, put) {
   const told = { ...tell(star, other), looks: skillsOf(me).looks };
   const words = m.words[put.words].map((text, i) => (put.says?.length ? put.says[i] ?? '' : text.replaceAll('{M}', told.M ?? '')));
   const shows = m.shows(told);
-  project.scenes = sanitizeScenes(best.shots.map((composite, i) => ({ title: `Scene ${i + 1}`, visual: shows[i], composite, narration: words[i], sayAt: FIRST_WORDS[i] })));
+  project.scenes = sanitizeScenes(best.shots.map((composite, i) => ({ title: `Scene ${i + 1}`, visual: shows[i], composite, narration: words[i], sayAt: saysAt(project, composite) ?? FIRST_WORDS[i] })));
   Object.assign(project, { title: `${star.name} ${m.name[0].toLowerCase()}${m.name.slice(1)}`.slice(0, 80), idea: m.says(told), put: { ...put, side: best.side } });
   dropUnusedKit(project);
   return { bad: best.bad };

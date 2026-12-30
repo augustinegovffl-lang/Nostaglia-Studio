@@ -264,10 +264,10 @@ export const MEETINGS = {
       const star = { keys: [{ t: 0, side: round(-0.12 * side), far }], ...(s.flat ? {} : { look: { facing } }) };
       const other = { keys: [{ t: 0, side: round(0.3 * side), far: lies }] };
       // The rest of the way is left out, and everything stays where it is. From so close by nobody sees that an engine runs, so the viewer steps
-      // back when it comes to life, and has more of it in the picture.
+      // back when it comes to life, and has more of it in the picture. What they say about it is said when it can be heard.
       return [
         { ...up, star, other },
-        { you: { wait: 0.3, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 0.3 }, { what: 'back', near: 1.2, seconds: 1.6 }] }, view: {}, star, other },
+        { rest: 0.9, you: { wait: 0.1, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 0.2 }, { what: 'say', wait: false }, { what: 'back', near: 1.2, seconds: 1.5 }] }, view: {}, star, other },
       ];
     },
   },
@@ -293,7 +293,8 @@ export function meet(id, { star, other = null, side = 1, view = VIEW, turns = 5.
 }
 // The shots as scenes. video: { id, kit }. base: a scene of the place with its light, in which the star stands first and then the other one, see placeNew.
 // background: the one for a shot in which the viewer looks around, see roomToTurn.
-//   you       what the viewer does, as in you.js, only that 'star' and 'other' stand for the two. The scene is as long as that takes, and rest seconds more
+//   you       what the viewer does, as in you.js, only that 'star' and 'other' stand for the two. The scene is as long as that takes, and rest seconds more.
+//             With 'say' in that list the words of the scene begin there, see saysAt
 //   onward    it goes on exactly where the shot before has ended
 //   star      also a function: of the second in which the star is given something
 export function scenesOf(video, base, shots, { background = base.background } = {}) {
@@ -313,6 +314,8 @@ export function scenesOf(video, base, shots, { background = base.background } = 
   }
   return all;
 }
+// When the words of such a scene begin, when its list says so, and otherwise undefined.
+export const saysAt = (video, scene) => { const says = planOf(video, scene).you?.says; return says === undefined ? undefined : round(says + 0.1); };
 // A place that is only as wide as the video is shown a little larger while somebody looks around, or its edge would come into the picture. Gives the
 // background for that shot, with the horizon where it was, and how far the viewer can turn. size: [width, height] of the picture of the place.
 const MARGIN = 5.5; // degrees

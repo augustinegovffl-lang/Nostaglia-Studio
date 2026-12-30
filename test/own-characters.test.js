@@ -87,7 +87,7 @@ test('in every meeting everybody stands right, from both sides', async () => {
         assert.ok(handed ? bad < 3 : bad === 0, `${what}: ${bad}`);
         assert.equal(project.scenes.length, 2, what);
         const long = project.scenes.reduce((n, s) => n + s.durationSec, 0);
-        assert.ok(handed ? long >= 8 && long < 9.6 : long === 8, `${what}: ${long} s`);
+        assert.ok(handed ? long >= 8 && long < 10 : long === 8, `${what}: ${long} s`);
         assert.ok(project.scenes.every((s) => cutIn(s.durationSec).length === 1), 'the video AI can film each of them in one clip');
         for (const s of project.scenes) {
           assert.ok(s.visual.includes(star.name) || /Both|stands there/.test(s.visual), s.visual);
@@ -150,9 +150,13 @@ test('the viewer picks something up and hands it over, in one go', async () => {
     // A vehicle: the way to it is left out, and it stands where it was. What is filled in is gone, and then the engine runs.
     const ride = (await put(betsy, wanted(betsy, 'fuels'), side)).project;
     const [far, near] = ride.scenes.map((s) => planOf(ride, s.composite));
-    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts', 'back']]);
+    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts', 'say', 'back']]);
     assert.deepEqual(near.things[0].keys, far.things[0].keys);
     assert.ok(near.things[0].engine > near.you.does[0].from + 1 && near.things[1].to < near.things[0].engine);
+    // "Listen to that" is said when there is something to listen to, and the viewer steps back meanwhile, or only a window would be seen in the end.
+    const [asks, says] = ride.scenes.map((s) => s.sayAt);
+    assert.ok(asks === 0.6 && says > near.things[0].engine + 0.2 && says < near.seconds - 2, `${asks}, ${says}`);
+    assert.ok(near.you.walks.at(-1).back && near.seconds - near.you.walks.at(-1).to > 0.5);
   }
   // Whatever somebody writes: what happens counts more than with what.
   const first = (idea) => meetingsWith(moss, { idea, before: [] })[0].put;
