@@ -235,11 +235,12 @@ const figure = (name, looks) => {
   if (count) return `These are ${name}${COUNT[count] ? `, exactly ${COUNT[count]} of them` : ''}, side by side with a little room between them, each of them seen once and whole from top to bottom, ${person ? 'looking at the viewer, with calm faces in full view' : 'turned a little to the side, with calm faces'}`;
   return `This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(looks)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${person ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}`;
 };
+export const sheetLook = ({ kind, description }, options) => (kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true }));
 export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
     : `${description.replace(/[.!]*$/, '')}. ${figure(name, description)}, on a plain light grey background with nothing else.`,
-  past && period(options.year, description), kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true }), options.style, NO_TEXT,
+  past && period(options.year, description), sheetLook({ kind, description }, options), options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {

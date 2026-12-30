@@ -9,7 +9,7 @@ export default [
     story: `Title: Don't Push
 Who: Biscuit = a small round orange cat with a cream belly and cream paws, big green eyes and ${CAP}
 Also: Mrs. Plum = a tiny old lady with a grey bun, round glasses and a purple cardigan
-Task: He has to deliver three glass vases, and he must not push them off anything
+Task: He has to deliver glass vases, and he must not push them off anything
 First: At the first house he lasts four seconds and pushes the vase off the table
 Second: The second vase wears a seat belt in the van, and he still pushes it
 Third: For the last one he sits on his own paws
@@ -17,9 +17,9 @@ Turn: Mrs. Plum claps, because forty cats live behind her and love it too
 Ending: She orders ten vases a day, and the shop hires another cat
 
 1. [dry] A glass shop hired a cat.
-2. [strict] Biscuit got three vases and one rule: don't push them.
+2. [strict] Biscuit got a van, a hat, and one rule: don't push the vases.
 3. [flat] At the first house, he lasted four seconds.
-4. [hopeful, then tired] The second one wore a seat belt. He still pushed it.
+4. [hopeful, then tired] The second vase wore a seat belt. He still pushed it.
 5. [determined] So for the last one, he sat on his own paws.
 6. [very quiet] Then he pushed it with his nose.
 7. [surprised] But Mrs. Plum clapped, because behind her sat forty cats.
@@ -42,9 +42,9 @@ Ending: She orders ten vases a day, and the shop hires another cat
         },
         {
           line: 2, place: 'the delivery van', who: ['Biscuit'],
-          things: [{ what: 'three tall blue glass vases', where: 'side by side on a low wooden crate, right in front of Biscuit\'s face' }],
-          start: 'Three tall blue glass vases stand side by side on a low wooden crate in front of the van. Biscuit sits right behind the crate with his chin on the wood and stares at them. One of his front paws lies flat on the crate.',
-          action: 'Biscuit\'s paw creeps slowly across the crate towards the vases.', end: 'His paw touches the nearest vase.',
+          things: [{ what: 'two tall blue glass vases', where: 'side by side on the small wooden table, right beside Biscuit\'s face' }],
+          start: 'Biscuit sits at a small wooden table in front of the van, with his chin and one front paw on the table top. Right beside his face, on the table top, two tall blue glass vases stand side by side, and he stares at them.',
+          action: 'Biscuit\'s paw creeps slowly across the table towards the vases.', end: 'His paw touches the nearest vase.',
           size: 'close', camera: 'push in', why: 'closer, because he can\'t resist it much longer', feeling: 'tempted', sound: 'a soft paw on wood',
         },
         {
@@ -64,9 +64,9 @@ Ending: She orders ten vases a day, and the shop hires another cat
         {
           line: 5, place: 'the living room', who: ['Biscuit'],
           things: [{ what: 'the last tall blue glass vase', where: 'in the middle of the round table with the white lace cloth' }],
-          start: 'Biscuit sits at the round table with the white lace cloth. Both of his front paws are tucked away under his belly, and he looks at the last tall blue glass vase in the middle of the table with sweat on his forehead.',
-          action: 'Biscuit presses his mouth together and rocks a little on his paws.', end: 'His nose comes closer to the vase.',
-          size: 'medium', camera: 'still', why: 'the paws under his belly have to be seen', feeling: 'very determined', sound: 'a clock that ticks',
+          start: 'Biscuit sits at the round table with the white lace cloth and holds both of his arms behind his back, as if he sits on his paws. He looks at the last tall blue glass vase in the middle of the table, with his mouth pressed together and sweat on his forehead.',
+          action: 'Biscuit slowly leans forward over the table, closer and closer to the vase.', end: 'His nose is close to the vase, and his arms are still behind his back.',
+          size: 'medium', camera: 'still', why: 'the arms behind his back have to be seen', feeling: 'very determined', sound: 'a clock that ticks',
         },
         {
           line: 6, place: 'the living room', who: ['Biscuit'],

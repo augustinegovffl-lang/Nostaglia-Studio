@@ -13,7 +13,7 @@ const tools = fakeTools(dir, 'no');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { getProject } = await import('../src/storage.js');
-const { changeAsset, cleanPicture, copyAssets, earlierLooks, setRedrawn, setWritten, takeEarlier } = await import('../src/assets.js');
+const { changeAsset, cleanPicture, copyAssets, earlierLooks, setRedrawn, setWritten, sheetLook, takeEarlier } = await import('../src/assets.js');
 const { addLooks, changeLooks } = await import('../src/writer.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -61,6 +61,8 @@ test('one thing in the clean picture of somebody is changed, and the one before 
   assert.equal(comfy.log.length, 1, 'only the clean picture');
   const { prompt } = Object.values(comfy.log[0]).find((n) => n.inputs.prompt).inputs;
   assert.match(prompt, /^Image 1 is a frame of a film\. Keep the whole picture exactly as it is: .* Change only one thing in it: The snail has a smooth red shell\./);
+  // Tried with the real model: a cat of clay whose cap was changed came back with fur, until its look was said once more.
+  assert.ok(prompt.includes(` The snail has a smooth red shell. ${sheetLook(old, p.options)} `), prompt);
   const [copied, ...more] = Object.values(comfy.log[0]).filter((n) => n.class_type === 'LoadImage');
   assert.equal(more.length, 0);
   assert.ok(fs.readFileSync(path.join(dir, `up-${copied.inputs.image}`)).subarray(0, bytes(id, old.url).length).equals(bytes(id, old.url)), 'it is made from the picture itself');

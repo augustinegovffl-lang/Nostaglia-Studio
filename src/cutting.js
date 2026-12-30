@@ -127,6 +127,7 @@ const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still 
 //   show     where somebody wants the words: "higher" or "off"      loud     how loud the sound of the clip is, when it is known
 //   stands   how long the clip stands before it moves        sounds   what the plan wants to be heard, see recordingsIn in heard.js
 //   hush     what is not heard: "clip", its own sound, or "all", so that only the voice is left
+//   travels  whether the camera's move is made here, over the clip, because it was filmed with a camera that stands still
 // edit: the cutting rules of this kind of video, see production/direction.js. tune: "piano" plays the app's own when there is no music.
 // Returns { warnings, plain, starts, seconds, cuts, sounds }, with sounds: for every scene { own, play }, see recordingsIn.
 export async function cutFilm({ shots, edit, quick = false, captions = true, music = null, tune = 'none', musicLevel = 'quiet', workDir, target, plain = null, onStep = () => {} }) {
@@ -159,7 +160,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
 
     // ---------- What is said, when it is seen, and where ----------
     const speaks = shots.map((s) => captions && s.show !== 'off' && !!s.text);
-    const faces = await facesIn(shots.map((s, i) => (speaks[i] || s.still ? { ...s, ...cuts[i] } : null)), workDir);
+    const faces = await facesIn(shots.map((s, i) => (speaks[i] || s.still || s.travels ? { ...s, ...cuts[i] } : null)), workDir);
     const wanted = shots.flatMap((s, i) => {
       if (!speaks[i]) return [];
       const { voiceAt, seconds } = cuts[i];
@@ -204,7 +205,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
       const look = [
         shot.still ? moveOf(shot.camera, frames, move) : `fps=${fps},trim=start=${fixed(from)},setpts=PTS-STARTPTS,tpad=stop=-1:stop_mode=clone`,
         // Where the voice needs longer than the clip, its last picture stays. A slow move over the whole scene keeps that from looking frozen.
-        !shot.still && (held > 0.15 ? moveOf('still', frames, { ...move, everyFrame: true }) : `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`),
+        !shot.still && (shot.travels || held > 0.15 ? moveOf(shot.travels ? shot.camera : 'still', frames, { ...move, everyFrame: true }) : `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`),
         'setsar=1', tints[i] && `format=yuv420p,lutyuv=u='clip(val+${fixed(tints[i].u)},0,255)':v='clip(val+${fixed(tints[i].v)},0,255)'`,
         edit.grain && 'format=yuv420p,unsharp=5:5:0.4:5:5:0,noise=c0s=3:c0f=t', `trim=end_frame=${frames}`,
       ].filter(Boolean);

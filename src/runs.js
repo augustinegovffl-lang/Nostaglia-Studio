@@ -10,9 +10,10 @@ import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
+import { inTodaysWords, movedItself, movesInTheEdit, ranAway } from './production/camera.js';
 import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
-import { cleanPicture, cutNear, isDrawnHere, needAsset, pictureBefore, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
+import { cleanPicture, cutNear, isDrawnHere, needAsset, pictureBefore, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
@@ -26,7 +27,7 @@ import { keepSizes, measureSizes } from './sizes.js';
 import { drawGuide, WAYS, whyNotGuide } from './guide.js';
 import { compareMotion, readMotion } from './motions.js';
 import { keepWorked } from './motions-worked.js';
-import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, touchPrompt, wipePrompt, yearIn } from './storyboard.js';
+import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isDrawn, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, touchPrompt, wipePrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { tasteFor } from './autopilot/taste.js';
@@ -1103,7 +1104,7 @@ async function redrawCharacter(run, asset, { wish: said = '', spots = null, anew
     const from = now ?? before?.file;
     if (from) {
       const image = await (spots ? uploadCovered(project, from, spots) : uploadFrom(project, from));
-      job = { ...pictureGraph({ prompt: spots ? wipePrompt(wish, wish ? whereIs(spots) : '') : touchPrompt(order), images: [image], seed: newSeed() }), from: [from], ...(spots && { spots }) };
+      job = { ...pictureGraph({ prompt: spots ? wipePrompt(wish, wish ? whereIs(spots) : '') : touchPrompt(order, 0, isDrawn(options) ? sheetLook(asset, options) : ''), images: [image], seed: newSeed() }), from: [from], ...(spots && { spots }) };
       return { label: `Changing the picture of ${asset.name}`, job };
     }
     const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };
@@ -1477,8 +1478,8 @@ function savePicture(run, sceneId, target, version) {
 
 // What can be measured in a clip that was made just now, see src/checks.js. Without it, the review measures it later.
 const watched = (file) => lookAt(file).catch((err) => { console.error(err); return undefined; });
-// A clip that flashes, jumps or stands still is filmed again with another seed. After three tries the best one stays, and the review says
-// what is wrong with it. Whether a clip without such a fault is good is for somebody to say.
+// A clip that flashes, jumps or stands still is filmed again with another seed, and so is one whose camera runs away from the plan. After
+// three tries the best one stays, and the review says what is wrong with it. Whether a clip without such a fault is good is for somebody to say.
 async function makeClip(run, sceneId) {
   const made = [];
   for (let n = 0; n < TRIES; n += 1) {
@@ -1487,7 +1488,8 @@ async function makeClip(run, sceneId) {
     made.push(clip);
     if (run.again || !clip.faults.length) return;
   }
-  const best = made.reduce((a, b) => (b.faults.length < a.faults.length ? b : a));
+  const wrong = ({ faults }) => faults.length + Math.max(0, ...faults.map((f) => f.times ?? 0)) / 100;
+  const best = made.reduce((a, b) => (wrong(b) < wrong(a) ? b : a));
   change(run, (p) => { const m = p.media?.[sceneId]; if (m?.clips.some((v) => v.file === best.file)) { m.clip = best.file; m.clips.find((v) => v.file === best.file).tries = TRIES; } });
 }
 async function filmClip(run, sceneId, fault, n) {
@@ -1503,14 +1505,18 @@ async function filmClip(run, sceneId, fault, n) {
   let size;
   let job;
   let reacts;
+  let told = null;
   run.workingOn = { sceneId, what: 'clip' };
   // The video model can't be interrupted, so stopping means stopping the engine that runs it.
   run.kill = () => { if (ownsComfy()) stopComfy(); };
   await generate(run, async () => {
     const project = store.getProject(run.projectId);
     const i = position(project, sceneId);
-    const scene = project.scenes[i];
     const { options } = project;
+    const scene = project.scenes[i];
+    // Planned while the video AI still moved the camera by itself: from its next clip on the scene is told as today. Kept only with that clip.
+    const now = run.again ? scene.motion : inTodaysWords(scene.motion, scene.plan, options.firstPerson);
+    if (now !== scene.motion) [told, scene.motion] = [{ was: scene.motion, now }, now];
     picture = currentPicture(project, scene);
     const flow = options.kind === 'nostalgia';
     reacts = isScenes(options) ? reactionAt(scene) : null;
@@ -1544,15 +1550,18 @@ async function filmClip(run, sceneId, fault, n) {
   const made = keepRecipe(run, sceneId, 'clip', file, job);
   const seen = await watched(target);
   let there = false;
+  let ran = null;
   change(run, (p) => {
     // From now on the reaction has its moment. New words move the voice, not the clip.
     const scene = p.scenes.find((s) => s.id === sceneId);
     if (scene?.direct && scene.direct.at === null) scene.direct.at = reacts;
     there = !!scene;
+    ran = scene?.plan && ranAway(smooth?.closer, scene.plan, p.options.firstPerson);
+    if (scene && told?.was === scene.motion) scene.motion = told.now;
     if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, seen, smooth }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
-  return there ? { file, faults: seen ? hardFaults(clipProblems(seen, { seconds: size.seconds }), size.seconds) : [] } : null;
+  return there ? { file, faults: [...(seen ? hardFaults(clipProblems(seen, { seconds: size.seconds }), size.seconds) : []), ran].filter(Boolean) } : null;
 }
 
 // A scene that follows a movement, see src/guide.js. Afterwards it is measured whether it really did.
@@ -2246,9 +2255,10 @@ const notDone = (run) => !!run.unspoken || run.instead?.chosen === false;
 // nothing is filmed yet and the planned camera moves over the picture.
 function shotOf(project, scene, file, painted) {
   const speech = currentSpeech(project, scene);
-  const { seen } = (!painted && currentClip(project, scene)) || {};
+  const { seen, smooth } = (!painted && currentClip(project, scene)) || {};
   return {
-    file, still: painted || isStill(project, scene), seconds: scene.durationSec, text: spokenOnly(scene.narration), place: scene.plan?.place, camera: scene.plan?.camera, nudge: scene.edit?.cut, show: scene.edit?.words,
+    file, still: painted || isStill(project, scene), seconds: scene.durationSec, text: spokenOnly(scene.narration), place: scene.plan?.place, camera: scene.plan?.camera, travels: !!scene.plan && movesInTheEdit(scene.plan, scene.motion) && !movedItself(smooth?.closer),
+    nudge: scene.edit?.cut, show: scene.edit?.words,
     hush: { real: 'clip', off: 'all' }[scene.edit?.sound], sounds: soundsIn(project, scene),
     ...(speech && { voice: path.join(mediaDir(project.id), speech.file), spoken: speech.seconds, words: speech.words, parts: speech.parts, rest: speech.rest }),
     ...(seen && !seen.failed && { stands: seen.wakes, loud: seen.sound?.loudness }),

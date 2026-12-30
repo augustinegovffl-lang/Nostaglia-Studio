@@ -27,7 +27,7 @@ import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
 import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
-import { framing, moving, MOVES } from './production/camera.js';
+import { framing, ranAway, standStill } from './production/camera.js';
 import { inspect } from './production/index.js';
 import { areSeveral, list, onceEach, sentence } from './production/words.js';
 import { canTouch, causeOf, heardIn, isStuck, stepsOf } from './repair.js';
@@ -254,7 +254,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
       if (has('look')) next.motion = withSentence(next.motion, 'Everybody keeps exactly the same face, colours and clothes as in the first moment.');
     }
     if (has('place')) next.motion = withSentence(next.motion, 'The place and the light stay exactly the same from the first moment to the last.');
-    if (has('frame') && plan && plan.camera !== 'still') [next.motion, plan.camera] = [next.motion.replace(moving(plan, project.options.firstPerson), MOVES.still), 'still'];
+    if (has('frame') && plan && plan.camera !== 'still') [next.motion, plan.camera] = [standStill(next.motion), 'still'];
     if (note && !again) next.motion = await change(next.motion, note, 'movement');
   }
   const how = howToSay(scene, { mistakes, choices, note }, steps);
@@ -319,6 +319,8 @@ function measured(project, scene, i) {
   const before = project.scenes[i - 1];
   const other = before && !drawn && clipOf(project, before)?.seen;
   if (other?.ends && scene.plan && before.plan?.place === scene.plan.place && farApart(other, seen)) found.push({ what: 'colourJump', scene: i + 1 });
+  const ran = scene.plan && !drawn && ranAway(clip.smooth?.closer, scene.plan, project.options.firstPerson);
+  if (ran) found.push(ran);
   // The video model shows many pictures twice. The ones that are missing are drawn right after filming, see src/smooth.js, if that works here.
   if (clip.smooth?.repeated > 3 && !clip.smooth.drawn) checks.push('The movement stutters, because it could not be made smooth on this computer.');
   const { guide, followed } = clip;

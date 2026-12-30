@@ -15,6 +15,7 @@ import { saidKey } from './takes.js';
 import { heightOf } from './voice.js';
 import { isEleven, voiceNow } from './voices.js';
 import { usedIn } from './library.js';
+import { movesInTheEdit } from './production/camera.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
 import { castOf, sceneKey, showsSomebodyReal } from './scene-maker.js';
@@ -232,7 +233,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
 export const filmKey = (project, { preview = false } = {}) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(preview || isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, (preview || isStill(project, s)) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : []),
     // How a line is said, what was wished for in the review, and how a planned scene begins and moves.
-    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, (preview || isStill(project, s)) && s.plan.camera] : []), ...(s.sayAt !== undefined ? [s.sayAt] : [])]),
+    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, (preview || isStill(project, s) || movesInTheEdit(s.plan, s.motion)) && s.plan.camera] : []), ...(s.sayAt !== undefined ? [s.sayAt] : [])]),
   voiceNow(project), project.options.pitch, project.options.captions, project.options.effects, ...(couldSpeakBetter(project) ? ['a better voice'] : []),
   ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));

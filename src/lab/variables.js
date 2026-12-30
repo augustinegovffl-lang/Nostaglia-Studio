@@ -189,7 +189,7 @@ export function differences(a, b) {
     const y = b.scenes[i];
     if (x.narration !== y.narration) found.add(i === spoken[0] ? WHAT.first : i === spoken.at(-1) ? WHAT.last : WHAT.words);
     if (x.visual !== y.visual) found.add(WHAT.pictures);
-    if (x.motion !== y.motion || x.still !== y.still || ['guide', 'direct', 'composite'].some((key) => JSON.stringify(x[key]) !== JSON.stringify(y[key]))) found.add(WHAT.movement);
+    if (x.motion !== y.motion || x.still !== y.still || (x.plan?.camera ?? null) !== (y.plan?.camera ?? null) || ['guide', 'direct', 'composite'].some((key) => JSON.stringify(x[key]) !== JSON.stringify(y[key]))) found.add(WHAT.movement);
     if (x.end !== y.end) found.add(WHAT.way);
     if (x.durationSec !== y.durationSec) found.add(WHAT.seconds);
     if ((x.edit?.cut ?? 0) !== (y.edit?.cut ?? 0)) found.add(WHAT.cut);

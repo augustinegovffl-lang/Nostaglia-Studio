@@ -21,7 +21,7 @@ const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { planVideo } = await import('../src/production/produce.js');
 const { default: consistency } = await import('../src/production/consistency.js');
-const { default: camera, cleanMove, cleanSize, direct } = await import('../src/production/camera.js');
+const { default: camera, cleanMove, cleanSize, direct, inTodaysWords, movedItself, movesInTheEdit, ranAway, standStill } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
 const { default: continuity, carryOn, ledger } = await import('../src/production/continuity.js');
 const { default: editor, lengthFor } = await import('../src/production/editor.js');
@@ -585,9 +585,9 @@ test('a figure of clay stays clay when it moves, and is not filmed like a drawin
   const { clipPrompt, sanitizeOptions } = await import('../src/storyboard.js');
   const clip = (look) => clipPrompt({ visual: 'Biscuit sits on the table.', motion: 'Biscuit looks up.', plan: { who: ['Biscuit'] } }, sanitizeOptions({ look }));
   for (const look of ['clay', 'film3d', 'puppet']) {
-    assert.match(clip(look), /smooth 3D cartoon animation\. Everything keeps the look and the materials of the starting image\./);
-    // Real films of clay skip pictures. The video AI would do the same, and that looks like a stutter.
-    assert.doesNotMatch(clip(look), /drawn|stop-motion|claymation/);
+    assert.match(clip(look), /Smooth 3D cartoon animation: every movement is fluid and continuous, .* Everything keeps the look and the materials of the starting image\./);
+    // Real films of clay skip pictures. The video AI would do the same, and that looks like a stutter. Told "lively", it jumped from pose to pose.
+    assert.doesNotMatch(clip(look), /drawn|stop-motion|claymation|lively/i);
   }
   assert.match(clip('cartoon'), /exactly the same drawn style/);
   assert.doesNotMatch(clip('real'), /animation/);
@@ -1009,8 +1009,44 @@ test('a scene without any light is caught, because its picture would be black', 
   for (const start of ['The cinema is completely dark after the bulb exploded.', 'Otto sits alone in the darkness and looks lost.', 'The lights are out, and the room is totally dark.']) assert.match(dark(start), /Scene 1 is so dark that its picture would be black/, start);
   for (const start of ['The cinema is completely dark, and only the green glow of a sign falls on the seats.', 'Otto still sits in the dark cinema and looks up.', 'A nearly black cat sits on the white sofa.', 'Five fishing boats sail in the dark.']) assert.equal(dark(start), '', start);
 });
+// The first planned clip from a Mac: told that the camera slowly moves closer, the video AI came more than twice as close in four seconds, and
+// the vases that the line speaks of were gone. A still camera stood still.
+test('coming a little closer is left to the edit, and a camera that runs away is noticed', () => {
+  for (const camera of ['push in', 'pull back']) {
+    const motion = motionOf(plan({ camera }));
+    assert.match(motion, /The camera stands still\./);
+    assert.doesNotMatch(motion, /closer|back/);
+    assert.equal(movesInTheEdit({ camera }, motion), true);
+    assert.equal(movesInTheEdit({ camera }, 'Otto waves. The camera slowly moves closer.'), false, 'a clip from before that moves by itself');
+  }
+  assert.equal(movesInTheEdit({ camera: 'still' }, motionOf(plan({ camera: 'still' }))), false);
+  // Somebody's own eyes don't zoom. They take a step.
+  assert.match(motionOf(plan({ camera: 'push in' }), { firstPerson: true }), /The view moves only a little closer/);
+  assert.equal(movesInTheEdit({ camera: 'push in' }, motionOf(plan({ camera: 'push in' }), { firstPerson: true })), false);
+  for (const was of ['The camera slowly moves closer.', 'The camera slowly moves back and shows more of the place.', 'The view slowly turns to the left.', 'The camera moves along with them.', 'The camera stands still.']) {
+    assert.equal(standStill(`Otto waves. ${was} At the end, he sits.`), 'Otto waves. The camera stands still. At the end, he sits.');
+  }
+  assert.equal(standStill('Otto waves.'), 'Otto waves.');
+  // A scene that was planned before, for its next clip.
+  assert.equal(inTodaysWords('Otto waves. The camera slowly moves closer. A soft wind.', { camera: 'push in' }), 'Otto waves. The camera stands still. A soft wind.');
+  assert.equal(inTodaysWords('Otto waves. The view slowly moves closer.', { camera: 'push in' }, true), 'Otto waves. The view moves only a little closer, as with one small step.');
+  for (const [motion, camera] of [['The camera slowly moves closer.', 'still'], ['The camera slowly turns to the left.', 'pan left'], ['The camera comes nearer and nearer.', 'push in']]) assert.equal(inTodaysWords(motion, { camera }), motion);
+  assert.equal(inTodaysWords('The camera slowly moves closer.', null), 'The camera slowly moves closer.', 'a scene that was never planned');
+  // The edit adds nothing to a clip whose camera came closer by itself.
+  assert.deepEqual([[1, 1.5, 2.2], [1, 0.8], [1, 1.04, 1.02], [], undefined].map(movedItself), [true, true, false, false, false]);
+
+  const [real, stood] = [[1, 1.09, 1.19, 1.38, 1.64, 1.98, 2.18, 2.22], [1, 1.01, 1.02, 1.04, 1.05]];
+  assert.deepEqual(ranAway(real, { camera: 'push in' }), { what: 'closer', times: 2.22 });
+  for (const camera of ['still', 'push in', 'pan left']) assert.equal(ranAway(stood, { camera }), null);
+  assert.equal(ranAway(real, { camera: 'follow' }), null, 'whoever walks along comes closer to what is behind them');
+  assert.equal(ranAway([1, 1.3, 1.6], { camera: 'push in' }, true), null, 'one step of the viewer');
+  assert.equal(ranAway([1, 1.3, 1.6], { camera: 'still' }, true).what, 'closer');
+  assert.equal(ranAway([1, 0.8, 0.6], { camera: 'pull back' }).what, 'further');
+  assert.equal(ranAway(undefined, { camera: 'still' }), null, 'a clip that nobody measured');
+});
+
 test('one movement a scene, only in words that say what does happen', () => {
-  assert.equal(motionOf(plan({ camera: 'push in', sound: 'a clink' }), { names: ['Otto'] }), 'Otto pushes a cup. The camera slowly moves closer. At the end, the cup lies on the floor. A clink.');
+  assert.equal(motionOf(plan({ camera: 'follow', sound: 'a clink' }), { names: ['Otto'] }), 'Otto pushes a cup. The camera moves along with them. At the end, the cup lies on the floor. A clink.');
   assert.match(motionOf(plan({ camera: 'pan left' }), { firstPerson: true }), /The view slowly turns to the left/);
   const found = told(animation.check({ seconds: [5, 5, 5] }, [plan({ action: 'Otto does not move.' }), plan({ action: 'Otto jumps up, runs to the door, opens it, waves and then falls into the river' }), plan({ action: '' })]));
   assert.match(found, /Scene 1 says what does not happen \("not"\)/);

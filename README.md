@@ -55,6 +55,8 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
+**The camera.** The video AI moves what is in the picture, and the app moves the camera. Told to come "slowly closer", the video AI came twice as close in four seconds, and what the line spoke of slid out of the picture. So in these kinds of video it hears that the camera stands still, and the app comes a little closer or goes back while it cuts the film, by a few percent, with a soft beginning and a soft end (`src/production/camera.js`, `src/cutting.js`). In First-Person the viewer takes one small step. A clip whose camera runs away from the plan is noticed and filmed again, three times at most, and the review says it when none was better.
+
 ## Checking a script before anything is filmed
 
 "Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
@@ -102,7 +104,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## Three short tests
 
-**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+**Tests** at the top makes the first scenes of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, about 10 seconds each, next to the beginning of an older video. Both end where a scene ends, because nobody can judge half a sentence. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, or when an update tells the story of a test in another way, **Make it again** films it anew and puts it next to your last try.
 
 ## The Autopilot
 

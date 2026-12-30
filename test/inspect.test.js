@@ -65,6 +65,9 @@ test('faults in the picture and the sound are found, with the moment and the sce
   Object.assign(still.shots[0], { flat: 0.95, zoom: 1.2, own: 2 });
   Object.assign(still.shots[1], { flat: 0.9, zoom: -1.15, own: 2 });
   assert.deepEqual(text(still, 'zoom'), ['1: From 0 to 3 seconds nothing moves by itself. It is a still picture that comes closer.', '2: From 3 to 6 seconds nothing moves by itself. It is a still picture that goes away.']);
+  const clip = (moves, frozen = []) => ({ ...still, scenes: still.scenes.map((s, i) => (i ? s : { ...s, edited: true, seen: { ...s.seen, moves, frozen } })) });
+  assert.deepEqual(text(clip(1.2), 'zoom').map((t) => t[0]), ['2'], 'a filmed scene that the app itself comes closer to is no still picture');
+  assert.deepEqual([text(clip(0.1), 'zoom').length, text(clip(1.2, [{ from: 0, to: 2 }]), 'zoom').length], [2, 2], 'unless the clip itself stands still');
   still.shots[1].flat = 0.2;
   assert.equal(stateOf({ ...still, mode: 'cinematic' }).zoom, 'fine', 'a slow film may have one still picture of three');
   assert.deepEqual(text(seen({ frozen: [{ from: 4, to: 5.5 }] }), 'frozen'), ['2: The picture stands completely still from 4 to 5.5 seconds.']);

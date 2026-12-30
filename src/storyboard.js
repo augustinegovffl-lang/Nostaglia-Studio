@@ -396,10 +396,10 @@ export const starPrompt = (options) => [
 // One mistake in a finished picture is put right, and everything else in it stays as it is. A new picture would bring new mistakes. order: how
 // that one thing looks when it is right, see oneThing in writer.js. people: how many people the order is about, see sameAgain in assets.js. Then
 // their faces and clothes are what changes.
-export const touchPrompt = (order, people = 0) => [
+export const touchPrompt = (order, people = 0, look = '') => [
   `Image 1 is a frame of a film. Keep the whole picture exactly as it is: the place, the size, the outline and the pose of everything in it, ${people ? '' : 'the faces, the clothes, '}the light and the colours.`,
-  `Change only ${people > 1 ? `these ${people} things` : 'one thing'} in it: ${order.trim().replace(/[^.!?]$/, '$&.')}`, NO_TEXT,
-].join(' ');
+  `Change only ${people > 1 ? `these ${people} things` : 'one thing'} in it: ${order.trim().replace(/[^.!?]$/, '$&.')}`, look, NO_TEXT,
+].filter(Boolean).join(' ');
 
 // What somebody drew over is covered with plain grey, see src/wipe.js. instead: what should be there now, in their words. where: where in the picture
 // that is, when it is near an edge. All of it was tried with the real model: without it a cat that should sleep on a roof lay on the street, "in the
@@ -428,8 +428,9 @@ export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneCl
   // A scene with nobody in it does not hear of faces and hands, because a video model shows what it reads.
   `Animate the starting image exactly as it appears. Everything keeps the same ${scene.plan?.who.length === 0 && !/\bhands?\b/i.test(scene.visual) ? '' : 'faces, hands, '}colours, shapes and size from the first frame to the last.`,
   'One continuous shot, no cuts, no scene change.',
-  // "Clay" or "stop-motion" would make the video model skip pictures, as such films do.
-  isDrawn(options) ? isSolid(options) ? 'Lively, smooth 3D cartoon animation. Everything keeps the look and the materials of the starting image.' : 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
+  // "Clay" or "stop-motion" would make the video model skip pictures, as such films do. Told "lively", it jumped from pose to pose in a short
+  // scene, and the face melted on the way.
+  isDrawn(options) ? isSolid(options) ? 'Smooth 3D cartoon animation: every movement is fluid and continuous, with soft motion blur. Everything keeps the look and the materials of the starting image.' : 'Smooth cartoon animation in exactly the same drawn style: every movement is fluid and continuous.' : '',
   // A scene that was planned already says how the camera moves.
   options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera || /\bthe camera\b/i.test(scene.motion) ? '' : 'Slow, steady camera.',
   options.camera && `Camera: ${options.camera}`,
