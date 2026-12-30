@@ -212,7 +212,8 @@ export function composerPage(box, hooks) {
         if (files === laid) engine.set(plan);
         else { veil.hidden = !!laid; if (!laid) veil.textContent = 'Opening the scene'; await engine.lay(plan); laid = files; }
         if (!playing) { await engine.ready(t); if (!dirty) engine.draw(t); marked(); }
-        if (!dirty) veil.hidden = true; // only now, or somebody looks at a black picture until the first one is drawn
+        if (!dirty && !veil.hidden) { await engine?.drawn(); await shown(); } // or somebody looks at a black picture until the first one is really there
+        if (!dirty) veil.hidden = true;
       } while (dirty);
       if (!playing) keepSmall();
     } catch (err) {
@@ -221,6 +222,8 @@ export function composerPage(box, hooks) {
       veil.textContent = `This scene can't be shown: ${err.message}`;
     }
   }
+  // Until the browser has put on the screen what was drawn. A page that nobody looks at gets no such moment, so it doesn't wait for long.
+  const shown = () => Promise.race([new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }), new Promise((r) => { setTimeout(r, 200); })]);
   // A small picture of it for the list of scenes. Taken in the same moment as it is drawn, because the browser forgets it right after.
   let smallWait = null;
   function keepSmall() {

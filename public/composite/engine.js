@@ -1572,8 +1572,17 @@ export async function createComposition(canvas, { width, height, clear = false }
     renderer.dispose();
     renderer.forceContextLoss();
   }
+  // Until the graphics chip has really drawn what it was asked for. Its very first picture can take a second, because it gets everything ready for it then.
+  async function drawn(most = 8000) {
+    const gl = renderer.getContext();
+    const asked = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!asked) return;
+    gl.flush();
+    for (const since = performance.now(); performance.now() - since < most && !gl.isContextLost() && gl.clientWaitSync(asked, 0, 0) === gl.TIMEOUT_EXPIRED;) await new Promise((r) => { setTimeout(r, 10); });
+    gl.deleteSync(asked);
+  }
   return {
-    canvas, lay, set, ready, draw, pick, resize, close,
+    canvas, lay, set, ready, draw, drawn, pick, resize, close,
     get body() { return figures?.body ?? null; }, // the viewer's own, when they are in the scene themselves
     get car() { return figures?.car ?? null; }, // and their own car
     boxOf: (id, t) => { const thing = plan?.things.find((x) => x.id === id); return thing && loaded.has(thing.asset) ? frameOf(thing, t) : null; },
