@@ -14,8 +14,8 @@ fakeTools(dir, JSON.stringify({
 }));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { cleanDirect, guessSeconds, reactionAt, readDirection, voiceAt, PLAIN } = await import('../public/scene-words.js');
-const { directKey, placeByReaction, sceneClipPrompt } = await import('../src/direct.js');
+const { cleanDirect, guessSeconds, reactionAt, readDirection, voiceAt, PLAIN, beginsAs, goesOnAs } = await import('../public/scene-words.js');
+const { beginWithTheirs, directKey, placeByReaction, sceneClipPrompt } = await import('../src/direct.js');
 const { evenOut } = await import('../src/scene-maker.js');
 const { meanColour } = await import('../src/film.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
@@ -60,6 +60,25 @@ test('a sentence sets the choices', () => {
   assert.deepEqual(readDirection('I wave and he waves back'), { body: 'wave', hands: 'wave' });
   assert.deepEqual(readDirection(''), {});
   assert.deepEqual({ ...cleanDirect({ face: 'constructor', at: 'x', nudge: 99, who: '../x' }) }, { ...PLAIN, who: '', elsewhere: false, at: null, nudge: 2 });
+});
+
+test('somebody\'s own character keeps its own face in a new scene, until they choose another one', () => {
+  const own = { id: 'moss', type: 'character', way: 'preserve' };
+  const same = { ...PLAIN, face: 'same', then: 'same', eyes: 'same' };
+  assert.deepEqual(beginsAs([{ id: 'lamp', type: 'prop', way: 'preserve' }, own]), same);
+  for (const uses of [undefined, [], [{ ...own, way: 'adapt' }], [{ ...own, way: undefined }], [{ ...own, type: 'prop' }]]) assert.deepEqual(beginsAs(uses), PLAIN);
+  assert.deepEqual(beginsAs([own], 'nobody'), PLAIN);
+  assert.deepEqual(goesOnAs(cleanDirect({ ...same, face: 'calm', then: 'sad' }), [own]), { ...same, face: 'sad', then: 'sad', who: '' }, 'the mood goes on and nothing turns it into a smile');
+  assert.deepEqual(goesOnAs(cleanDirect({ then: 'sad' }), []), { ...PLAIN, face: 'sad', who: '' });
+
+  const video = (more = {}) => ({ options: { kind: 'scenes' }, uses: [own], scenes: [{ id: 'one', direct: cleanDirect() }, { id: 'two', direct: cleanDirect({ body: 'nod' }) }], ...more });
+  const faces = (p, before) => { beginWithTheirs(p, before); return p.scenes.map((s) => s.direct.then); };
+  assert.deepEqual(faces(video()), ['same', 'happy'], 'only a scene that nobody has touched');
+  assert.deepEqual(faces(video({ media: { one: { pictures: [{}], clips: [] } } })), ['happy', 'happy'], 'never one that has a picture');
+  assert.deepEqual(faces(video(), [{ ...own, id: 'other' }]), ['happy', 'happy'], 'nor one of a video that had a character before');
+  assert.deepEqual(faces(video({ options: { kind: 'nostalgia' } })), ['happy', 'happy']);
+  const told = sceneClipPrompt({ ...video().scenes[0], motion: '', narration: '', durationSec: 5, direct: cleanDirect(same) }, { kind: 'scenes', look: 'real' });
+  assert.doesNotMatch(told, /smile|calm/);
 });
 
 test('the reaction lands after, during or before the words, and moving the voice never makes the clip again', () => {

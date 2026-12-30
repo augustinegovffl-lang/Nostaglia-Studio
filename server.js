@@ -38,7 +38,7 @@ import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
-import { blankScene, isScenes } from './src/direct.js';
+import { beginWithTheirs, blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { changeVoices, heard, kindOf, listenTo, voiceChoices, voiceFor, voiceStatus } from './src/voices.js';
 import { canFeel } from './src/feeling.js';
@@ -533,6 +533,7 @@ async function handle(req, res) {
         if (uses.length) {
           try {
             for (const { id } of uses) library.useProfile(project, id);
+            if (empty) beginWithTheirs(project);
           } catch (err) {
             store.deleteProject(project.id);
             throw err;
@@ -811,7 +812,9 @@ async function handle(req, res) {
       // Add a profile to this video, bring its copy up to date, or take it out.
       if (b && c === 'uses' && d && ['PUT', 'DELETE'].includes(m)) {
         const project = needProject(b);
+        const before = project.uses;
         (m === 'PUT' ? library.useProfile : library.stopUsing)(project, d);
+        beginWithTheirs(project, before);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'nostalgia' && m === 'POST') {
