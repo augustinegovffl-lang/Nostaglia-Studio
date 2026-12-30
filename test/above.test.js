@@ -19,6 +19,7 @@ const { linear } = await import('../public/composite/light.js');
 const { toGroundFrom } = await import('../public/composite/moves.js');
 const { lensOf, turnOf, viewKey } = await import('../public/composite/nearer.js');
 const { cleanScene } = await import('../public/composite/plan.js');
+const { coveredBy, smaller, surroundings } = await import('../public/composite/surroundings.js');
 const { horizonOf, kindsIn, leavesOf } = await import('../public/composite/wind.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
@@ -111,6 +112,26 @@ test('a kind of ground gets the square of its own colour, or none', () => {
   assert.equal(squareFor([0.05, 0.014, 0.008], [grass, earth, null]), earth);
   assert.equal(squareFor([0.05, 0.014, 0.008], [grass, null]), null, 'no grass on a path');
   assert.equal(squareFor([0.05, 0.014, 0.008], []), null);
+});
+
+test('the evening hill of the app: its meadow gets real grass and its road real earth, although both are almost equally dark there', () => {
+  const folder = path.join(import.meta.dirname, '..', 'public', 'composite', 'places', 'evening-hill');
+  const here = JSON.parse(fs.readFileSync(path.join(folder, 'place.json')));
+  const read = (file, w, h) => { const r = spawnSync(FF, ['-v', 'error', '-i', path.join(folder, file), '-vf', `scale=${w}:${h}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 27 }); assert.equal(r.status, 0, String(r.stderr)); return { data: new Uint8ClampedArray(r.stdout), width: w, height: h }; };
+  const { eye, horizon } = here.view;
+  const evening = read(here.picture, 720, 1280);
+  const rows = (y, many) => evening.data.subarray(y * 720 * 4, (y + many) * 720 * 4);
+  const all = surroundings(smaller(rows, 720, 1280, 80, 142), null, coveredBy({ fov: 70, ...here.view }, [0, 0, 1, 1], 9 / 16), true);
+  assert.ok(all.colours, 'only one kind of ground was found');
+  const [earth, grass] = [...all.colours].sort((a, b) => hueOf(a) - hueOf(b));
+  assert.ok(hueOf(grass) - hueOf(earth) > 0.4, `${hueOf(grass)} and ${hueOf(earth)}`);
+  const two = kindsIn(small(evening, 135), horizon * 240);
+  const squares = here.nearer.filter((n) => n.pitch <= -40).flatMap((n) => {
+    const p = read(n.file, 512, 896); const s = small(p, 128); const of = { ...n, width: 512, height: 896 };
+    return [true, false].map((green) => squareOf(p, of, eye, { data: leavesOf(s, horizonOf(of) * s.height, two), width: s.width, height: s.height }, green, 0.15));
+  });
+  assert.equal(squareFor(grass, squares)?.grass, true, 'the meadow');
+  assert.equal(squareFor(earth, squares)?.grass, false, 'the road');
 });
 
 // How much everything runs in one direction: 0 is every direction alike, 1 is nothing but streaks.

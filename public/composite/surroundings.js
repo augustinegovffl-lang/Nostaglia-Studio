@@ -169,8 +169,9 @@ export function kindsAre(colours) {
   return [(a + b) / 2, (b - a) * 0.6];
 }
 // Often there are two kinds of ground, such as a path and the grass beside it. Gives how much of the second one there is at every point (share) and the
-// colours of both, or null when it is all the same.
-export function kindsOf(ground, at) {
+// colours of both, or null when it is all the same. both: other paintings of the place show grass and earth from above, so there are two, even if they look
+// almost alike in a dark evening.
+export function kindsOf(ground, at, both = false) {
   const { data, width, height, line } = ground;
   const { crop, horizon, begin, bottom } = at;
   const lowest = crop[1] + (horizon + (bottom - horizon) / 5) * crop[3]; // five times as far as its lower edge
@@ -192,7 +193,7 @@ export function kindsOf(ground, at) {
     [a, b] = sums.map((s) => s.slice(0, 3).map((v) => v / s[3]));
   }
   // In the dark all colours lie closer together.
-  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < Math.min(0.03, (0.1 * (a[0] + b[0])) / 0.9)) return null;
+  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < (both ? 0.5 : 1) * Math.min(0.03, (0.1 * (a[0] + b[0])) / 0.9)) return null;
   // Where one ends and the other begins, both are mixed half and half: of each as much as where there is hardly anything of the other in it.
   const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const which = (p, n) => ((p[n] - a[0]) * dx + (p[n + 1] - a[1]) * dy + (p[n + 2] - a[2]) * dz) / (dx * dx + dy * dy + dz * dz); // 0 is the first one, 1 the second
@@ -544,11 +545,11 @@ export function wayAround({ left, right }, columns) {
 
 // ---------- Everything of one background ----------
 // small: a small copy of all of it, near: its lower part as large as it is. Both as bytes, see above.
-export function surroundings(small, near, at) {
+export function surroundings(small, near, at, both = false) {
   const reach = 0.075 * at.begin;
   const tones = tonesOf(small, at);
   const ground = softGround(small, at, reach);
-  const { share = null, colours = null } = kindsOf(ground, at) ?? {};
+  const { share = null, colours = null } = kindsOf(ground, at, both) ?? {};
   const { width, height } = small;
   const lookUp = (list) => (u, v) => list[clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)];
   const pieces = near ? (share ? [0, 1].map((k) => pieceOf(near, at, ((g) => (u, v) => (k ? g(u, v) : 1 - g(u, v)))(lookUp(share)), reach, k ? [...colours].reverse() : colours)) : [pieceOf(near, at, () => 1, reach)]) : [];

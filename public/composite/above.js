@@ -47,7 +47,7 @@ function squareIn(n, eye, moves, grass) {
   return best;
 }
 // picture: { data, width, height } with four bytes for each point. n: from where it was painted, eye: how high the eyes of the viewer are.
-// Gives { data, points, metres, grains, hue } like pieceOf in surroundings.js, or null when it doesn't show enough of this kind of ground from above.
+// Gives { grass, data, points, metres, grains, hue } like pieceOf in surroundings.js, or null when it doesn't show enough of this kind of ground from above.
 export function squareOf(picture, n, eye, moves, grass, reach) {
   if ((n.pitch ?? 0) > STEEP) return null;
   const square = squareIn(n, eye, moves, grass);
@@ -71,7 +71,7 @@ export function squareOf(picture, n, eye, moves, grass, reach) {
       all[to + k] = v; sum[k] += v;
     }
   }
-  return { data: differences(all, points, square.size, reach), points, metres: square.size, grains: Math.max(grains, square.size / points), hue: hueOf(sum) };
+  return { grass, data: differences(all, points, square.size, reach), points, metres: square.size, grains: Math.max(grains, square.size / points), hue: hueOf(sum) };
 }
 // How much greener than red a colour is. It tells grass from earth, whatever the light of the evening does to both.
 export const hueOf = ([r, g]) => Math.log((g + 1e-6) / (r + 1e-6));
