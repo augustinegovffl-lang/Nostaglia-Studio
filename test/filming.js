@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ffmpeg } from './fake-ai.js';
 
-// What the stand-in makes of a drawing: 1.03 times as large around the middle, 5 points to the left and 4 down of 576.
+// What the stand-in makes of a drawing: 1.03 times as large around the middle, and 5 points to the left and 4 down where the picture is 576 wide.
 const FAR = { grows: 1.03, left: 5, down: 4 };
 // Where something of the drawing is in that film. Both from 0 to 1.
 export const goneAlong = ({ x, y }) => ({ x: 0.5 + (x - 0.5) * FAR.grows - FAR.left / 576, y: 0.5 + (y - 0.5) * FAR.grows + FAR.down / 1024 });
@@ -38,7 +38,7 @@ export async function filming(comfy) {
     if (comfy.astray) { comfy.astray -= 1; ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${w}x${h}:r=24`, '-frames:v', String(inputs.num_frames), '-pix_fmt', 'yuv420p', target); return true; }
     const bright = ['r', 'g', 'b'].map((c) => `${c}='min(val*1.12,255)'`).join(':');
     const [wide, high] = [w, h].map((x) => Math.round(x * FAR.grows));
-    ffmpeg('-i', plan.guides[0][0], '-vf', `lutrgb=${bright},scale=${wide}:${high}:flags=lanczos,crop=${w}:${h}:${Math.round((wide - w) / 2 + FAR.left)}:${Math.round((high - h) / 2 - FAR.down)},scale=out_color_matrix=bt601:out_range=tv,format=yuv420p`,
+    ffmpeg('-i', plan.guides[0][0], '-vf', `lutrgb=${bright},scale=${wide}:${high}:flags=lanczos,crop=${w}:${h}:${Math.round((wide - w) / 2 + (FAR.left * w) / 576)}:${Math.round((high - h) / 2 - (FAR.down * h) / 1024)},scale=out_color_matrix=bt601:out_range=tv,format=yuv420p`,
       '-frames:v', String(inputs.num_frames), '-r', '24', target);
     return true;
   };

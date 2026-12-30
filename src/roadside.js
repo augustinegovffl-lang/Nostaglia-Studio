@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boxesOf, OVER, UNDER } from './animate/laid.js';
 import { bringAsset, bringPlace, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
 import { LONG, tallFor } from './composite/meeting.js';
 import { LED_FPS, ledEyes } from '../public/composite/led.js';
@@ -105,14 +106,24 @@ export function seenIn(project) {
 
 export const sceneOf = (project) => project.scenes[0];
 export const lookOf = (project) => drawnKey(project, sceneOf(project)); // another one as soon as anything in the picture is another one
-export const firstPicture = (project, target, { width, height, check }) => stillAt(project, 0, target, { width, height, check, sceneId: sceneOf(project).id, ...finely() });
+export const firstPicture = (project, target, { width, height, check, only }) => stillAt(project, 0, target, { width, height, check, only, sceneId: sceneOf(project).id, ...finely() });
 
-// The two films that the video model is shown. rough: the scene as it is, along the way, with the own hands and legs. depth: only how far away
-// everything is, without them. small: for the tests.
+// The two films that the video model is shown. rough: the place along the way, with the own hands and legs, but without anything out of the library. depth: only
+// how far away everything is, without hands and legs. small: for the tests.
 const MASK = ['-vf', 'alphaextract,format=yuv420p', '-c:v', 'libx264', '-crf', '10', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'];
 const small = () => (process.env.NOSTALGIA_SCENES ? {} : { passes: 3 });
 export async function roughFilm(project, target, { width, height, check, onProgress }) {
-  await drawScene(project, sceneOf(project), target, { width, height, fps: LED_FPS, ...small(), check, onProgress });
+  await drawScene(project, sceneOf(project), target, { width, height, fps: LED_FPS, ...small(), only: UNDER, check, onProgress });
+}
+// The files out of the library alone, with their shadows, for laying them over the film that comes out of the rough one, see src/animate/laid.js. And where each
+// of them is in every picture of it.
+export async function ownFilm(project, target, { width, height, check, onProgress }) {
+  await drawScene(project, sceneOf(project), target, { width, height, fps: LED_FPS, only: OVER, check, onProgress });
+}
+export function placesIn(project) {
+  const plan = planOf(project, cleanScene(sceneOf(project).composite));
+  const times = Array.from({ length: Math.round(plan.seconds * LED_FPS) }, (_, i) => i / LED_FPS);
+  return plan.things.map(({ id }) => ({ id, at: boxesOf(plan, id, times) }));
 }
 export async function depthFilm(project, target, { width, height, check, onProgress = () => {} }) {
   const scene = sceneOf(project);

@@ -394,7 +394,7 @@ The window **Animate something** has the three ways to animate a picture, a libr
 
 **Add a reference video** reads the path of the camera in 3D, its pace, its pauses and its cuts. It doesn't read hands, bodies or faces, and nobody and nothing in the video is ever given to a model. A film that turns too fast or shows too little detail gets no 3D path, and the page says so. In the scene editor, **Follow a movement** uses any of them, and the app measures afterwards how well the clip followed. That number is about the camera only.
 
-The test films the same eight seconds three times, once in each way: just out of the car at a roadside in a red sunset, a few steps through the grass, and a look to the right. It takes the opening picture that you have approved, with its place, light, vehicle and can. Or choose your own vehicle, driver and gas can from the library, or leave a spot empty. The app shows your originals beside the first picture, and nothing is filmed before you say yes to it. Size, place, light and shadow can be changed in the scene builder. It measures time and memory on this Mac. **Save as the way to go** keeps the settings that worked.
+The test films the same eight seconds three times, once in each way: just out of the car at a roadside in a red sunset, a few steps through the grass, and a look to the right. It takes the opening picture that you have approved, with its place, light, vehicle and can. Or choose your own vehicle, driver and gas can from the library, or leave a spot empty. The app shows your originals beside the first picture, and nothing is filmed before you say yes to it. In the first two ways the video AI paints your files anew with everything else. In the third it never sees them: it films the place and your own hands and legs, and your files are laid over that film exactly as they are, as in the scenes of a first-person film. So you compare what you would really get. Size, place, light and shadow can be changed in the scene builder. It measures time and memory on this Mac. **Save as the way to go** keeps the settings that worked.
 
 ## Install or update on a Mac
 
@@ -544,8 +544,8 @@ src/composite/       Scenes that are put together from own files: their clips, l
                      video has come, and whether its scenes may be made
 src/animate/         The three ways to animate own characters. convert.js: a scene of own files becomes one that the video AI films, words.js: what happens
                      in it, in words, steps.js: what the viewer does in it, step by step, looks.js: the pictures that the AI needs, made out of one file,
-                     meetings.js: the small meetings of the Autopilot, along.js: a scene filmed along its drawing, with the own files laid over that
-                     film (scripts/lay_over.py)
+                     meetings.js: the small meetings of the Autopilot, along.js: a scene filmed along its drawing, laid.js: the own files laid over
+                     such a film, also in the movement test (scripts/lay_over.py)
 src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
 src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
 src/motion-test.js   The same eight seconds in three ways, side by side

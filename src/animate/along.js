@@ -2,17 +2,14 @@
 //
 // The app draws every such scene itself, to a hair the way it was put together. That is its clip, and it stays its clip for as long as nobody chooses another one.
 // This makes a second one to choose from, in the way that they liked best in the movement test (src/motion-test.js). The video AI is shown the scene without
-// anything of theirs, picture by picture, and films the place and the viewer's own hands, legs and car, so that they look real. What it has never seen, it
-// can't change. Then their files come over it. No film follows a drawing exactly, so it is measured how far the ground around every file has moved, and the
-// file goes along with that, see scripts/lay_over.py.
+// anything of theirs, picture by picture, and films the place and the viewer's own hands, legs and car, so that they look real. Then their files come over it,
+// see laid.js.
 //
 // Nobody can say without looking whether that is better, so a person picks between the two, see src/autopilot/along.js. The film of a scene goes on from the
 // film of the one before it, so that they are one movement and in the same light.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanScene, planOf, shownAt } from '../../public/composite/plan.js';
-import { coveredBy } from '../../public/composite/seen.js';
 import { goesOn } from '../../public/composite/stories.js';
 import { newSeed } from '../comfy.js';
 import { compositeKey, drawnKey, drawScene, madeWith, secondsOf, stillAt } from '../composite/film.js';
@@ -20,8 +17,7 @@ import { layScenes, putUnder, soundKey } from '../composite/sound.js';
 import { stepsOf } from '../composite/steps.js';
 import { addonFile, hasAddon, megabytes } from '../encounter/addons.js';
 import { joinPieces, SIZES } from '../encounter/film.js';
-import { COLOUR_TAGS, EXACT, fitPicture, output, probe, quiet, videoCodec } from '../film.js';
-import { narratorPython } from '../local.js';
+import { COLOUR_TAGS, EXACT, fitPicture, probe, quiet, videoCodec } from '../film.js';
 import { currentClip } from '../media.js';
 import { VERSIONS } from '../motion-test.js';
 import { stateOf } from '../review.js';
@@ -31,20 +27,17 @@ import { fingerprint, isComposite } from '../storyboard.js';
 import { TRIES } from '../tries.js';
 import { neededFiles } from '../versions.js';
 import { FFMPEG, run } from '../video.js';
-import { boxOf } from './knows.js';
+import { boxesOf, FOLLOWS, lay, OVER, UNDER } from './laid.js';
 import { cameraIn } from './words.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const FPS = 24; // of the video AI
 const CARRY = 9; // pictures of the piece before, or of the scene before, that a film goes on from
-export const FOLLOWS = 0.1; // how well the lines of a film have to be those of the drawing. Films that have nothing to do with it had 0.02 at most, and the real one of 29 December 2026 had 0.27
-const LAY = fileURLToPath(new URL('../../scripts/lay_over.py', import.meta.url));
 
 // Only one of the three versions of the movement test can be used for a scene. In A nobody knows where the video AI moves its camera, and in B it is shown how far
 // away everything is, which on open ground stays the same while somebody walks. So nothing would lie where it belongs over those films. In C it is shown the
-// drawing itself. UNDER, OVER: what the film lies on and what is laid over it, see draw() in public/composite/engine.js.
+// drawing itself, and the test already lays their files over that film in the same way, see laid.js.
 const CAN = 'c';
-const [UNDER, OVER] = ['you', 'files'];
 const chosen = (project) => stepsOf(project)?.movement ?? null;
 
 // ---------- Whether it is possible ----------
@@ -150,25 +143,15 @@ const cutOf = async (source, target, { from, to }, { width, height }) => run(FFM
 // The last pictures of a film, the way that the video AI writes its own ones: without loss, and in the older system of colours that it reads them in.
 const endOf = (source, target, from, { older = false } = {}) => run(FFMPEG(), [...quiet, '-i', source, '-vf', `select='gte(n\\,${from})',setpts=N/${FPS}/TB${older ? `,scale=in_color_matrix=bt709:out_color_matrix=bt601:out_range=tv:${EXACT},format=yuv420p,setparams=colorspace=unknown` : ''}`, '-r', String(FPS), '-an', '-c:v', 'ffv1', target], { timeoutMs: 600000 });
 
-// Where every own file is in each picture of the drawing, from 0 to 1: [{ id, at: [[left, top, right, bottom] or null, …] }]. The pictures of the scene before
-// come first, and at the end the last one is held.
+// Where every own file is in each picture of the drawing: [{ id, at }], see boxesOf in laid.js. The pictures of the scene before come first, and at the end the
+// last one is held.
 function placesOf(project, scene, before, { lead, own, rest }) {
   const plan = planOf(project, cleanScene(scene.composite));
   const last = before && planOf(project, cleanScene(before.scene.composite));
   const was = before && Math.round(secondsOf(before.scene) * FPS);
-  const box = (p, thing, n) => { const t = Math.min(n / FPS, p.seconds); const b = thing && boxOf(p, thing, t) && (coveredBy(p, thing, t) ?? boxOf(p, thing, t)); return b ? [b.left, b.top, b.right, b.bottom] : null; };
-  return plan.things.map((thing) => ({
-    id: thing.id, at: [
-      ...Array.from({ length: lead }, (_, i) => box(last, last.things.find((t) => t.id === thing.id), was - lead + i)),
-      ...Array.from({ length: own + rest }, (_, i) => box(plan, thing, Math.min(own - 1, i))),
-    ],
-  }));
-}
-// Runs the script that measures and lays over. told: { seen } and { laid } after every picture.
-async function lay(job, { child, told = () => {} } = {}) {
-  let rest = '';
-  const listen = (program) => { child?.(program); program.stderr?.on('data', (some) => { const lines = (rest + some).split('\n'); rest = lines.pop(); for (const line of lines) if (line.startsWith('{')) { try { told(JSON.parse(line)); } catch { /* a line of the program itself */ } } }); };
-  return JSON.parse((await output(narratorPython(), [LAY], JSON.stringify({ ...job, ffmpeg: FFMPEG() }), listen, { timeoutMs: 3600000 })).trim().split('\n').pop());
+  const early = Array.from({ length: lead }, (_, i) => (was - lead + i) / FPS);
+  const times = Array.from({ length: own + rest }, (_, i) => Math.min(own - 1, i) / FPS);
+  return plan.things.map(({ id }) => ({ id, at: [...boxesOf(last, id, early), ...boxesOf(plan, id, times)] }));
 }
 
 // Films a scene along its drawing, and lays the own files over it. It becomes a version of its clip, and the one that the scene has stays chosen. Whatever is
