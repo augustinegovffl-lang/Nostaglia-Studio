@@ -8,6 +8,7 @@ import { macTest, testCard } from './mac-test-page.js';
 import { OWN_IDEA, ownChoice, ownSettings, ownWhy, ownWords } from './own-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
+import { askScenes } from './scenes-part.js';
 import { sightPart } from './sight-part.js';
 import { tastePart } from './taste-part.js';
 
@@ -228,7 +229,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       if (ask && report) return [el('div', { class: 'row' }, [button('Back to all videos', () => { shown = null; draw(); }), button('Open the video', () => go(project))]), askFirst(shown, { say, show: () => { shown = { ...shown, ask: false }; draw(); } })];
       return [
         el('div', { class: 'row' }, [button('Back to all videos', () => { shown = null; draw(); }), button('Open the video', () => go(project)), report && mend ? button(`Repair ${many(mend, 'scene')}`, () => check(project, 'repair'), { class: 'primary' }) : null, button(report ? 'Check it again' : 'Check this video', () => check(project, 'inspect'), report ? {} : { class: 'primary' })].filter(Boolean)),
-        report ? reportView(shown, { say, tools: () => goTo('sight') }) : hint('Nobody has checked this video yet.'),
+        report ? reportView(shown, { say, scenes: askScenes(api, `/api/projects/${project}`), tools: () => goTo('sight') }) : hint('Nobody has checked this video yet.'),
       ];
     }
     if (!videos) return [hint('Looking at all videos...')];

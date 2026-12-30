@@ -5,6 +5,7 @@ import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 sandbox();
+const { measuredByScene } = await import('../src/inspect/by-scene.js');
 const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('../src/inspect/direction.js');
 const { compositeKey } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
@@ -177,4 +178,21 @@ test('In the finished film the glance is looked for when it should come, and at 
   assert.match(told(seen(when(from + 6, from + 8))), /^found: The glance can't be seen in the finished film\.$/);
   // Where the eyes can't be measured the scenes themselves say how it is.
   assert.match(told(seen((t) => (Math.abs(t - from) < 3 ? null : 0.95))), /^fine: From .* after the engine has started\.$/);
+});
+
+test('The report says scene by scene what was measured, and nothing of a clip that is not the one in the film any more', () => {
+  const project = film();
+  const [one, two, three] = project.scenes;
+  const clip = (scene, file, more = {}) => ({ pictures: [], clips: [{ file, key: compositeKey(project, scene), settings: scene.composite, ...more }], picture: null, clip: file });
+  project.media[one.id] = clip(one, 'one.mp4', { beside: { at: 'now', rows: [{ id: 'alike', state: 'fine', text: 'Fuel can looks like your picture.', at: null }, { id: 'glance', state: 'found', text: 'The look to the side can\'t be seen in the clip.', at: 3.2 }] } });
+  project.media[two.id] = clip(two, 'two.mp4');
+  project.media[three.id] = clip(three, 'three.mp4', { key: 'as it was before', beside: { at: 'before', rows: [{ id: 'alike', state: 'fine', text: 'Everything was fine.', at: null }] } });
+  project.approval = { measured: { 'two.mp4': [{ asset: 'rover', name: 'Rover', state: 'changed', text: 'Rover has other colours than in your picture.' }, { asset: 'can', name: 'Fuel can', state: 'unsure', text: 'Fuel can is too small to compare it.' }] } };
+  const dark = 'Hardly anything can be seen from 1 to 2 seconds.';
+  const seen = measuredByScene(project, { findings: { black: { id: 'black', state: 'found', items: [{ text: dark, at: 1, n: 1 }, { text: dark, at: 1, n: 1 }] }, soft: { id: 'soft', state: 'fine', items: [] } } });
+  assert.deepEqual(seen.map((s) => [s.n, s.name, s.url, s.moves]), [[1, 'Scene 1', `/files/${project.id}/media/one.mp4`, true], [2, 'Scene 2', `/files/${project.id}/media/two.mp4`, true], [3, 'Scene 3', null, false]]);
+  assert.deepEqual(seen[0].rows.map((r) => [r.state, r.text, r.at]), [['fine', 'Fuel can looks like your picture.', null], ['found', 'The look to the side can\'t be seen in the clip.', 3.2], ['found', `In the finished film: ${dark}`, null]]);
+  assert.deepEqual(seen[1].rows.map((r) => r.state), ['found', 'open']);
+  assert.deepEqual(seen[2].rows.map((r) => [r.state, r.text]), [['open', 'It was changed since it was made, so what was measured before doesn\'t count any more.']]);
+  assert.deepEqual(measuredByScene({ ...project, media: {} }).map((s) => [s.url, s.rows]), [[null, []], [null, []], [null, []]]);
 });

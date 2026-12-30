@@ -21,6 +21,7 @@ import { labWindow } from './lab-page.js';
 import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
+import { askScenes } from './scenes-part.js';
 import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
@@ -352,7 +353,7 @@ $('#tests-open').addEventListener('click', openTests);
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
 // What the inspector says about the video that is open.
-const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
+const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, scenes: askScenes(api, at), load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
 $('#pilot-open').addEventListener('click', openPilot);
 $('#lab-open').addEventListener('click', () => openLab());
 // What a video that the Autopilot made is like now is only known to the server.
