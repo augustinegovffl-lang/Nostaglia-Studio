@@ -121,6 +121,26 @@ test('they jump to a new place, close and open again, and blink now and then', (
   assert.ok(shut.filter((v) => v > 0).length / shut.length < 0.15);
 });
 
+test('nobody blinks during a short look, right before it, or while the eyes go back, and at all other times as always', () => {
+  const { pixels, eyes } = face();
+  const list = found(pixels, eyes);
+  let missed = 0;
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const from = 1 + 0.23 * seed;
+    const to = from + 1.4;
+    const at = (t, keys) => eyesAtTime({ blinks: true, keys }, list, t, { seed })[0].lid;
+    for (let t = 0; t < 16; t += 0.02) {
+      const [usual, lid] = [blinkAt(t, seed), at(t, [{ t: 0 }, { t: from, x: -1, y: 0 }, { t: to }])];
+      const look = t > from - 0.2 && t < to + 0.4;
+      assert.ok(look ? lid === 0 : lid === usual || (lid === 0 && t > from - 0.55 && t < to + 0.75), `${seed}: ${lid} at ${t.toFixed(2)} s, with a look from ${from.toFixed(2)} s`);
+      if (look && usual > 0.9) missed += 1;
+      // Whoever looks elsewhere for a long time, or for good, blinks meanwhile.
+      assert.deepEqual([at(t, [{ t: 1, x: 1, y: 0 }, { t: 9 }]), at(t, [{ t: 1, x: 1, y: 0 }]), at(t, undefined)], [usual, usual, usual]);
+    }
+  }
+  assert.ok(missed > 40, `${missed}`);
+});
+
 test('only what makes sense is saved', () => {
   const { pixels, eyes } = face();
   const list = found(pixels, eyes);

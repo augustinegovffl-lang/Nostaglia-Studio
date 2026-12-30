@@ -13,8 +13,8 @@ export const LABELS = {
 // made: imported, composited or generated. by: 'app' when it comes with the app.
 export const labelOf = (made, by) => { const { name, about } = LABELS[made === 'generated' && by === 'app' ? 'app' : made] ?? { name: '', about: '' }; return el('span', { class: `made-by ${made}`, textContent: name, title: about }); };
 const saysOf = (says) => [says ?? []].flat().filter(Boolean);
-// What a later moment of a scene is shown for: who comes into it, whose eyes are not as in their file then, and a place that an AI has painted from there.
-const momentIn = ({ at, shows, looks, anew }) => `At ${Math.round(at * 10) / 10} s: ${[...(shows ?? []).filter((n) => !looks?.includes(n)), ...(looks ?? []).map((n) => `the eyes of ${n} look elsewhere`), ...(anew ? ['the place, newly painted from there'] : [])].join(', ')}`;
+// What another moment of a scene is shown for: who comes into it, whose eyes are not as in their file then, and a place that an AI has painted from there.
+const momentIn = ({ at, shows, looks, anew }) => `At ${Math.round(at * 10) / 10} s: ${[...(shows ?? []).filter((n) => !looks?.includes(n)), ...(looks ?? []).map((n) => `the eyes of ${n} look elsewhere`), ...(anew ? ['the place, newly painted from there'] : [])].join(', ') || 'how the scene begins'}`;
 
 // What was measured in both, see src/approval/measured.js. It never says that something is right, only what is the same and what is not.
 const SIGNS = { same: ['✓', 'The same'], changed: ['!', 'Different'], unsure: ['?', 'Can\'t be told'] };

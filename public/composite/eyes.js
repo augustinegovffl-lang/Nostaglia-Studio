@@ -88,14 +88,22 @@ export function lookOf(eyes, aspect) {
 }
 const JUMP = 0.12; // seconds until the eyes are there: they don't glide, they jump
 const LIDS = 0.24;
-// Closed eyes for a moment, every few seconds, and now and then twice. seed: another number for everybody, so that they don't all do it at once.
-export function blinkAt(t, seed = 1) {
+const SHUT = 0.3; // seconds that a blink takes
+// Another number for everybody, so that they don't all blink at once.
+export const seedOf = (id) => [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 97;
+// Closed eyes for a moment, every few seconds, and now and then twice. seed: see seedOf. leaves: whether a blink that would begin at a moment is left out.
+export function blinkAt(t, seed = 1, leaves = () => false) {
   const chance = (n) => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
   const n = Math.floor(t / 3.6);
   const begins = n * 3.6 + 0.7 + chance(n) * 2.3;
-  const shut = (since) => (since < 0 || since > 0.3 ? 0 : since < 0.09 ? soft(since / 0.09) : since < 0.13 ? 1 : 1 - soft((since - 0.13) / 0.17));
+  const shut = (since) => (since < 0 || since > SHUT || leaves(t - since) ? 0 : since < 0.09 ? soft(since / 0.09) : since < 0.13 ? 1 : 1 - soft((since - 0.13) / 0.17));
   return Math.max(shut(t - begins), chance(n + 0.5) > 0.75 ? shut(t - begins - 0.42) : 0);
 }
+// Nobody blinks during a short look, such as a glance to the side, right before it, or while the eyes go back. It would be over before anybody has seen it.
+const SHORT = 4; // seconds until the eyes look elsewhere again
+const [BEFORE, AFTER] = [0.2, 0.4];
+const sparesLooks = (keys) => (from) => keys.some((k, i) => (k.x !== undefined || k.y !== undefined) && keys[i + 1]?.t - k.t <= SHORT && from + SHUT > k.t - BEFORE && from < keys[i + 1].t + AFTER);
+
 // What the eyes do at a moment, for each of them: { x, y: how far the iris has moved, on: how much of the moved eye is shown, side: how far it looks to the side,
 // lid: 0 open to 1 closed }. acts: { keys: [{ t, x, y, lid }], blinks }. Before the first of them they look as in the picture.
 export function eyesAtTime(acts, eyes, t, { aspect = 1, seed = 1 } = {}) {
@@ -105,7 +113,7 @@ export function eyesAtTime(acts, eyes, t, { aspect = 1, seed = 1 } = {}) {
   const [now, before] = [keys[i], keys[i - 1]];
   const since = now && now.t > 0 ? t - now.t : 9;
   const [there, shut] = [soft(since / JUMP), soft(since / LIDS)];
-  const lid = Math.max(mix(before?.lid ?? 0, now?.lid ?? 0, shut), acts?.blinks ? blinkAt(t, seed) : 0);
+  const lid = Math.max(mix(before?.lid ?? 0, now?.lid ?? 0, shut), acts?.blinks ? blinkAt(t, seed, sparesLooks(keys)) : 0);
   return eyes.map((eye) => {
     const [a, b] = [wayOf(eye, before, lean), wayOf(eye, now, lean)];
     const [x, y] = [mix(a[0], b[0], there), mix(a[1], b[1], there)];
