@@ -57,11 +57,13 @@ export async function getsFor(project, scene, limit) {
   const job = await pictureJob(asIfStarred(asIfDrawn(project)), scene, limit, (_, s) => currentPicture(project, s) ?? { file: `later-${s.id}` });
   const left = [...job.left.map((l) => ({ ...l, ...inMedia(project, l.file), named: true })), ...(job.rest ?? []).map((l) => ({ ...l, ...(isLater(l.file) ? { file: null, url: null } : inMedia(project, l.file)), named: true }))];
   const paints = !(isScenes(options) && scene.start === 'mine');
+  const first = drawnBefore(project, scene);
+  const open = new Set(first.filter((f) => !f.words).map((f) => f.name));
   return {
-    first: drawnBefore(project, scene), words: job.prompt, left: [...left, ...notNamed(project, scene, left)],
+    first, words: job.prompt, left: [...left, ...notNamed(project, scene, left)],
     sent: paints ? job.from.map((file, i) => {
       const { name, sort, of = [], near } = job.gets[i] ?? {};
-      return { name, sort, ...(isLater(file) ? { file: null, url: null, later: true } : inMedia(project, file)), of: of.filter((f) => f !== file && !isLater(f)).map((f) => inMedia(project, f)), says: near ? 'Cut closer by the app, because of the distance in this scene.' : of.length > 1 ? 'Several of your pictures, put side by side by the app.' : '' };
+      return { name, sort, ...(isLater(file) ? { file: null, url: null, later: true } : inMedia(project, file)), of: of.filter((f) => f !== file && !isLater(f)).map((f) => inMedia(project, f)), says: open.has(name) ? 'It waits for your choice.' : near ? 'Cut closer by the app, because of the distance in this scene.' : of.length > 1 ? 'Several of your pictures, put side by side by the app.' : '' };
     }) : [],
   };
 }

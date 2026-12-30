@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { comesFromFile, copiesFile, followWays, isWay, sortOf, SORTS } from './approval/ways.js';
+import { copyWords, keepWords } from './approval/words.js';
 import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
 import { kindOf } from './living.js';
@@ -277,10 +278,16 @@ const figure = (name, looks) => {
   return `This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(looks)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${person ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}`;
 };
 export const sheetLook = ({ kind, description }, options) => (kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true }));
-export const sheetPrompt = ({ kind, name, description, past }, options) => [
+// Something that is nobody: a vehicle, a thing or a piece of clothing that is made from words, see approval/ways.js.
+const ALONE = {
+  vehicle: (name) => `This is ${name}, one single vehicle, seen once, the whole of it, standing in the middle and turned a little to the side, so that its front and one side can be seen`,
+  prop: (name) => `This is ${name}, one single thing, seen once, the whole of it, in the middle, turned a little to the side`,
+  clothing: (name) => `This is ${name}, seen once from the front, whole, hanging in the middle`,
+};
+export const sheetPrompt = ({ kind, sort, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
-    : `${description.replace(/[.!]*$/, '')}. ${figure(name, description)}, on a plain light grey background with nothing else.`,
+    : `${description.replace(/[.!]*$/, '')}. ${ALONE[sort]?.(name) ?? figure(name, description)}, on a plain light grey background with nothing else.`,
   past && period(options.year, description), sheetLook({ kind, description }, options), options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
@@ -345,6 +352,7 @@ export function referencesFor(project, scene, other, limit = 2) {
     : (size === 'medium' && cast.some((a) => !framed(a))) || (['medium', 'close'].includes(size) && (mine || there.length)) ? 'near' : '';
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
   const mineIn = (a) => comesFromFile(a); // somebody's own picture, or one that was drawn from it
+  const dressed = cast.some((a) => sortOf(a) === 'clothing'); // with a picture of clothes in the scene, whoever wears them has other ones on
   const about = (a, more) => ({ asset: a.id, name: a.name, sort: sortOf(a), ...more });
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
@@ -353,7 +361,7 @@ export function referencesFor(project, scene, other, limit = 2) {
       says: (n) => (framed(a) ? `Image ${n} shows ${a.name} as in the ${framed(a)}: in the new picture ${a.name} is small and flat, inside the edges of that ${framed(a)}, with the same face, hair and clothes as in image ${n}.`
         : !mineIn(a)
         ? `Image ${n} shows ${a.name}${howManyAre(a.name, a.description) ? `. They are in the new picture just once, ${count(a, n)}, each` : ` alone. There is exactly one ${bare(a.name)} in the new picture,`} with the same face, colours, markings, clothes and proportions as in image ${n}.`
-        : `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`),
+        : (copiesFile(a) ? keepWords : copyWords)(a.name, n, sortOf(a), dressed)),
     })),
     ...places.filter((a) => a.file || a.made).map((a) => ({
       ...about(a),

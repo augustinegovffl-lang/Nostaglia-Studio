@@ -1,6 +1,6 @@
 // What the picture AI is told about a picture that somebody brought, for each of the three ways and for every kind of thing, see ways.js. It knows nobody by
 // name and does what it is told in simple sentences: how it should look, never what should not be there.
-import { isDrawn, LOOKS, lookWords, NO_TEXT, PERSON_LOOK, starPrompt } from '../storyboard.js';
+import { isDrawn, lookWords, NO_TEXT, PERSON_LOOK, starPrompt } from '../storyboard.js';
 import { sortOf } from './ways.js';
 
 // Drawn once more in the style of the video. real: what it is made of when the video looks like real life.
@@ -22,4 +22,17 @@ export function adaptPrompt(asset, options) {
   const { again, real, alone } = ADAPT[sort];
   return [again, !isDrawn(options) && real, alone, sort === 'place' ? lookWords(options.look, '', { empty: true }) : lookWords(options.look, '', { sheet: true }), options.style, NO_TEXT].filter(Boolean).join(' ');
 }
-export const lookName = (options) => LOOKS[options.look].label;
+
+// What has to stay the same when a scene copies a picture, for every kind of thing.
+export const SAME = {
+  character: 'the same face, eyes, hair, colours, markings, clothes and proportions',
+  vehicle: 'the same shape and proportions, the same windows, wheels and parts in the same places, and the same colours and markings',
+  prop: 'the same shape and proportions, the same parts in the same places, and the same colours and markings',
+  clothing: 'the same cut, the same colours and patterns, and the same buttons, pockets and edges',
+};
+// Preserve: the picture itself is copied, together with the way in which it is made. A drawing stays a drawing, also in a place that looks real.
+// name: what it is called in the words of the scene. n: which picture it is for the picture AI. dressed: the scene has clothes of its own for them.
+const same = (sort, dressed) => (sort === 'character' && dressed ? SAME.character.replace(', clothes and ', ' and ') : SAME[sort] ?? SAME.prop);
+export const keepWords = (name, n, sort = 'character', dressed = false) => `Image ${n} shows ${name}. In the new picture ${name} looks exactly as in image ${n}, made in exactly the same style as there: the same lines, the same surfaces, ${same(sort, dressed)}. Leave out the background of image ${n}.`;
+// What was drawn from it once, in the style of the video, is copied like whoever the app has made up.
+export const copyWords = (name, n, sort = 'character', dressed = false) => `Image ${n} shows ${name}. Keep ${name} exactly as recognisable as in image ${n}: ${same(sort, dressed)}. Leave out the background of image ${n}.`;

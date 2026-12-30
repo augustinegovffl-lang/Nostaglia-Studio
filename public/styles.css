@@ -985,6 +985,8 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .ways button + button { border-left: 1px solid var(--line); }
 .ways button[aria-pressed=true] { background: var(--accent); color: var(--on-accent, #000); }
 .way-of .row { align-items: center; }
+.way-of select { width: auto; margin: 0; }
+.ways button { margin: 0; }
 .way-of p { margin: 0.35rem 0 0; }
 .ways-table .between { align-items: center; padding: 0.35rem 0; border-top: 1px solid var(--line); }
 .prompt { white-space: pre-wrap; font-size: 0.87rem; }
@@ -998,6 +1000,19 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .piece p { margin: 0; }
 .piece .hint { margin: 0.15rem 0 0; }
 .piece .sent img { display: block; height: 90px; border-radius: 6px; background: var(--blank); }
+.gets-scene { border-top: 1px solid var(--line); padding: 0.2rem 0 0.9rem; }
+.gets-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.75rem; margin: 0.4rem 0; }
+.gets-row figure { margin: 0; }
+.gets-row > figure > :is(img, .blank) { display: block; width: 100%; height: 150px; object-fit: contain; border-radius: 8px; background: var(--blank); }
+.gets-row > figure > .blank { display: grid; place-content: center; color: var(--muted); font-size: 1.6rem; }
+.gets-row figcaption { display: grid; gap: 0.2rem; margin-top: 0.3rem; font-size: 0.85rem; }
+.gets-row .hint { margin: 0; }
+.gets-of { display: flex; align-items: center; gap: 0.35rem; }
+.gets-of img { height: 44px; border-radius: 4px; background: var(--blank); }
+.gets-left { list-style: none; margin: 0.3rem 0; padding: 0; display: grid; gap: 0.35rem; font-size: 0.9rem; color: var(--muted); }
+.gets-left.warn { color: var(--bad); }
+.gets-left li { display: flex; align-items: center; gap: 0.6rem; }
+.gets-left img { width: 40px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--blank); }
 .wish-note { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
 @media (max-width: 900px) {
   .side-by-side, .side-by-side.without { grid-template-columns: minmax(0, 1fr); }

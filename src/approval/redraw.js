@@ -45,7 +45,7 @@ const about = (name, options, person, words, sort = 'character') => ({
   create: `Your picture stays out. The app draws ${sort === 'character' ? 'somebody' : 'something'} new from ${words ? 'the words about it' : 'your words'}, and you see that first.`,
 });
 const choicesOf = (says) => Object.entries(says).map(([id, text]) => ({ id, name: WAY_NAMES[id], says: text }));
-const FACE = 'There seems to be a face in this picture. Nobody real may ever look as if they had been filmed, so only you can say how it may be used.';
+const FACE = 'There may be a real person in this picture. Nobody real may ever look as if they had been filmed, so only you can say how it may be used.';
 
 function askForWay(project, asset) {
   const says = about(asset.name, project.options, true, !!asset.description, sortOf(asset));

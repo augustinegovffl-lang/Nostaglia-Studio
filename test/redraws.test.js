@@ -76,7 +76,7 @@ test('a picture that may show somebody real is not touched before its owner has 
   assert.ok(jobs.every((j) => !/^Turn the person/.test(j.prompt)));
   const [first, , last] = p.scenes.map((s) => currentPicture(getProject(id), s));
   assert.deepEqual([first.made.from, last.made.from.includes(fern.file)], [[fern.file], false]);
-  assert.match(jobs[0].prompt, /Image 1 shows Fern\. Keep Fern exactly as recognisable as in image 1/);
+  assert.match(jobs[0].prompt, /Image 1 shows Fern\. In the new picture Fern looks exactly as in image 1, made in exactly the same style as there/);
   // Both scenes with her stand beside her picture now, and the empty road does not have to.
   assert.deepEqual(p.asks.map((a) => [a.about, a.scene, a.made, a.originals.map((o) => o.url), a.words === null]), [0, 1].map((i) => ['look', p.scenes[i].id, 'generated', [fern.url], false]));
 });

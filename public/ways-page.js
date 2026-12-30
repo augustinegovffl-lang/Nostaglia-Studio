@@ -28,7 +28,7 @@ export function wayOf(asset, set, { off = false } = {}) {
     words.hidden = false;
     box.focus();
   };
-  const says = !asset.how ? 'There seems to be a face in this picture, so only you can say how it may be used. Choose Preserve only when nobody real is in it. Nothing is drawn before you choose.' : WAYS[asset.how].says;
+  const says = !asset.how ? 'There may be a real person in this picture, so only you can say how it may be used. Choose Preserve only when nobody real is in it. Nothing is drawn before you choose.' : WAYS[asset.how].says;
   return el('div', { class: 'way-of' }, [
     el('div', { class: 'row' }, [
       asset.kind === 'place' ? null : el('select', { 'aria-label': `What ${asset.name} is`, disabled: off, onchange: (e) => set({ sort: e.target.value }) }, Object.entries(ONE).map(([value, textContent]) => el('option', { value, textContent, selected: value === (asset.sort ?? 'character') }))),

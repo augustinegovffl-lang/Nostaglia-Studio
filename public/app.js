@@ -28,6 +28,7 @@ import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
 import { asksPanel } from './approval-page.js';
+import { getsPanel } from './gets-page.js';
 import { shelfWindow } from './shelf-page.js';
 
 let project = null;
@@ -952,6 +953,7 @@ function refresh() {
   $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
   asks.refresh(busy);
+  gets.refresh(busy);
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
@@ -1282,6 +1284,8 @@ function showChecked() {
 }
 // What the app may only go on with after somebody has seen it beside their own pictures.
 const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
+// Cinematic Gaming Nostalgia shows the same in its own panel, and a scene of own files is never painted.
+const gets = getsPanel($('#gets-card'), $('#gets'), { project: () => project, api, base, isPainted: () => !!project && !['nostalgia', 'composite', 'own'].includes(project.options.kind) && !projectIs3d() && !projectIsFilm() });
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
   spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),
