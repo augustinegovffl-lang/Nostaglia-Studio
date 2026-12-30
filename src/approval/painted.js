@@ -109,7 +109,7 @@ export function answerPicture(project, scene, { answer, note }) {
   project.approval ??= {};
   const kept = Object.entries(project.approval.pictures ?? {}).filter(([f]) => there(project, f));
   project.approval.pictures = { ...Object.fromEntries(kept), [file]: { said: answer, ...(note && { note }), at: new Date().toISOString() } };
-  if (answer !== 'yes') project.approval.orders = [...orders(project).filter((o) => o.scene !== scene.id), { scene: scene.id, ...(answer === 'change' && note && { note }) }];
+  if (answer !== 'yes') project.approval.orders = [...orders(project).filter((o) => o.scene !== scene.id), { scene: scene.id, of: file, ...(answer === 'change' && note && { note }) }];
 }
 
 // ---------- What the engine has no room for ----------

@@ -4,11 +4,11 @@
 //
 // It covers what somebody added to one video (project.assets, see assets.js) and the picture that a whole video is about (project.reference, see
 // currentStar in media.js). What they want to be drawn again is collected in project.approval.orders, until no question is open any more:
-// [{ asset, star or scene, note }], with a note when only that is to be changed, and without one when a whole new picture is wanted.
+// [{ asset, star or scene, of, note }], with a note when only that is to be changed, and without one when a whole new picture is wanted.
 import fs from 'node:fs';
 import path from 'node:path';
 import { answerMade, earlierLooks, isDrawnHere, isInShot, needsWay, pictureOf, setWay } from '../assets.js';
-import { currentStar, starNeeded } from '../media.js';
+import { currentPicture, currentStar, starNeeded } from '../media.js';
 import { mediaDir } from '../shot-files.js';
 import { isDrawn, isStage, LOOKS, PERSON_LOOK } from '../storyboard.js';
 import { becomesMade, comesFromFile, copiesFile, isWay, sortOf, WAY_NAMES } from './ways.js';
@@ -27,12 +27,21 @@ const lookOf = (options, person) => (person && !isDrawn(options) ? PERSON_LOOK :
 const inStyle = (options, made) => { const { label } = LOOKS[lookOf(options, made)]; return label.toLowerCase(); };
 
 const isStar = (project) => project.options.kind === 'star' && !isStage(project.options) && !!project.reference;
-// What is to be painted once more. A scene that is not in the video any more, and somebody whose picture stays as it is since they have chosen that, are not.
-export const orders = (project) => (project.approval?.orders ?? []).filter((o) => (o.scene ? project.scenes?.some((s) => s.id === o.scene) : o.star ? isStar(project) && project.reference.way !== 'preserve' : !o.asset || project.assets?.some((a) => a.id === o.asset && isDrawnHere(a))));
+// An order is over as soon as another picture has taken the place of the one that they did not want (of), for example an earlier one that they took back
+// themselves. It is over as well when its scene is not in the video any more, and when they have chosen that their own picture stays as it is.
+function isOpen(project, { asset, star, scene, of }) {
+  if (star) return isStar(project) && project.reference.way !== 'preserve' && project.star?.file === of;
+  if (scene) { const now = project.scenes?.find((s) => s.id === scene); return !!now && currentPicture(project, now)?.file === of; }
+  if (!asset) return true; // one of the moments of an opening, see moments.js
+  const now = project.assets?.find((a) => a.id === asset);
+  return !!now && isDrawnHere(now) && now.made?.file === of && (!now.made || now.made.asks === true); // whoever takes one back says yes to it
+}
+export const orders = (project) => (project.approval?.orders ?? []).filter((o) => isOpen(project, o));
 const isOrdered = (project, what) => orders(project).some((o) => Object.entries(what).every(([k, v]) => o[k] === v));
 function order(project, what, note) {
   project.approval ??= {};
-  project.approval.orders = [...orders(project).filter((o) => !Object.entries(what).every(([k, v]) => o[k] === v)), { ...what, ...(note && { note }) }];
+  const of = (what.star ? project.star : project.assets.find((a) => a.id === what.asset).made)?.file;
+  project.approval.orders = [...orders(project).filter((o) => !Object.entries(what).every(([k, v]) => o[k] === v)), { ...what, of, ...(note && { note }) }];
 }
 export function orderDone(project, done) {
   const left = orders(project).filter((o) => JSON.stringify(o) !== JSON.stringify(done));

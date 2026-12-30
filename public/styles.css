@@ -960,6 +960,7 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .side-left > p { margin: 0.3rem 0; }
 .side-title { color: var(--muted); font-size: 0.87rem; }
 .side-originals { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.75rem; margin: 0.4rem 0 0.6rem; }
+.side-originals .side-title { min-height: 1.4em; margin: 0 0 0.3rem; white-space: nowrap; }
 .side-originals img { display: block; width: 100%; height: 150px; object-fit: contain; border-radius: 8px; background: var(--blank); cursor: zoom-in; }
 .side-by-side figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-top: 0.3rem; font-size: 0.82rem; }
 .side-result > :is(img, video) { display: block; width: auto; max-width: 100%; height: calc(100vh - 11rem); min-height: 360px; max-height: 620px; border-radius: 8px; background: #000; cursor: zoom-in; }

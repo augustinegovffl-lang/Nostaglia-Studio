@@ -1,6 +1,7 @@
 // Stage 4, the character and environment consistency manager. Keeps one description of everybody and every place, and one clean
 // picture of each that all scenes copy from. They are kept with the added pictures and characters, see assets.js, marked "written".
 // Gets the characters and places of the story. Gives their descriptions and reference pictures.
+import { pictureOf } from '../assets.js';
 import { alike, fault, howMany, isCrowd, list, shared } from './words.js';
 
 const COLOURS = /\b(black|white|gr[ae]y|silver|gold(en)?|red|orange|yellow|green|blue|purple|violet|pink|brown|beige|tan|cream|turquoise|teal|navy|maroon|copper|blond(e)?|ginger|dark|pale|striped|spotted|plaid|checked)\b/i;
@@ -14,7 +15,7 @@ export default {
   input: (project) => ({ scenes: project.scenes.map((s) => s.plan).filter(Boolean), visuals: project.scenes.map((s) => s.visual), pictures: project.options.sameLook !== false }),
   output: (project) => {
     const kept = (project.assets ?? []).filter((a) => ['character', 'place'].includes(a.kind));
-    return project.story && kept.length ? kept.map((a) => ({ id: a.id, kind: a.kind, name: a.name, looks: a.description ?? '', own: !a.written, picture: a.file ?? a.made?.file ?? null })) : null;
+    return project.story && kept.length ? kept.map((a) => ({ id: a.id, kind: a.kind, name: a.name, looks: a.description ?? '', own: !a.written, picture: pictureOf(a, project.options) ?? a.file ?? a.made?.file ?? null })) : null;
   },
   check({ scenes, visuals = [] }, all) {
     const found = [];
