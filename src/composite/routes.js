@@ -77,8 +77,11 @@ const CHANGES = {
     // How many metres the whole picture of the vehicle alone is tall.
     const unit = ({ box, joined }) => (box?.[3] ?? 1) * (joined?.high ?? 1);
     const f = unit(now) / unit(before);
-    for (const s of project.scenes) s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === before.id ? { ...t, asset, name: t.name === before.name ? now.name : t.name, cap: capAgain(t.cap, before, now), tall: t.tall * f, keys: t.keys.map((k) => ({ ...k, ...(k.tall && { tall: k.tall * f }) })) } : t)) });
+    const called = now.joined ? now.name : who.name;
+    for (const s of project.scenes) s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === before.id ? { ...t, asset, name: t.name === before.name ? called : t.name, cap: capAgain(t.cap, before, now), tall: t.tall * f, keys: t.keys.map((k) => ({ ...k, ...(k.tall && { tall: k.tall * f }) })) } : t)) });
     if (project.direction) for (const k of ['driver', 'vehicle']) if (project.direction[k] === before.id) project.direction[k] = asset;
+    // They were taken out of it again. Whoever is drawn in the picture of the vehicle itself is only known when their eyes are.
+    if (project.direction?.driver === asset && !someoneIn(now)) project.direction.driver = null;
     return {};
   },
   scene(project, body) {

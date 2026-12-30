@@ -461,6 +461,11 @@ export function called(stem) {
   const words = String(stem).replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
   return words ? words[0].toUpperCase() + words.slice(1) : 'New';
 }
+// Whether a name says nothing about what is in the file, because a phone, a camera or a computer has given it: IMG 4417, DSC 0012, Screenshot 2026 12 30 at 3.30 PM,
+// image (3), or only numbers.
+const GIVEN = new Set('img image images photo photos foto picture pic pict dsc dscn dscf dcim pxl vid mvi screen shot screenshot screenshots snapshot capture cleanshot simulator bildschirmfoto bild whatsapp whats app fb received download downloaded unnamed untitled unbenannt clipboard pasted copy new edited export at um uhr am pm'.split(' '));
+const NUMBERED_KEY = /^[0-9a-f]{8}([ -][0-9a-f]{4}){3}[ -][0-9a-f]{12}$/i; // such as 3F2504E0-4F89-11D3-9A0C-0305E82C3301
+export const saysNothing = (name) => NUMBERED_KEY.test(name) || name.toLowerCase().split(/[^\p{L}\p{N}]+/u).every((word) => !word || GIVEN.has(word.replace(/\d+$/, '')) || /^([a-z]\d\d)?\d+$/.test(word));
 
 // A picture that not every browser can show, or whose colours were saved for one certain screen, as one that looks the same everywhere. like: see savePlain.
 export const convertPicture = async (file, target, like = file) => {

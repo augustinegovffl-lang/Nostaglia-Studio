@@ -84,7 +84,7 @@ export async function putAboard(api, { vehicle, rider, place = null, pictures = 
   return done(asset, await change(asset, { name, joined, ...marked }));
 }
 const placeIn = ({ who, in: into, ...place }) => place;
-const sumOf = async (blob) => (globalThis.crypto?.subtle ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('') : null);
+export const sumOf = async (blob) => (globalThis.crypto?.subtle ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('') : null);
 
 async function twoOf(api, both) {
   const two = twoIn(await api('/api/library'), both);

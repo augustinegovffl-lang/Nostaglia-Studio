@@ -16,6 +16,7 @@ Reads as JSON on stdin:
         inside  whether places inside that look like the background go too, for example between an arm and the body. null: decide by the colour.
                 In front of plain grey those go that have exactly its colour, because that is neither the white of an eye nor a light on metal
         taken   points in the places inside that somebody wants to have taken out, each as [x, y] in parts of the picture
+        handle  whether it is a thing that can have a handle, not somebody with eyes: then the gap under it goes too
         subject  the mask of the Mac: white is what stands out
         keep, away  pictures in the size of the file or smaller. What isn't black in them was painted over
 Prints one line of JSON: {way, share, holes, sides, inside} or {way: null, why}
@@ -166,7 +167,7 @@ def rim(shape, ring=1):
     return edge
 
 
-def off_plain(image, ground, inside=None, taken=()):
+def off_plain(image, ground, inside=None, taken=(), handle=False):
     """How solid each point is and which colour it has without the background. Also the places inside that look like the background."""
     h, w = image.shape[:2]
     if isinstance(ground, Squares):
@@ -184,6 +185,8 @@ def off_plain(image, ground, inside=None, taken=()):
     out = set(large) if inside else {marks[min(h - 1, int(y * h)), min(w - 1, int(x * w))] for x, y in taken or ()} - {0}
     if not inside and ground.grey:
         out |= {n for n in large if same_grey(image, behind, marks, about[n], n)}
+    if not inside and handle:
+        out |= {n for n in large if under_a_handle(marks, about[n], n, away)}
     if out:
         away |= np.isin(marks, list(out))
     holes = [middle_of(marks == n, about[n], h, w) for n in sorted(set(large) - out, key=lambda n: -about[n, 4])[:12]]
@@ -205,6 +208,34 @@ def same_grey(image, behind, marks, about, n):
         return False
     off = np.abs(image[part][place] - behind[part][place]).max(axis=1) * 255
     return float(np.median(off)) < 2.3 and float(np.mean(off < 4.5)) > 0.75
+
+
+def under_a_handle(marks, about, n, away):
+    """Whether a place inside of a thing is the gap under its handle: right above it is one bar and then nothing, and the thing is narrower there than it is
+    further down. A light label lies in the body of a thing, so it stays."""
+    x, y, wide, high, size = (int(v) for v in about)
+    rows = np.flatnonzero((~away).any(axis=1))
+    top, tall = int(rows[0]), int(rows[-1] - rows[0]) + 1
+    if y + high / 2 > top + 0.6 * tall or size < 0.002 * tall * tall:
+        return False
+    place = marks[y : y + high, x : x + wide] == n
+    first = place.argmax(axis=0) + y
+    bars = []
+    for i in np.flatnonzero(place.any(axis=0)):
+        nothing = np.flatnonzero(away[: first[i], x + i])
+        bars.append(first[i] - 1 - nothing[-1] if len(nothing) else first[i])
+    if np.mean(np.array(bars) < 0.22 * tall) < 0.8:
+        return False
+    # How wide the thing is in a row: from one end of what is there to the other, around the place, and at its widest.
+    ends = np.diff(np.pad(np.int8(~away), ((0, 0), (1, 1))), axis=1)
+    around, widest = [], 0
+    for r in rows:
+        a, b = np.flatnonzero(ends[r] == 1), np.flatnonzero(ends[r] == -1)
+        widest = max(widest, int((b - a).max()))
+        if y <= r < y + high:
+            at = x + int(np.argmax(place[r - y]))
+            around += [int(q - p) for p, q in zip(a, b) if p <= at < q]
+    return bool(around) and float(np.median(around)) < 0.85 * widest
 
 
 def middle_of(place, about, h, w):
@@ -566,7 +597,7 @@ def one_picture(job):
                 if not ground.plain:
                     ground = Squares(image, ground)
                 if ground.plain:
-                    solid, clean, holes, inside = off_plain(image, ground, job.get("inside"), job.get("taken"))
+                    solid, clean, holes, inside = off_plain(image, ground, job.get("inside"), job.get("taken"), job.get("handle"))
                     said = tell("plain", solid, holes, inside)
             if way == "subject" and job.get("subject"):
                 solid = fitted(job["subject"], h, w)

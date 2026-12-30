@@ -882,6 +882,8 @@ dialog.card.brush p { margin: 0; }
 .composer-veil { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; background: rgb(0 0 0 / 0.7); color: #fff; text-align: center; }
 .thing-frame { position: absolute; border: 1.5px solid var(--accent); border-radius: 3px; cursor: move; }
 .thing-label { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -14px); padding: 0.05rem 0.4rem; border-radius: 4px; background: rgb(0 0 0 / 0.7); color: #fff; font-size: 0.72rem; white-space: nowrap; pointer-events: none; }
+.thing-label.not-seen { bottom: auto; left: 6px; transform: translateY(-50%); }
+.thing-label.not-seen.on-right { right: 6px; left: auto; }
 .size-grip { position: absolute; left: 50%; top: -9px; width: 18px; height: 18px; margin-left: -9px; padding: 0; border: 2px solid #000; border-radius: 50%; background: var(--accent); cursor: ns-resize; }
 .spot-dot { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 2px solid #000; border-radius: 50%; background: var(--ink); color: #000; font-size: 0.7rem; line-height: 1; cursor: move; }
 .spot-dot.on { background: var(--accent); }
@@ -984,8 +986,8 @@ dialog#meet { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; }
 .meet-slot { padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
 .meet-slot.over { border-color: var(--accent); }
 .meet-slot h3 { margin: 0 0 0.5rem; }
-.meet-large { display: grid; place-items: center; height: 240px; margin-bottom: 0.5rem; border-radius: 8px; overflow: hidden; }
-.meet-large img { max-width: 100%; max-height: 240px; object-fit: contain; }
+.meet-large { --high: clamp(120px, 27vh, 240px); display: grid; place-items: center; height: var(--high); margin-bottom: 0.5rem; border-radius: 8px; overflow: hidden; }
+.meet-large img { max-width: 100%; max-height: var(--high); object-fit: contain; }
 .meet-small { display: flex; flex-wrap: wrap; gap: 0.35rem; min-height: 56px; max-height: 118px; margin: 0.5rem 0; overflow: auto; }
 .meet-one { width: 52px; height: 52px; padding: 0; border-radius: 6px; overflow: hidden; }
 .meet-one img { width: 100%; height: 100%; object-fit: contain; }
