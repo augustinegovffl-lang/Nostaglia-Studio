@@ -10,19 +10,24 @@ import path from 'node:path';
 import { widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
 import { cornersAt, openings, pointsAt, rootedAt, turnedPart, withinPicture } from '../../public/composite/seen.js';
+import { layersIn } from '../../public/composite/towards.js';
 import { holdAt, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { leaves } from '../animate/words.js';
+import { listProfiles } from '../library.js';
 import { kitDir } from '../shelf.js';
 import * as store from '../storage.js';
 import { FOLLOWED, RATE } from './alike.js';
 
 const PART = 0.55; // how much of a picture has to be within the scene
+const CLOSE = 0.4; // and of whoever sits in a vehicle, when the viewer stands so close that hardly anything else is seen
 const HANDS = new Set(['take', 'give', 'open', 'pour', 'shut', 'put', 'touch', 'wave', 'back', 'out']); // while the viewer does this, a hand of theirs may be in front of it
 const EDGE = 0.08; // seconds around the place where two scenes meet, in which it is not sure which of them is seen
 const short = (corners) => corners.map((p) => p.map((v) => Math.round(v * 1e5) / 1e5));
 
 const pictureOf = (asset) => asset.shown ?? asset.whole ?? asset.original?.[0]?.file ?? null;
+// What it is called: like whoever it belongs to. A picture that the app has put together out of two of them has a name of its own, such as "Pip in the old cart".
+const nameOf = (asset, thing) => (asset.joined && asset.name) || (asset.from?.name ?? thing.name);
 // The flat pictures of a scene that can be compared: [{ thing, asset, file, eyes }].
 function flatIn(project, plan) {
   return plan.things.flatMap((thing) => {
@@ -45,15 +50,16 @@ function turned(plan, thing, t) {
 }
 
 // What stands in front of it at that moment: { front, unsure }. front: the corners of everything of which the app knows where it is. unsure: whether there may
-// be something else as well, such as a hand of the viewer, the door of their car, or a piece of the place that stands in front.
-function inFront(plan, thing, t, corners) {
+// be something else as well, such as a hand of the viewer, the door of their car, or a piece of the place that stands in front. alone: this is about whoever sits
+// in it, see sitting().
+function inFront(plan, thing, t, corners, { alone = false } = {}) {
   const own = boxOf(plan, thing, t);
   const edges = (all) => [0, 1].flatMap((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
   const [left, right, top, bottom] = edges(corners);
   const meets = (all) => { const [a, b, c, d] = edges(all); return a < right && b > left && c < bottom && d > top; };
   // And whoever sits in it is turned towards a viewer who stands beside it, so there it isn't as in the picture either.
-  const aside = turnedPart(plan, thing, t);
-  const front = [...turned(plan, thing, t), ...(aside ? [aside] : [])];
+  const aside = alone ? null : turnedPart(plan, thing, t);
+  const front = [...(alone ? [] : turned(plan, thing, t)), ...(aside ? [aside] : [])];
   for (const x of plan.things) {
     const box = x.id !== thing.id && boxOf(plan, x, t);
     if (!box || (own && box.away > own.away - 0.02)) continue;
@@ -74,10 +80,23 @@ function inFront(plan, thing, t, corners) {
   return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || over || t < stands || own?.near || rooted.some((x) => !x.corners) || plan.front?.some((f) => own && f.far < own.away)) };
 }
 
+// Whoever sits in a vehicle is compared as a part of the picture of both of them, as long as that is seen and they are in it as it shows them. A viewer who stands
+// beside it sees them turned, see towards.js, or so large that most of the vehicle is outside of the picture. Then they are compared on their own.
+// Gives { who, in, cut, front, box }, all of it in parts of the picture of both, or null when nobody sits in it:
+//   who, in   their file and the one of the vehicle, each { file, rows }, and cut and front, see layersIn       box   the part in which they are seen
+function sitting(project, asset) {
+  const at = layersIn(asset);
+  if (!at) return null;
+  const [who, ride] = ['who', 'in'].map((part) => ({ file: path.join(kitDir(store.projectDir(project.id), asset.id), asset.layers[part].file), rows: at[part] }));
+  return { who, in: ride, cut: at.cut, front: at.front, box: at.box };
+}
+const outline = ([left, top, right, bottom]) => [[left, top], [right, top], [right, bottom], [left, bottom]];
+
 // scenes: [{ scene, from, to, made }] in seconds of the file. made: whether the video AI filmed it, so that only its beginning is known. begins: the second of
 // the scene with which the clip begins. Gives { rate, all: [{ asset, name, sort, made, file, eyes, at }] } for measure() in index.js, or null when there is
 // nothing to compare. at: [[which moment, the four corners or null, the corners of whatever is in front of it, true when there may be more], ...], see look()
-// in scripts/sight/alike.py.
+// in scripts/sight/alike.py. Whoever sits in a vehicle has a row of their own for the moments in which they are compared on their own. It says in aboard in which
+// picture they sit, and in seated how. There the corners are those of its box, and after the others come the ones where that box is on the vehicle itself.
 export function givenIn(project, scenes, { rate = RATE } = {}) {
   const all = new Map();
   for (const { scene, from = 0, to, made = false, begins = 0 } of scenes) {
@@ -87,7 +106,7 @@ export function givenIn(project, scenes, { rate = RATE } = {}) {
     for (let n = Math.ceil((from + (from > 0 ? EDGE : 0)) * rate - 1e-6); n / rate < to - EDGE; n += 1) moments.push(n);
     for (const { thing, asset, file, eyes } of flatIn(project, plan)) {
       const key = `${asset.id} ${made}`;
-      const one = all.get(key) ?? { asset: asset.id, name: asset.from?.name ?? thing.name, sort: asset.from?.type ?? 'prop', made, file, eyes, at: [] };
+      const one = all.get(key) ?? { asset: asset.id, name: nameOf(asset, thing), sort: asset.from?.type ?? 'prop', made, file, eyes, at: [] };
       moments.forEach((n, i) => {
         const t = begins + n / rate - from;
         if (made && i) { if (one.at.length) one.at.push([n, null]); return; }
@@ -95,6 +114,20 @@ export function givenIn(project, scenes, { rate = RATE } = {}) {
         if (corners?.every(Boolean) && withinPicture(corners) >= PART) { const { front, unsure } = inFront(plan, thing, t, corners); one.at.push([n, short(corners), front, unsure]); }
       });
       if (one.at.length) all.set(key, one);
+      const seated = made ? null : sitting(project, asset);
+      if (!seated) continue;
+      const { profile, asset: own } = asset.joined.who;
+      const them = all.get(`${asset.id} who`) ?? { asset: own, name: listProfiles().find((p) => p.id === profile)?.name ?? `whoever sits in ${nameOf(asset, thing)}`, sort: 'character', made, aboard: asset.id, file, eyes, seated, at: [] };
+      const both = new Set(one.at.map(([n]) => n));
+      for (const n of moments) {
+        const t = begins + n / rate - from;
+        if (inHand(plan, thing, t) || (both.has(n) && !turnedPart(plan, thing, t))) continue;
+        const [here, flat] = [true, false].map((is) => (pointsAt(plan, thing, t, outline(seated.box), 9 / 16, { seated: is }) ?? [null]).map((p) => p && [p.x, p.y]));
+        if (![...here, ...flat].every(Boolean) || withinPicture(here) < CLOSE) continue;
+        const { front, unsure } = inFront(plan, thing, t, here, { alone: true });
+        them.at.push([n, short(here), front, unsure, short(flat)]);
+      }
+      if (them.at.length) all.set(`${asset.id} who`, them);
     }
   }
   return all.size ? { rate, all: [...all.values()] } : null;
@@ -109,7 +142,7 @@ export function givenAtFirst(project, scene, at) {
     const corners = inHand(plan, thing, at) ? null : cornersAt(plan, thing, at);
     if (!corners?.every(Boolean) || withinPicture(corners) < PART) return [];
     const { front, unsure } = inFront(plan, thing, at, corners);
-    return [{ asset: asset.id, name: asset.from?.name ?? thing.name, sort: asset.from?.type ?? 'prop', eyes, corners: short(corners), front, unsure, from: file }];
+    return [{ asset: asset.id, name: nameOf(asset, thing), sort: asset.from?.type ?? 'prop', eyes, corners: short(corners), front, unsure, from: file }];
   });
 }
 // The same as givenIn, for one clip. given: what givenAtFirst gave, with file instead of from. dir: the folder of these files.

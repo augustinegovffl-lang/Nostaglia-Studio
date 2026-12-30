@@ -11,7 +11,7 @@ import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesSeen } from '../../public/composite/seen.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { currentClip } from '../media.js';
-import { looksIn, looksThen, readAlike } from '../sight/alike.js';
+import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
 import { isComposite } from '../storyboard.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -322,20 +322,20 @@ function seenIn(project, direction, e, findings) {
   const words = (e.moments ?? []).filter((m) => m.words.some((w) => w.letters >= 3 && w.w > 0.12));
   if (e.moments) answer('words', words.length > 1 ? [at(words[0].at, 'Words can be seen on the screen.')] : [], 'No words were found in the finished film.');
   // Everybody next to the picture that they were given as. Clips of the video AI were compared one by one, right after they were filmed.
-  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: x.a.asset === direction.driver }) }));
+  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: isOf(x.a, direction.driver) }) }));
   if (all.length) {
     const wrong = all.filter(({ r }) => r.state === 'changed');
     const unsure = all.filter(({ r }) => r.state === 'unsure');
     const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
     answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: (unsure.length ? unsure : all).map(text).join(' '), by: 'film' };
     // His eyes in the finished film.
-    const mine = all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
+    const mine = all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
     const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
     const never = { text: `${who} never looks to the side in the finished film.`, scene: null, n: null, at: null };
     if (looks && isPlayed(project)) {
       // The app has drawn these eyes itself, so a look at any other time can only be a slip of what measures it, such as when it drives off over rough ground.
       const [should] = glancesOf(playedIn(project), direction.driver);
-      const then = should ? all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => { const l = looksThen(a, { from: should.from - from, to: should.to - from }); return l && { from: from + l.from, to: from + l.to }; }) : [];
+      const then = should ? all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => { const l = looksThen(a, { from: should.from - from, to: should.to - from }); return l && { from: from + l.from, to: from + l.to }; }) : [];
       const there = then.find(Boolean);
       if (there) answer('glance', [], `Seen in the finished film from ${once(there.from)} to ${once(there.to)} seconds.`);
       else if (then.includes(false)) answer('glance', [at(should.from, `The glance can't be seen in the finished film.`)], null);

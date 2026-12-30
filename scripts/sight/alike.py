@@ -16,26 +16,38 @@ REACH = (0.085, 0.05, 0.035)  # how far a piece is looked for around its place, 
 FLAT = 4  # a piece whose brightness changes less than this has no lines
 CALM = 0.01  # how much it takes to believe that something is larger, wider or turned: a hundredth of a piece at its other end
 RIM = 500  # one point of this many, of the longest side of the given picture, is taken off all around it
+SAME = 14  # of 255: how far a picture of two of them may be from the two files that it was made of, as in areBoth() of public/composite/engine.js
+
+
+def opened(file):
+    """A picture of a file in points of blue, green, red and how much of it is there, from 0 to 255."""
+    image = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_UNCHANGED)
+    if image is None:
+        raise ValueError("this picture can't be read")
+    if image.dtype != np.uint8:
+        image = (image / 257).astype(np.uint8)
+    if image.ndim == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    return image if image.shape[2] == 4 else np.dstack([image, np.full(image.shape[:2], 255, np.uint8)])
 
 
 class Given:
-    """The picture that a person gave, cut to what is seen of it. eyes: [[x, y, half as wide, half as high], ...] of the whole file, or none."""
+    """The picture that a person gave, cut to what is seen of it. eyes: [[x, y, half as wide, half as high], ...] of the whole file, or none.
+    seated: it is a picture of two of them, and only whoever sits in the other one is meant, see alone()."""
 
-    def __init__(self, file, eyes=None):
-        image = file if isinstance(file, np.ndarray) else cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_UNCHANGED)
-        if image is None:
-            raise ValueError("this picture can't be read")
-        if image.dtype != np.uint8:
-            image = (image / 257).astype(np.uint8)
-        if image.ndim == 2:
-            image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-        alpha = image[..., 3] if image.shape[2] == 4 else np.full(image.shape[:2], 255, np.uint8)
+    def __init__(self, file, eyes=None, seated=None):
+        image = file if isinstance(file, np.ndarray) else opened(file)
+        alpha = image[..., 3]
         high, wide = alpha.shape
+        self.cover = self.box = None
+        if seated:
+            alpha, self.cover = alone(image, seated)
+            self.box = seated["box"]
         ys, xs = np.nonzero(alpha > 128)
         if not len(xs):
             raise ValueError("this picture is empty")
         x, y, w, h = xs.min(), ys.min(), xs.max() + 1 - xs.min(), ys.max() + 1 - ys.min()
-        self.whole = (x / wide, y / high, w / wide, h / high)  # which part of the file it is
+        self.file, self.whole = (wide, high), (x / wide, y / high, w / wide, h / high)  # how large the file is, and which part of it this is
         self.image, self.alpha = image[y:y + h, x:x + w, :3], alpha[y:y + h, x:x + w]
         self.long = max(w, h)
         self.shape = (w / self.long, h / self.long)
@@ -73,6 +85,32 @@ class Given:
             solid = (cv2.resize(self.inside().astype(np.float32) / 255, to, interpolation=how) > 0.6).astype(np.float32)
             self.sizes[size] = (seen, solid, pieces(seen, solid > 0, size))
         return self.sizes[size]
+
+
+def alone(image, seated):
+    """Whoever sits in a vehicle, out of the picture of both of them: how much of them is seen at each of its points, and where the vehicle, or the line below
+    which nothing of them is seen, is in front of them, both from 0 to 255. seated: {"who", "in", "cut", "front"}, the files of the two and where they are in
+    the picture, see sitting() in src/sight/given.js. When one of the two files was changed since then, the picture isn't made of them any more, and then
+    nobody knows what belongs to whom."""
+    high, wide = image.shape[:2]
+
+    def laid(one):
+        own = opened(one["file"]).astype(np.float32)
+        own[..., :3] *= own[..., 3:] / 255  # so that nothing of what is see-through mixes in at the edges
+        h, w = own.shape[:2]
+        rows = [[a * long / wide, b * long / high, long * (a * 0.5 / wide + b * 0.5 / high + c) - 0.5] for (a, b, c), long in zip(one["rows"], (w, h))]
+        return cv2.warpAffine(own, np.float64(rows), (wide, high), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+
+    who, vehicle = laid(seated["who"]), laid(seated["in"])
+    hidden = np.zeros((high, wide), np.float32) if seated.get("front") else vehicle[..., 3] / 255
+    hidden[int(np.clip(round(seated["cut"] * high), 0, high)):] = 1
+    seen = who[..., 3] * (1 - hidden)
+    sure = seen > 250
+    if sure.sum() < 50:
+        raise ValueError("nothing is seen of whoever sits in it")
+    if np.abs(image[sure][:, :3].astype(np.float32) - who[sure][:, :3]).mean() > SAME:
+        raise ValueError("the picture isn't made of these two any more")
+    return seen.astype(np.uint8), (hidden * 255).astype(np.uint8)
 
 
 def pieces(image, solid, size):
@@ -508,12 +546,14 @@ FOUND = 0.55  # laid over it at least this well, or it is not taken for the same
 
 
 def look(ffmpeg, clip, pictures):
-    """clip: {"file", "still", "alike": {"rate", "all": [{"file", "eyes", "at": [[n, corners or None, front], ...], "search"}]}}.
+    """clip: {"file", "still", "alike": {"rate", "all": [{"file", "eyes", "at": [[n, corners or None, front], ...], "search", "seated"}]}}.
     rate: how many moments of a second are looked at. at: the moments, counted from 0, and the four corners of the picture there from the top left on, from
     0 to 1, when somebody knows them. front: the corners of whatever stands in front of it. From one moment to the next it is followed. search: whether it is looked for everywhere when it is not there.
+    seated: only whoever sits in the vehicle of that picture is meant, see alone(). The corners are those of its box then, and after front come the ones where the
+    same box is on the vehicle, which hides them.
     Gives {"alike": [[[second, numbers next to the given picture, numbers next to its own first good moment], ...] for each of them]}."""
     rate, wanted = clip["alike"]["rate"], clip["alike"]["all"]
-    each = [{"one": one, "given": Given(one["file"], one.get("eyes")), "at": dict((int(n), rest) for n, *rest in one["at"]), "first": None, "last": None, "moments": []} for one in wanted]
+    each = [{"one": one, "given": given_of(one), "at": dict((int(n), rest) for n, *rest in one["at"]), "first": None, "last": None, "moments": []} for one in wanted]
     until = max([n for e in each for n in e["at"]] or [-1])
     for n, (second, picture) in enumerate(pictures(ffmpeg, clip["file"], rate=None if clip.get("still") else rate, exact=True)):
         if n > until:
@@ -522,9 +562,12 @@ def look(ffmpeg, clip, pictures):
         for e in each:
             if n not in e["at"]:
                 continue
-            corners, front = (e["at"][n] + [None])[:2]
+            if e["given"] is None:
+                e["moments"].append([second, None, None])
+                continue
+            corners, front, flat = (e["at"][n] + [None, None])[:3]
             known = None if corners is None else cornered(e["given"], corners, wide, high)
-            free = freed(front, wide, high)
+            free = covered(freed(front, wide, high), e["given"], flat, wide, high) if flat else freed(front, wide, high)
             laid = compare(e["given"], picture, [e["last"]] if e["last"] is not None else [], search=bool(e["one"].get("search")), free=free, known=known)
             if laid is None:
                 e["moments"].append([second, None, None])
@@ -543,6 +586,16 @@ def look(ffmpeg, clip, pictures):
                     e["first"] = taken(e["given"], picture, laid["move"])
             e["moments"].append([second, numbers, then])
     return {"alike": [e["moments"] for e in each]}
+
+
+def given_of(one):
+    """The picture that is compared. Of whoever sits in a vehicle None, when nobody can tell any more what of the picture they are."""
+    try:
+        return Given(one["file"], one.get("eyes"), one.get("seated"))
+    except (ValueError, OSError):
+        if one.get("seated"):
+            return None
+        raise
 
 
 def next_to(laid, known, given):
@@ -588,9 +641,26 @@ def freed(front, wide, high):
     return cv2.erode(free, np.ones((by, by), np.uint8)).astype(np.float32)
 
 
+def covered(free, given, flat, wide, high):
+    """The same as freed(), and in front there is also the vehicle that somebody sits in. flat: where the corners of its box are on that vehicle."""
+    free = np.ones((high, wide), np.float32) if free is None else free
+    left, top, right, bottom = given.box
+    a = np.float32([[x * given.file[0], y * given.file[1]] for x, y in ((left, top), (right, top), (right, bottom), (left, bottom))])
+    b = np.float32([[x * wide, y * high] for x, y in flat])
+    if cv2.contourArea(b) < 16:
+        return free
+    there = cv2.warpPerspective(given.cover, cv2.getPerspectiveTransform(a, b), (wide, high), flags=cv2.INTER_LINEAR) > 25
+    by = 2 * max(1, round(0.002 * max(wide, high))) + 1
+    return free * (1 - cv2.dilate(there.astype(np.uint8), np.ones((by, by), np.uint8)))
+
+
 def cornered(given, corners, wide, high):
-    """The place from its four corners, from the top left on, in parts of the picture."""
+    """The place from its four corners, from the top left on, in parts of the picture. Of whoever sits in a vehicle they are the corners of the box, see look()."""
     a = np.float32([[0, 0], [given.shape[0], 0], [given.shape[0], given.shape[1]], [0, given.shape[1]]])
+    if given.box:
+        left, top, right, bottom = given.box
+        x, y, w, h = given.whole
+        a = np.float32([[(p - x) / w * given.shape[0], (q - y) / h * given.shape[1]] for p, q in ((left, top), (right, top), (right, bottom), (left, bottom))])
     b = np.float32([[x * wide, y * high] for x, y in corners])
     if cv2.contourArea(b) < 16:
         return None

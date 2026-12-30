@@ -45,7 +45,7 @@ const brief = (numbers) => numbers && Object.fromEntries(Object.entries(numbers)
 //   one       what givenIn in given.js says about it      moments   [[second, next to the given picture, next to its own first good moment], ...] of alike.py
 // Gives { asset, name, sort, made, marked, moments, parts: [[column, row, how high up, [[how well it fits, how far it moved] or null at each moment]], ...] },
 // with only those parts that ever differ. A moment is marked as hidden when something may have been in front of it of which nobody knows where it was.
-export function sumUp({ at, file, eyes, ...one }, moments, rate = RATE) {
+export function sumUp({ at, file, eyes, seated, ...one }, moments, rate = RATE) {
   const hidden = new Set(at.filter((a) => a[3]).map(([n]) => n));
   const all = new Map();
   moments.forEach(([, , then], i) => { for (const [column, row, fits, off, high] of then?.parts ?? []) { const key = `${column} ${row}`; if (!all.has(key)) all.set(key, [column, row, short(high), moments.map(() => null)]); all.get(key)[3][i] = [short(fits), short(off)]; } });
@@ -55,6 +55,9 @@ export function sumUp({ at, file, eyes, ...one }, moments, rate = RATE) {
     parts: [...all.values()].filter(([, , , each]) => each.some(differs)),
   };
 }
+
+// Whether these numbers are about that picture, or about whoever sits in it, see givenIn in given.js.
+export const isOf = (one, asset) => !!asset && (one.asset === asset || one.aboard === asset);
 
 // What is wrong at one moment, the worst first, as { what, value, high }, or null. high: how high up on it that is, from 0 at the top to 1. numbers: of one
 // moment, see told() in alike.py. made: an AI has made it. "unsure" when it can't be told at that moment.

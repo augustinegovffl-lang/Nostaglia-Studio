@@ -8,21 +8,24 @@ import test from 'node:test';
 import { sayYes } from './helpers.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
-const { dir, ok, over, add } = await ownLibrary(test);
+const { dir, ok, over, add, painted } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
 const { measure, readNumbers } = await import('../src/sight/index.js');
-const { looksIn, looksThen, readAlike, wrongIn } = await import('../src/sight/alike.js');
+const { isOf, looksIn, looksThen, readAlike, wrongIn } = await import('../src/sight/alike.js');
 const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
 const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { stillAt } = await import('../src/composite/film.js');
+const { pointsAboard, toWhole } = await import('../public/composite/aboard.js');
+const { findEye } = await import('../public/composite/find-eyes.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
-const { pointsAt } = await import('../public/composite/seen.js');
+const { isTurned, pointsAt } = await import('../public/composite/seen.js');
+const { layersIn } = await import('../public/composite/towards.js');
 const { narratorPython } = await import('../src/local.js');
-const { getProject, saveProject } = await import('../src/storage.js');
+const { getProject, projectDir, saveProject } = await import('../src/storage.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 
 const python = spawnSync('python3', ['-c', 'import cv2, numpy, sys; print(sys.executable)'], { encoding: 'utf8' });
@@ -326,6 +329,107 @@ test('Once it drives, its wheels are left out, and behind the top of the hill a 
   // Without marked wheels it looks like a picture that is pushed along, and all of it is compared.
   const plain = givenIn({ ...now, kit: { ...now.kit, cart: project.kit.cart } }, [{ scene: { composite }, from: 0, to: 20 }]).all[0];
   assert.ok(plain.at.every(([, , front]) => !front.length));
+});
+
+// ---------- Whoever sits in a vehicle ----------
+// An old cart with planks, two wheels and a post in front of whoever sits in it, in a frame of 900 by 420.
+const CART = [900, 420];
+const planks = (x, y) => {
+  for (const c of [190, 700]) { const far = Math.hypot(x - c, y - 330); if (far < 82) return far > 62 || far < 16 || Math.abs(Math.sin(3 * Math.atan2(y - 330, x - c))) < 0.2 ? [44, 40, 46] : [196, 178, 140]; }
+  if (Math.abs(x - 560) < 6 && y > 40 && y < 200) return [70, 50, 34];
+  if (x > 30 && x < 870 && y > (x > 560 ? 150 : 196) && y < 320) return Math.floor(y / 31) % 2 ? [48, 128, 116] : (Math.floor(x / 90) + Math.floor(y / 31)) % 3 ? [62, 150, 136] : [40, 104, 96];
+  return null;
+};
+const SEAT = { x: 1.02, y: 0.3, size: 1.5, cut: 0.47, tilt: 3 };
+// The picture of both of them, point by point, out of where the app says that each of the two files is. Gives { width, height, point, eye([x, y] of the figure) }.
+function inTheCart(who) {
+  const [cart, pip] = [{ width: CART[0], height: CART[1] }, { width: 400, height: 800 }];
+  const { width, height, frame } = pointsAboard(SEAT, cart, pip, 1400);
+  const at = layersIn({ layers: { who: pip, in: cart }, joined: SEAT, width, height });
+  const spot = (rows, x, y, [w, h]) => rows.map((r, i) => (r[0] * x + r[1] * y + r[2]) * [w, h][i]);
+  const one = (x, y) => planks(...spot(at.in, x, y, CART)) ?? (y < at.cut ? who(...spot(at.who, x, y, [400, 800])) : null);
+  const point = (x, y) => {
+    const all = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([a, b]) => one((x + a) / width, (y + b) / height)).filter(Boolean);
+    return all.length ? [...[0, 1, 2].map((k) => Math.round(all.reduce((n, c) => n + c[k], 0) / all.length)), Math.round((all.length / 4) * 255)] : [0, 0, 0, 0];
+  };
+  return { width, height, point, eye: ([x, y]) => toWhole({ frame }, SEAT, CART[0] / CART[1], 0.5).ofRider([x / 400, y / 800]) };
+}
+const solid = (who) => (x, y) => { const c = who(x + 0.5, y + 0.5); return c ? [...c.map(Math.round), 255] : [0, 0, 0, 0]; };
+
+test('Whoever sits in a vehicle is compared on their own as soon as they are turned towards the viewer, or fill the picture', { skip: noBrowser || noPython }, async () => {
+  assert.deepEqual([isOf({ asset: 'a' }, 'a'), isOf({ asset: 'b', aboard: 'a' }, 'a'), isOf({ asset: 'b' }, 'a'), isOf({ asset: 'b' }, undefined)], [true, true, false, false]);
+  const bring = async (file, to) => {
+    const { id } = await ok('POST', '/api/library/trays', {});
+    await ok('POST', `/api/library/trays/${id}?name=${encodeURIComponent(path.basename(file))}`, fs.readFileSync(file), 'application/octet-stream');
+    return (await ok('PUT', `/api/library/trays/${id}`, to)).added[0];
+  };
+  const both = (name, who) => { const { width, height, point } = inTheCart(who); return painted(name, width, height, point); };
+  const [cart, pip] = [await bring(painted('Old cart.png', ...CART, solid(planks)), { type: 'vehicle' }), await bring(painted('Pip.png', 400, 800, solid(figure())), { type: 'character' })];
+  const joined = await bring(both('Pip in the old cart.png', figure()), { profile: cart.profile });
+  // Their eyes, found from a click on each pupil as on the page.
+  const { width, height, point, eye } = inTheCart(figure());
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) pixels.set(point(x, y), (y * width + x) * 4);
+  const eyes = [170, 230].map((x) => findEye({ data: pixels, width, height }, ...eye([x, 150])));
+  assert.ok(eyes.every(Boolean), 'both eyes are found');
+  await ok('PUT', `/api/library/${cart.profile}/files/${joined.asset}`, { name: 'Pip in the old cart', joined: { who: pip, in: cart, ...SEAT }, eyes: eyes.map(({ sure, ...e }) => e) });
+
+  // Three videos of the same scene: one with these files, and two in which somebody else sits in the cart.
+  const others = { right: figure(), 'a green shirt': figure({ coat: [52, 120, 60] }), 'a larger head': figure({ big: 1.25 }) };
+  const films = {};
+  for (const [name, who] of Object.entries(others)) {
+    const { id } = await ok('POST', '/api/composites', { title: name, uses: [{ profile: cart.profile, asset: joined.asset }], seconds: 4 });
+    const project = films[name] = getProject(id);
+    const { layers, ...asset } = project.kit[joined.asset];
+    const kit = path.join(projectDir(id), 'kit', joined.asset);
+    if (name === 'right') continue;
+    fs.copyFileSync(both(`${name}.png`, who), path.join(kit, asset.shown ?? asset.original[0].file));
+    fs.copyFileSync(painted(`${name} alone.png`, 400, 800, solid(who)), path.join(kit, layers.who.file));
+  }
+  const { right } = films;
+  const seenAs = (yaw, far, look) => {
+    for (const project of Object.values(films)) {
+      const [s] = project.scenes;
+      s.composite = cleanScene({ ...s.composite, seconds: 4, background: { colour: '#b9a48e' }, camera: { kind: 'still' }, view: { horizon: 0.42, eye: 1.5, fov: 60 },
+        things: [{ ...s.composite.things[0], tall: 1.9, turn: undefined, sway: undefined, keys: [{ t: 0, side: 0.1, far }], yaw, eyes: look }] });
+    }
+    return isTurned(planOf(right, right.scenes[0].composite), planOf(right, right.scenes[0].composite).things[0]);
+  };
+  let n = 0;
+  const drawn = async (name) => { const file = path.join(dir, `aboard-${n += 1}.png`); await stillAt(films[name], 0, file, { width: 540, height: 960, sceneId: films[name].scenes[0].id }); return file; };
+  // Always next to the files of the first video.
+  const told = async (name) => (await besideScene(right, right.scenes[0], await drawn(name))).map((r) => [r.name, r.state, r.what]);
+
+  // From the front they are in the picture as it is, and it is compared as a whole.
+  assert.equal(seenAs(0, 4), false);
+  assert.deepEqual(await told('right'), [['Pip in the old cart', 'same', null]]);
+  assert.deepEqual((await told('a green shirt')).map(([name, state]) => [name, state]), [['Pip in the old cart', 'changed']]);
+  // Beside it they are turned. The cart is still the same when somebody else sits in it, and they are not.
+  assert.equal(seenAs(48, 2.9), true);
+  const file = await drawn('right');
+  const rows = await besideScene(right, right.scenes[0], file);
+  assert.deepEqual(rows.map((r) => [r.name, r.sort, r.state]), [['Pip in the old cart', 'vehicle', 'same'], ['Pip', 'character', 'same']], JSON.stringify(rows));
+  assert.match(rows[1].text, /^Pip looks like your picture: the same lines/);
+  assert.deepEqual(await told('a green shirt'), [['Pip in the old cart', 'same', null], ['Pip', 'changed', 'colours']]);
+  const [vehicle, head] = await told('a larger head');
+  assert.deepEqual([vehicle, head.slice(0, 2)], [['Pip in the old cart', 'same', null], ['Pip', 'changed']]);
+  // So close that most of the cart is outside of the picture.
+  assert.equal(seenAs(0, 1.1), false);
+  assert.deepEqual(await told('right'), [['Pip', 'same', null]]);
+  assert.deepEqual((await told('a green shirt')).map(([name, state]) => [name, state]), [['Pip', 'changed']]);
+  // Eyes that look to the side are seen there too, and they are no other face.
+  seenAs(48, 2.9, { keys: [{ t: 0, x: 1, y: 0 }] });
+  const aside = givenIn(right, [{ scene: right.scenes[0], from: 0, to: 1 }], { rate: 1 });
+  const { alike } = (await measure([{ id: 'eyes', file: await drawn('right'), still: true, faces: false, alike: aside }])).get('eyes');
+  const own = alike.find((a) => a.aboard === joined.asset);
+  assert.deepEqual([own.name, own.asset, own.marked, own.moments[0][1].eyes < 0.72, wrongIn(own.moments[0][1])], ['Pip', pip.asset, true, true, null], JSON.stringify(own));
+  assert.equal(alike.find((a) => a.asset === joined.asset).moments[0][1].eyes, null, 'in the picture of both nobody looks there');
+  // Once their file was cut out anew, nobody knows any more what in the picture of both belongs to whom. Then it says so, and everything else is still compared.
+  seenAs(48, 2.9);
+  const layer = path.join(projectDir(right.id), 'kit', joined.asset, right.kit[joined.asset].layers.who.file);
+  const kept = fs.readFileSync(layer);
+  fs.copyFileSync(path.join(dir, 'a green shirt alone.png'), layer);
+  try { assert.deepEqual((await besideScene(right, right.scenes[0], file)).map((r) => [r.name, r.state]), [['Pip in the old cart', 'same'], ['Pip', 'unsure']]); } finally { fs.writeFileSync(layer, kept); }
 });
 
 // ---------- A whole film ----------
