@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanScene } from '../../public/composite/plan.js';
-import { nextStart } from '../../public/composite/stories.js';
 import { note } from '../autopilot/db.js';
 import { showsAnother, theFilm } from '../autopilot/directed.js';
+import { comesAfter } from '../composite/begins.js';
 import { checkVersion } from '../inspect/scene.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { stateOf } from '../review.js';
@@ -30,14 +30,13 @@ export function whyNotScene(project, id) {
   return clip.along ? 'You took the film of the video AI for this scene. The versions are drawn by the app, so more than one thing would be different.' : null;
 }
 // The film with nothing but this scene in it. Its direction stays away, because that is about the whole film. So do words that no voice has said yet: the scene
-// was made without them, and a voice that steps in would be a second difference. comes: where the scene after it begins, when that one goes on from here, see
-// nextStart() in stories.js.
+// was made without them, and a voice that steps in would be a second difference. comes: where the scene after it has to be met, when that one goes on from here.
 export function oneScene(project, id) {
   const { direction, along, ...film } = project;
   const i = film.scenes.findIndex((s) => s.id === id);
   const scene = structuredClone(film.scenes[i]);
   if (scene.narration?.trim() && !currentSpeech(project, scene)) scene.narration = '';
-  const comes = nextStart(project, i);
+  const comes = comesAfter(project, i);
   return { ...film, scenes: [scene], exports: [], ...(comes && { comes }) };
 }
 

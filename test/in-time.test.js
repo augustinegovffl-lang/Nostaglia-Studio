@@ -38,7 +38,7 @@ test('Where a scene has another length now, the next one still begins exactly wh
     const project = film();
     assert.ok(jump(project, i) < 0.5 && goesOn(project, i + 1), 'before anything is changed');
     const { since } = project.scenes[i + 1].composite.you.start;
-    assert.deepEqual(nextStart(project, i), { since, used: 0 });
+    assert.equal(nextStart(project, i), project.scenes[i + 1].composite.you.start);
     project.scenes[i].composite = longer(project.scenes[i].composite, more);
     jumps.push(jump(project, i));
     assert.equal(goesOn(project, i + 1), false, 'nobody has taken care of it yet');
@@ -110,5 +110,5 @@ test('The app does that by itself when somebody saves the scene, and the page of
   saveProject(older);
   const [heard] = await change({ ...one, sound: { ...one.sound, place: 'rain' } });
   assert.deepEqual([heard.composite.sound.place, heard.composite.you], ['rain', one.you]);
-  assert.equal((await change(now))[0].composite.you.dims, 0.3);
+  assert.equal((await change(now))[0].composite.you.lands.used, 0.3);
 });

@@ -97,7 +97,8 @@ function cleanYou(y, seconds) {
   // here. So much slower that it would look like slow motion is too much, and then the grass may rather jump a little.
   const runs = (number(y.until, 0, 3600, NaN) - (start?.since ?? 0)) / seconds;
   const until = runs >= 0.5 && runs <= 2 && Math.abs(runs - 1) * seconds > 0.02 ? y.until : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, dims: number(y.dims, 0, 1, undefined) });
+  const lands = ['yaw', 'pitch', 'used'].every((k) => Number.isFinite(y.lands?.[k])) ? { yaw: number(y.lands.yaw, -540, 540, 0), pitch: number(y.lands.pitch, -90, 90, 0), used: number(y.lands.used, 0, 1, 0) } : undefined;
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, lands });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {
@@ -189,7 +190,8 @@ function beyond(video, scene, back, at) {
   return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }) };
 }
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
-export function planOf(video, scene) {
+// older: with the head as it was moved before clips said where they end. Only for whoever wants to know where such a clip ends, see src/composite/begins.js.
+export function planOf(video, scene, { older = false } = {}) {
   const kit = video.kit ?? {};
   const at = (asset, file) => `/files/${video.id}/kit/${asset}/${file}`;
   const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }), ...(a.layers && { who: at(a.id, a.layers.who.file), in: at(a.id, a.layers.in.file) }) } });
@@ -198,7 +200,7 @@ export function planOf(video, scene) {
   // Along with the camera of the film, once the app knows its way. Until then the camera stands still.
   const along = scene.camera.kind === 'film' ? alongFilm(scene, back) ?? { camera: { kind: 'still' } } : null;
   const plan = {
-    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }), ...(scene.fade && { fade: scene.fade }),
+    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }), ...(scene.fade && { fade: scene.fade }), ...(older && { older }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
     background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }), ...beyond(video, scene, back, at) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),

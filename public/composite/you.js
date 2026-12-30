@@ -1,11 +1,12 @@
 // You in a scene: what the viewer does there, one thing after the other, with a real body. Walk over to something, look down at it, pick it up, carry
 // it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
 //
-// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car, until, dims }, and scene.camera.kind 'you'
+// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car, until, lands }, and scene.camera.kind 'you'
 //   wait, stay: seconds before the first of it, and how many more than the usual 0.6 after the last.  start, has: how the scene before has ended, see endsOf
 //   car: { side }, when the viewer sits in their own car in the beginning, at its right or left door. With out they have already left it, and it stands there
 //   until: the second of the film at which the scene after it begins, when that one is there already and this one has become longer or shorter since then
-//   dims: how much the eyes are used to the dark where that one begins, when they would be used to it more or less at the end of this one now, see dark.js
+//   lands: where the viewer looks when that one begins, and how much their eyes are used to the dark then: { yaw, pitch, used }, when they would look a little
+//     elsewhere at the end of this one by themselves. In its last second they get there, see landing() here and meets() in stories.js
 //   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say, and out: they open the door of their car and get out
 //   what happens to a thing in between: starts, drives, looks, comes, goes
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
@@ -186,7 +187,7 @@ export function tell(plan) {
   if (begins?.since) out.since = begins.since;
   if (plan.you?.until !== undefined) out.runs = (plan.you.until - (begins?.since ?? 0)) / plan.seconds;
   if (begins?.used) out.used = begins.used;
-  if (plan.you?.dims !== undefined) out.dims = plan.you.dims;
+  if (plan.you?.lands) out.lands = plan.you.lands;
   const watching = []; // who looks at the viewer, and from when to when
   const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
   let t = plan.you?.wait ?? 0.6;
@@ -528,11 +529,12 @@ export function tell(plan) {
       if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
       // On a longer way one looks where one steps, and sees the own feet and hands. And whoever carries something looks at that.
       if (went.long > 2.2 && a.glance !== false) {
-        const at_ = went.from + 0.22 * (went.to - went.from);
+        const [part, long] = plan.older ? [0.28, 1.2] : [0.22, 1.5]; // of the way, and seconds
+        const at_ = went.from + part * (went.to - went.from);
         const full = ['right', 'left'].find((h) => state.hands[h] && where(state.hands[h], t).tall > 0.2);
         out.looks.push({ at: round(at_), to: 'path', down: full ? -63 : -60, over: 0.65, ...(full && { turn: (full === 'right' ? 1 : -1) * CARRIES }) });
-        if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + 1.45), shows: 0, over: 0.9 });
-        if (goal) ahead(at_ + 1.5, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + 1.5), to: `thing:${to}`, over: 0.8 });
+        if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + long - 0.05), shows: 0, over: 0.9 });
+        if (goal) ahead(at_ + long, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + long), to: `thing:${to}`, over: 0.8 });
       }
       note(a, went.from, went.to);
       t = went.to;
@@ -1004,9 +1006,9 @@ function heldAt(you, id, t, w, things) {
 const softened = (list, far) => list.map((_, i) => { const n = Math.min(far, i, list.length - 1 - i); let [sum, all] = [0, 0]; for (let k = -n; k <= n; k += 1) { const share = (1 + Math.cos((Math.PI * k) / (far + 1))) / 2; sum += list[i + k] * share; all += share; } return sum / all; });
 // Where somebody looks, without any jerk of the head: every moment is the middle of the third of a second around it, and where the head would fly
 // around it is the middle of more than a second. It is worked out once, 30 times a second, and what lies between is read from there.
-function calmLooks(lookAt, seconds, ends) {
+function calmLooks(lookAt, seconds, ends, older) { // older: see planOf
   const EVERY = 1 / 30;
-  const FAST = 60 * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
+  const FAST = (older ? 150 : 60) * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
   const REST = 5 * RAD; // in a second
   const n = Math.ceil(seconds / EVERY) + 2;
   let lists = null;
@@ -1021,7 +1023,7 @@ function calmLooks(lookAt, seconds, ends) {
     const all = both(wide);
     // The next scene begins with the look in which this one ends. When its length was set before, and the head would still turn there, it is at rest by then.
     const end = Math.min(n - 1, Math.round(ends / EVERY));
-    if (Math.hypot(...all.map((list) => list[end] - list[end - 1])) < REST * EVERY) return all;
+    if (older || Math.hypot(...all.map((list) => list[end] - list[end - 1])) < REST * EVERY) return all;
     return both([yaw, pitch].map((list) => [...softened(list.slice(0, end + 1), 20), ...list.slice(end + 1)]));
   };
   return (t) => {
@@ -1033,6 +1035,11 @@ function calmLooks(lookAt, seconds, ends) {
     return { yaw, pitch };
   };
 }
+
+const LANDS = 1; // seconds
+// The scene after this one is there already, and begins a little elsewhere than this one would end by itself, see lands above. How much of the way there is done at
+// a moment, from 0 to 1.
+export const landing = (plan, t) => gently((t - plan.seconds) / Math.min(LANDS, plan.seconds / 2) + 1);
 
 const known = new WeakMap(); // the told story -> its functions
 // plan: from planOf, with camera.kind 'you'. Gives, for any moment:
@@ -1063,13 +1070,24 @@ export function youOf(plan) {
     for (let i = 0; i < 3; i += 1) { from = { eye, walk: w }; look = looks(t, eye, w.ahead ?? w.turn); eye = postureOf({ walk: w, look, crouch, lean, size: you.size }).eye; }
     return look;
   };
-  const calm = calmLooks(lookAt, seconds, plan.seconds);
+  const calm = calmLooks(lookAt, seconds, plan.seconds, plan.older);
+  let further = null; // so much further they look at the end than by themselves
+  const looksThen = (t) => {
+    const look = calm(t);
+    const much = you.lands ? landing(plan, t) : 0;
+    if (!much) return look;
+    if (!further) {
+      const [end, w] = [calm(plan.seconds), at0(plan.seconds)];
+      further = { yaw: shortest(you.lands.yaw * RAD - w.turn - (end.yaw - (w.ahead ?? w.turn))), pitch: you.lands.pitch * RAD - end.pitch };
+    }
+    return { yaw: look.yaw + further.yaw * much, pitch: look.pitch + further.pitch * much };
+  };
   let last = null;
   const body = (t) => {
     if (last?.t === t) return last;
     const [crouch, lean] = bent(t);
     const w = at0(t);
-    return (last = { t, walk: w, look: calm(t), crouch, lean, ...(ride && t < ride.until && { hands: ride.hands(t, w) }) });
+    return (last = { t, walk: w, look: looksThen(t), crouch, lean, ...(ride && t < ride.until && { hands: ride.hands(t, w) }) });
   };
   const eyes = (t) => {
     const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...body(t), size: you.size });

@@ -44,36 +44,43 @@ function atTheEnd(project, composite) {
 }
 const CALM = 30;
 
-// How much the eyes are used to the dark where this scene goes over into the next one: at the end of the one, and at the beginning of the other.
-const light = (project, composite, next) => { const plan = planOf(project, cleanScene(composite)); return [usedTo(plan, plan.seconds), usedTo(planOf(project, cleanScene(next.composite)), 0)]; };
-const asBright = (what, [a, b]) => assert.ok(Math.abs(a - b) <= 0.007, `${what}: ${a} at the end, and then ${b}`);
+const clip = (p, scene, more) => keepClip(p, scene, { file: `${scene.id}.mp4`, seconds: scene.composite.seconds, ...more }, new Set());
+// The same picture where this scene goes over into the next one: from the same spot, in the same direction, and with eyes that are as much used to the dark.
+function meets(what, project, composite, next) {
+  const [a, b] = [planOf(project, cleanScene(composite)), planOf(project, cleanScene(next.composite))];
+  const [one, two] = [eyesOf(a, a.seconds), eyesOf(b, 0)];
+  for (const [k, most] of [['x', 0.002], ['y', 0.002], ['z', 0.002], ['yaw', 0.01], ['pitch', 0.01]]) assert.ok(Math.abs(one[k] - two[k]) <= most, `${what}, ${k}: ${one[k]} at the end, and then ${two[k]}`);
+  assert.ok(Math.abs(usedTo(a, a.seconds) - usedTo(b, 0)) <= 0.007, `${what}, light: ${usedTo(a, a.seconds)} at the end, and then ${usedTo(b, 0)}`);
+}
 
-test('Whatever the app makes longer or shorter ends with a head at rest, and as bright as the next scene begins', () => {
+test('Whatever the app makes longer or shorter ends with a head at rest, and with the picture on which the next scene begins', () => {
   assert.equal(whatIsNext(story), null);
   assert.equal(story.scenes.length, 7);
-  let [faster, dims] = [0, 0];
+  const film = copy();
+  for (const s of film.scenes) clip(film, s);
+  let [faster, brought] = [0, 0];
   for (const [i, s] of story.scenes.entries()) {
     const next = story.scenes[i + 1];
     assert.ok(atTheEnd(story, s.composite) < CALM, `${s.title} as it is`);
-    if (next) asBright(`${s.title} as it is`, light(story, s.composite, next));
-    for (const what of ['steps', 'gaze', 'glance', 'drive']) for (const { label, change } of choicesFor(what, oneScene(story, s.id)).slice(1)) {
-      const p = applyChange(structuredClone(oneScene(story, s.id)), change);
+    if (next) meets(`${s.title} as it is`, story, s.composite, next);
+    for (const what of ['steps', 'gaze', 'glance', 'drive']) for (const { label, change } of choicesFor(what, oneScene(film, s.id)).slice(1)) {
+      const p = applyChange(structuredClone(oneScene(film, s.id)), change);
       const turns = atTheEnd(p, p.scenes[0].composite);
       assert.ok(turns < CALM, `${s.title}, ${what} ${label}: ${turns}`);
-      if (next) asBright(`${s.title}, ${what} ${label}`, light(p, p.scenes[0].composite, next));
+      if (next) meets(`${s.title}, ${what} ${label}`, p, p.scenes[0].composite, next);
       if (what === 'steps' && /faster/i.test(label) && p.scenes[0].composite.seconds < s.composite.seconds) faster += 1;
     }
     if (s.composite.you.does.some((d) => d.what === 'say')) for (const long of [1, 2, 3, 5]) {
       const c = inTime(story, i, timed(story, s.composite, { words: 'Is it you there? I am coming over.', long }));
       assert.ok(atTheEnd(story, c) < CALM, `${s.title} with words of ${long} seconds`);
-      if (next) asBright(`${s.title} with words of ${long} seconds`, light(story, c, next));
-      if (c.you.dims !== undefined) dims += 1;
+      if (next) meets(`${s.title} with words of ${long} seconds`, story, c, next);
+      if (c.you.lands) brought += 1;
       // As long as before again, and it is the very same scene.
       assert.deepEqual(inTime(story, i, cleanScene({ ...c, seconds: s.composite.seconds, you: { ...c.you, does: s.composite.you.does } })), cleanScene(s.composite));
     }
   }
   assert.ok(faster >= 2, 'walking faster still makes a scene shorter');
-  assert.ok(dims >= 2, 'and the eyes would not have been used to the dark as much by themselves');
+  assert.ok(brought >= 2, 'and the eyes would not have been used to the dark as much by themselves');
 });
 
 test('A scene from an older version begins where the one before it ends, and has time until the head is at rest', () => {
@@ -106,7 +113,7 @@ test('When the scene before is there already, it is the end of that clip that co
   const p = copy();
   const [walk, can] = [named(p, 'Walking over'), named(p, 'The can')];
   const ended = () => currentClip(p, walk).ended;
-  keepClip(p, walk, { file: 'walk.mp4', seconds: walk.composite.seconds }, new Set());
+  clip(p, walk);
   assert.deepEqual(ended(), startOf(can), 'every clip says where it ends');
   assert.equal(beginAgain(p, can), false);
   // An older version drew it, and there the head ended a little lower.
@@ -114,25 +121,59 @@ test('When the scene before is there already, it is the end of that clip that co
   assert.equal(beginAgain(p, can), true);
   assert.deepEqual(startOf(can), ended());
 
-  // Clips from before didn't say it. Their scenes begin in the right spot, and the light goes on where it was: the same number stood for less of it then.
+  // Clips of the version before this one didn't say it. This is what that version itself said about the end of this scene.
   const old = copy();
-  const [first, next] = [named(old, 'Walking over'), named(old, 'The can')];
-  Object.assign(next.composite.you.start, { pitch: startOf(next).pitch + 0.5, used: 0.4 });
-  keepClip(old, first, { file: 'walk.mp4', seconds: first.composite.seconds, ended: undefined }, new Set());
-  const was = startOf(next);
-  assert.equal(beginAgain(old, next), true);
-  const { used, ...spot } = startOf(next);
-  const { used: _, ...before } = was;
-  assert.deepEqual(spot, before);
-  assert.ok(Math.abs(used * BRIGHTER - 0.4 * 0.9) < 0.02, `${used}`);
+  const [can4, fill] = [named(old, 'The can'), named(old, 'Filling it up')];
+  clip(old, can4, { ended: undefined });
+  const right = startOf(fill);
+  fill.composite.you.start = { ...right, yaw: right.yaw + 0.3, used: 0.4 }; // whatever it was put together with
+  assert.equal(beginAgain(old, fill), true);
+  const { used, yaw, pitch, ...spot } = startOf(fill);
+  assert.deepEqual([spot, yaw, pitch], [{ side: 1.875, far: 4.682, turn: 55.87, since: 20.7 }, -78.907, -0.68]);
+  assert.ok(Math.abs(used * BRIGHTER - 0.06 * 0.9) < 0.001, `${used}: the same number stood for less light then`);
+  assert.equal(beginAgain(old, fill), false, 'and it is not worked out from itself once more');
+});
+
+test('A scene that is made again ends where the finished one after it begins, also when an older version has drawn that one', () => {
+  const p = copy();
+  const [can, fill] = [named(p, 'The can'), named(p, 'Filling it up')];
+  Object.assign(fill.composite.you.start, { yaw: -78.907, pitch: -0.68, used: 0.06 });
+  clip(p, fill, { ended: undefined });
+  const longer = cleanScene({ ...can.composite, seconds: can.composite.seconds + 0.8, you: { ...can.composite.you, stay: (can.composite.you.stay ?? 0) + 0.8 } });
+  can.composite = longer;
+  assert.equal(beginAgain(p, can), true);
+  const [a, b] = [planOf(p, can.composite), planOf(p, fill.composite)];
+  const [one, two] = [eyesOf(a, a.seconds), eyesOf(b, 0)];
+  assert.ok(Math.abs(one.yaw - two.yaw) < 0.01 && Math.abs(one.pitch - two.pitch) < 0.01, `${JSON.stringify([one, two])}`);
+  assert.ok(Math.abs(usedTo(a, a.seconds) * BRIGHTER - 0.06 * 0.9) < 0.001, 'as bright as that clip is, and not as bright as its number would be today');
+  assert.deepEqual([can.composite.seconds, can.composite.you.until, can.composite.you.does], [longer.seconds, startOf(fill).since, longer.you.does]);
+  // They get there in the last second, and before that nothing is different.
+  const alone = planOf(p, cleanScene({ ...can.composite, you: { ...can.composite.you, lands: undefined } }));
+  assert.deepEqual(eyesOf(a, a.seconds - 1.05), eyesOf(alone, a.seconds - 1.05));
+  assert.ok(atTheEnd(p, can.composite) < 3, `${atTheEnd(p, can.composite)} degrees a second`);
+  assert.equal(beginAgain(p, can), false, 'and then nothing is left to do');
+
+  // The next one isn't finished: it is going to begin wherever this one ends.
+  delete p.media[fill.id];
+  can.composite = inTime(p, p.scenes.indexOf(can), longer);
+  beginAgain(p, can);
+  assert.deepEqual([can.composite.you.lands, can.composite.you.until], [undefined, startOf(fill).since]);
+  beginAgain(p, fill);
+  assert.deepEqual(startOf(fill), startOf({ composite: onwardFrom(p, can.composite) }));
+  // So far elsewhere that somebody would see a jump: they are told, and decide it themselves.
+  fill.composite.you.start.pitch += 2;
+  assert.equal(inTime(p, p.scenes.indexOf(can), longer).you.lands, undefined);
+  assert.equal(goesOn(p, p.scenes.indexOf(fill)), false);
 });
 
 test('What somebody has decided themselves stays', () => {
   // A length of their own, a jump that the page tells them about, another place, and a video without a direction.
   const own = copy();
   const walk = named(own, 'Walking over');
-  walk.composite.seconds += 1;
-  assert.equal(beginAgain(own, walk), false);
+  walk.composite = inTime(own, own.scenes.indexOf(walk), cleanScene({ ...walk.composite, seconds: walk.composite.seconds + 1 }));
+  const { seconds, you } = structuredClone(walk.composite);
+  beginAgain(own, walk);
+  assert.deepEqual([walk.composite.seconds, walk.composite.you.does, walk.composite.you.stay, walk.composite.you.until], [seconds, you.does, you.stay, you.until]);
   const torn = copy();
   const can = named(torn, 'The can');
   can.composite.you.start.pitch += 8;
