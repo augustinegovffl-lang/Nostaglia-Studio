@@ -83,8 +83,8 @@ function cleanYou(y) {
   const does = (Array.isArray(y.does) ? y.does : []).slice(0, 40).map((a) => (id(a?.id) && !seen.has(a.id) && seen.add(a.id) && Object.hasOwn(DOES, a.what) ? only({
     id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
     spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
-    at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
-    pace: number(a.pace, 0.4, 3, undefined), wait: a.wait === false ? false : undefined,
+    at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
+    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
   const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined) });
@@ -98,6 +98,17 @@ function cleanSound(s) {
   const hits = (Array.isArray(s.hits) ? s.hits : []).slice(0, 40).map((h) => (id(h?.id) && /^[a-z0-9-]{1,40}$/.test(h.name ?? '') ? only({ id: h.id, t: number(h.t, 0, MOST_SECONDS, 0), name: h.name, who: id(h.who) ?? undefined, loud: number(h.loud, 0, 3, undefined), to: number(h.to, 0, MOST_SECONDS, undefined) }) : null)).filter(Boolean);
   const kept = only({ place: s.place === 'own' || Object.hasOwn(PLACES, s.place ?? '') ? s.place : undefined, loud: number(s.loud, 0, 3, undefined), steps: Object.hasOwn(GROUNDS, s.steps ?? '') && s.steps !== 'grass' ? s.steps : undefined, hits: hits.length ? hits : undefined });
   return Object.keys(kept).length ? kept : undefined;
+}
+// The scene comes out of the dark, and goes into it at its end: in and out, both in seconds.
+function cleanFade(f) {
+  const kept = only({ in: number(f?.in, 0, 10, 0) || undefined, out: number(f?.out, 0, 10, 0) || undefined });
+  return Object.keys(kept).length ? kept : undefined;
+}
+// How much of a scene is seen and heard at a moment, from 0 to 1.
+export function shownAt({ fade, seconds }, t) {
+  if (!fade) return 1;
+  const part = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
+  return Math.min(fade.in ? part(t / fade.in) : 1, fade.out ? part((seconds - t) / fade.out) : 1);
 }
 // The same place from other spots, see nearer.js. of: the view of the place for which they were painted, because with another one they don't fit.
 function cleanNearer(list) {
@@ -116,6 +127,7 @@ export function cleanScene(s) {
   const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
   const sound = cleanSound(s.sound);
   const you = cleanYou(s.you);
+  const fade = cleanFade(s.fade);
   const led = c.kind === 'led' ? cleanLed(c) : null;
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
@@ -132,7 +144,7 @@ export function cleanScene(s) {
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
     // touches the ground (foot), both in parts of the whole background. far: only when somebody has said it, otherwise its foot does.
     front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),
-    ...(sound && { sound }), ...(you && { you }),
+    ...(sound && { sound }), ...(you && { you }), ...(fade && { fade }),
   };
 }
 
@@ -154,8 +166,17 @@ export function farOf(f, { background, view }, size, aspect = 9 / 16) {
   return toGround(view, (f.foot.x - x) / w, Math.min(1, low), aspect).far;
 }
 
-// The further pictures of its place that fit it as it is now.
-const nearerOf = (video, scene) => { const list = (scene.background.nearer ?? []).filter((n) => n.of === viewKey(scene)); return { nearer: list.length ? list.map((n) => ({ ...n, url: `/files/${video.id}/media/${n.file}` })) : undefined }; };
+// What else is known about its place: further pictures of it, those of this scene and those that came with the place, and the road through it. All of that
+// only fits the place as it was seen when it was measured, see viewKey.
+function beyond(video, scene, back, at) {
+  const key = viewKey(scene);
+  const [own, came] = [scene.background.nearer, back?.nearer].map((list) => (list ?? []).filter((n) => n.of === key));
+  const list = [
+    ...own.map((n) => ({ ...n, url: `/files/${video.id}/media/${n.file}` })),
+    ...came.map((n) => ({ ...n, url: at(back.id, n.file), ...(n.front && { front: { ...n.front, url: at(back.id, n.front.file) } }) })),
+  ].slice(0, MOST_NEARER);
+  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }) };
+}
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
 export function planOf(video, scene) {
   const kit = video.kit ?? {};
@@ -166,9 +187,9 @@ export function planOf(video, scene) {
   // Along with the camera of the film, once the app knows its way. Until then the camera stands still.
   const along = scene.camera.kind === 'film' ? alongFilm(scene, back) ?? { camera: { kind: 'still' } } : null;
   const plan = {
-    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }),
+    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }), ...(scene.fade && { fade: scene.fade }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
-    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }), ...nearerOf(video, scene) },
+    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }), ...beyond(video, scene, back, at) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
   if (along?.view) plan.things = things.map((t) => (kit[t.asset].kind === 'model' ? t : { ...t, faces: facesOf(plan, t) }));

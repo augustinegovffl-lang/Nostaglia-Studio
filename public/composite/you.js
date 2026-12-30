@@ -8,16 +8,18 @@
 //   what happens to a thing in between: starts, drives, looks, comes, goes
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
 //   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
+//   way: where it drives. road: along the road of the place, up to the top of the hill, see drive.js.  still: the viewer doesn't look after it
 //
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
 // that somebody would simply do (go there, pick it up first). What can't happen is said in plain words, and nothing else gets lost by it. A thing is
 // always in one place only: where it stood, in one hand, or where it was handed to.
 import { clamp, eyesAt, facingAt, focal, mix, RAD, seenAt, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
-import { pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
+import { evenEase, pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
 import { flippedAt, handFor, hangingAt, turnsOver } from './joints.js';
 import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
 import { ledBody, ledEyes } from './led.js';
+import { driveOf, goneAt, wayFrom } from './drive.js';
 import { findWay, within } from './ways.js';
 
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -135,10 +137,10 @@ function faceOf(thing, asset, where) {
     const [bx, by, bw, bh] = asset.box ?? [0, 0, 1, 1];
     const foot = asset.foot ?? { x: bx + bw / 2, y: by + bh };
     const metre = tall / Math.max(1e-3, foot.y - by);
-    return [where.side + (x - foot.x) * metre * ((asset.width || 1) / (asset.height || 1)) * (thing.turn ? -1 : 1), where.above + (foot.y - y) * metre, -where.far];
+    return [where.side + (x - foot.x) * metre * ((asset.width || 1) / (asset.height || 1)) * (thing.turn ? -1 : 1), (where.ground ?? 0) + where.above + (foot.y - y) * metre, -where.far];
   }
   const person = asset?.figure?.moves?.length || asset?.from?.type === 'character';
-  return [where.side, where.above + tall * (person ? 0.86 : tall > 1 ? 0.6 : 0.5), -where.far];
+  return [where.side, (where.ground ?? 0) + where.above + tall * (person ? 0.86 : tall > 1 ? 0.6 : 0.5), -where.far];
 }
 
 // ---------- The list, played through ----------
@@ -282,6 +284,58 @@ export function tell(plan) {
       if (ends.every((b) => b > reach) || ends.every((b) => b < -reach)) return from + s;
     }
     return from + long;
+  };
+  // Something drives along the road of the place, as a car does: gently at first, its wheels on the ground and its body on its springs. The head of the viewer
+  // turns along once, until the look rests where it will be gone, and from then on nothing moves any more but what drives away.
+  const alongRoad = (a, from) => {
+    const [thing, asset, at] = [things.get(a.thing), assetOf(a.thing), where(a.thing, from)];
+    const road = plan.background?.road ?? null;
+    const { line, top, hidden } = wayFrom(at, { slope: thing.slope, yaw: thing.yaw, road });
+    const drive = { from: round(from), line, axles: axlesOf(thing, asset, at.tall), slope: thing.slope ?? 0, engine: out.changes[a.thing].engine, ...(a.pace && { pace: a.pace }), ...(top !== null && { top }) };
+    const all = driveOf(drive);
+    const [bx, , bw] = asset?.box ?? [0, 0, 1, 1];
+    const foot = asset?.foot?.x ?? bx + bw / 2;
+    const [wide_, left] = [wide(a.thing, at), clamp((thing.turn ? bx + bw - foot : foot - bx) / bw)];
+    const eye = [state.at[0], plan.view.eye, state.at[1]];
+    const over = top === null ? null : goneAt(drive, eye, { tall: at.tall, ends: [-left * wide_, (1 - left) * wide_] });
+    const gone = over ?? Math.min(all.ends, all.when(all.long) ?? all.ends);
+    change(a.thing, { keys: [...keysOf(a.thing).filter((k) => k.t < from - 0.01), { ...only(at), t: round(from) }], drive, drives: true, to: round(gone + 0.4), ...(over !== null && { gone: round(gone) }) });
+    delete state.moved[a.thing];
+    if (!a.still) {
+      watch(t, `thing:${a.thing}`);
+      const here = find(`thing:${a.thing}`, from, { x: eye[0], z: eye[2], turn: state.facing });
+      const wayTo = ([x, , z]) => Math.atan2(x - eye[0], eye[2] - z);
+      const seenAt_ = (s) => { const p = all.at(s); return wayTo([p.side, 0, -p.far]); };
+      const half = Math.atan((0.5 * PICTURE) / focal(plan.view));
+      const last = top === null ? gone : Math.min(gone, all.when(top + 0.4) ?? gone);
+      // It rests where the top of the hill is well within the picture, or where the place says so.
+      const usual_ = seenAt_(last) - Math.sign(shortest(seenAt_(last) - wayTo(here))) * 0.42 * half;
+      const rest = road?.rest ? V([road.rest[0], road.rest[2], -road.rest[1]]) : V([eye[0] + 40 * Math.sin(usual_), eye[1] + 40 * Math.tan(centre(plan.view)), eye[2] - 40 * Math.cos(usual_)]);
+      const [begin, by] = [wayTo(here), shortest(wayTo(rest) - wayTo(here))];
+      // One single calm turn of the head, from here to there. Of all that keep it in the picture the one that is slow and doesn't let it get to the edge,
+      // and that is over when it comes into the picture that is seen from there. From then on the picture stands still, and it drives through it. While
+      // nobody can see it, for example behind a hedge, the look goes ahead to where it will come out.
+      const way_ = [];
+      for (let s = from; s < last; s += 0.1) way_.push([s, seenAt_(s)]);
+      const enters = way_.findLast(([, b]) => Math.abs(shortest(b - begin - by)) > 0.9 * half)?.[0] ?? from;
+      const behind = hidden && [all.when(hidden[0] + left * wide_) ?? gone, Math.max(enters, all.when(hidden[1] - (1 - left) * wide_) ?? 0)];
+      const seen = way_.filter(([s]) => !behind || s < behind[0] || s > behind[1]);
+      let best = null;
+      const moves = all.when(0.05) ?? from; // nobody looks after it before it moves
+      for (const even of [0.5, 0.4, 0.3]) for (let long = 2; long <= 10; long += 0.25) for (let s = moves; s < Math.max(last - 0.5, moves + 0.1); s += 0.1) {
+        let most = 0;
+        for (const [u, b] of seen) most = Math.max(most, Math.abs(shortest(b - begin - by * evenEase((u - s) / long, even))));
+        const late = Math.max(0, s + 0.92 * long - enters);
+        const costs = (most / half) ** 2 + (Math.abs(by) / (1 - even) / long / (45 * RAD)) ** 2 + (most > 0.85 * half ? 4 : 0) + 0.8 * late ** 2;
+        if (!best || costs < best.costs) best = { s, long, even, costs };
+      }
+      lookAt(from - 0.45, V(here));
+      lookAt(best.s, rest, { over: round(best.long), even: best.even });
+      if (Math.abs(shortest(begin + by - state.facing)) > 40 * RAD) { turnTo(begin + by - Math.sign(by) * 12 * RAD, best.s + 0.25 * best.long); out.turns.at(-1).over = round(clamp(0.45 * best.long, 1.2, 3)); }
+    }
+    note(a, t, gone);
+    t = gone;
+    return undefined;
   };
   const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); const id = a && (['give', 'pour', 'walk', 'look'].includes(a.what) ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
@@ -575,9 +629,10 @@ export function tell(plan) {
       const runs = out.changes[a.thing]?.engine;
       const from = Math.max(t, runs === undefined ? t + 0.9 : runs + 0.9);
       if (runs === undefined) change(a.thing, { engine: round(t) });
+      if (a.way === 'road' && assetOf(a.thing)?.kind !== 'model') return alongRoad(a, from); // a 3D file still goes straight on
       const long = clamp(a.seconds ?? 4.5, 1, 20);
       const at = where(a.thing, t);
-      const way = { left: [-1, 0], right: [1, 0], away: [0.25, 1], closer: [0.3, -0.5] }[a.way ?? 'right'];
+      const way = { left: [-1, 0], away: [0.25, 1], closer: [0.3, -0.5] }[a.way] ?? [1, 0];
       const metres = a.near ?? 5.2 * long;
       const goal = { side: clamp(at.side + way[0] * metres, -60, 60), far: clamp(at.far + way[1] * metres, 0.5, 78) };
       const keys = keysOf(a.thing).filter((k) => k.t < from - 0.01);
@@ -665,6 +720,21 @@ function keepWatching(out, plan, watching) {
   }
 }
 const only = ({ side, far, above, tall, facing }) => ({ side: round(side), far: round(far), ...(above && { above: round(above) }), ...(tall && { tall: round(tall) }), ...(facing !== undefined && { facing }) });
+
+// The outermost wheels of a picture, for a drive: metres to the right of the spot where it touches the ground, how high their lowest point is, and how large
+// they are. Without marked wheels it rolls on two that nobody sees.
+export function axlesOf(thing, asset, tall) {
+  const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
+  const [W, H] = [asset?.width || 1, asset?.height || 1];
+  const foot = asset?.foot ?? { x: bx + bw / 2, y: by + bh };
+  const metre = tall / Math.max(1e-3, (foot.y - by) * H);
+  const flip = thing.turn ? -1 : 1;
+  const wheels = (asset?.wheels ?? []).map((w) => ({ x: round((w.x - foot.x) * W * metre * flip), y: round((foot.y - w.y - w.r) * H * metre), r: round(w.r * H * metre) })).sort((a, b) => a.x - b.x);
+  if (wheels.length > 1) return [wheels[0], wheels.at(-1)];
+  const half = 0.3 * bw * W * metre;
+  const middle = (bx + bw / 2 - foot.x) * W * metre * flip;
+  return [middle - half, middle + half].map((x) => ({ x: round(x), y: 0, r: round(0.18 * tall) }));
+}
 
 // Where the eyes find what they look at: a point in the world, or something, wherever it is by then. whereIs: (id, t, w) -> where it is.
 const ASIDE = 38 * RAD; // so far they follow what drives away, to each side

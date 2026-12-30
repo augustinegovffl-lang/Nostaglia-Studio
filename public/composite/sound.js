@@ -101,7 +101,7 @@ export function engineOf(thing, asset, seconds) {
 const heardFrom = (plan, thing, t) => {
   const [at, e] = [whereOf(plan, thing, t), eyesOf(plan, t)];
   const [x, z] = [at.side - e.x, at.far - e.z];
-  return { metres: Math.max(0.6, Math.hypot(x, z)), angle: Math.atan2(x, z) / RAD - e.yaw, high: at.above + at.tall * 0.4 };
+  return { metres: Math.max(0.6, Math.hypot(x, z)), angle: Math.atan2(x, z) / RAD - e.yaw, high: (at.ground ?? 0) + at.above + at.tall * 0.4 };
 };
 
 const HANDS = 4; // dB that what the viewer does with their hands is louder than its recording
