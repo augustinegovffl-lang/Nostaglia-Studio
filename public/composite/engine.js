@@ -19,7 +19,7 @@ import { layersIn, towards } from './towards.js';
 import { drawAboard, pointsAboard } from './aboard.js';
 import { leftOut } from './behind.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
-import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
@@ -1059,7 +1059,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
     // Whoever paints the place anew has to see it without any wind, and at the first moment of a film it is as it was painted. From one scene to the next it blows on.
-    const blows = t + (plan.you?.since ?? 0);
+    const blows = filmTime(plan.you, t);
     own.wind.value.set(along || plan.seen || blows <= 0 ? 0 : windOf(plan), blows);
     if (!along && (own.wind.value.x || Object.values(e).some(Boolean))) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);

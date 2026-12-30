@@ -17,6 +17,7 @@ const { all, one } = await import('../src/autopilot/db.js');
 const { currentClip, mediaDir } = await import('../src/media.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
+const { goesOn } = await import('../public/composite/stories.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 const { narratorPython } = await import('../src/local.js');
@@ -121,6 +122,7 @@ test('The versions are copies of this one scene, and the film stays exactly as i
   assert.deepEqual(x.versions.map((v) => v.seconds), copies.map((p) => p.scenes[0].durationSec));
   assert.ok(x.versions[0].seconds > 12.8 && x.versions[1].seconds > x.versions[0].seconds + 0.5, 'the whole scene');
   assert.equal(currentClip(copies[0], copies[0].scenes[0]).file, clipOf(2).file, 'the first one is the clip that they know');
+  assert.deepEqual(copies.map((p) => p.scenes[0].composite.you.until), [undefined, scene(3).composite.you.start.since], 'the next scene is there already, so the longer one ends at the moment at which that one begins');
   const { film: now } = await ok('GET', '/api/lab');
   assert.equal(now.id, id, 'a copy is never taken for the film');
   assert.match((await ok('GET', `/api/autopilot/letter?experiment=${x.id}`)).text, /EXPERIMENT "How fast you walk: Wren waits, scene 2"/);
@@ -159,6 +161,7 @@ test('Only a press puts a version into the film, and there it waits for a yes of
   assert.deepEqual(scene(2).composite, made.scenes[0].composite);
   assert.deepEqual([scene(2).durationSec, scene(2).narration, scene(2).id], [made.scenes[0].durationSec, 'Oh, it is you.', before.scenes[1].id], 'their words stay');
   assert.deepEqual([whole().scenes[0], whole().scenes[2], whole().direction, whole().kit], [before.scenes[0], before.scenes[2], before.direction, before.kit], 'and so does everything else');
+  assert.equal(goesOn(film(), 2), true, 'the scene after it still begins where this one ends');
   const clip = clipOf(2);
   assert.equal(clip.file, currentClip(made, made.scenes[0]).file, 'the very clip that they have watched');
   assert.ok([clip.file, clip.seen.moments].every((f) => fs.existsSync(path.join(mediaDir(id), f))));

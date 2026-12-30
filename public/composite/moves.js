@@ -10,6 +10,8 @@ export const RAD = Math.PI / 180;
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const mix = (a, b, k) => a + (b - a) * k;
 export const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
+// The seconds since the film began. Wind and breath go by them, so they go on from one scene to the next. you: of a plan, see tell() in you.js.
+export const filmTime = (you, t) => (you?.since ?? 0) + t * (you?.runs ?? 1);
 export const NEAR = 0.35; // nothing comes closer than that, in metres
 export const FAR = 80; // where the ground ends and the background stands
 

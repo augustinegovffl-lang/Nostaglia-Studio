@@ -11,7 +11,7 @@ import { CAMERAS, clamp, focal, RAD, seenAt, thingAt, toGround, toGroundFrom, to
 import { cleanScene, farOf, joinFilm, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
 import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
-import { goesOn, whatIsNext } from './composite/stories.js';
+import { goesOn, inTime, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { firstPart, secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
@@ -107,7 +107,7 @@ export function composerPage(box, hooks) {
   }
   function keep(s, composite) {
     const was = s.composite;
-    s.composite = composite;
+    s.composite = inTime(project(), project().scenes.indexOf(s), composite);
     s.durationSec = composite.seconds;
     alikeEverywhere(was);
     const { you: told } = planNow();

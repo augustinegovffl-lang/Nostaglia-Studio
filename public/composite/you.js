@@ -1,9 +1,10 @@
 // You in a scene: what the viewer does there, one thing after the other, with a real body. Walk over to something, look down at it, pick it up, carry
 // it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
 //
-// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car }, and scene.camera.kind 'you'
+// scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car, until }, and scene.camera.kind 'you'
 //   wait, stay: seconds before the first of it, and how many more than the usual 0.6 after the last.  start, has: how the scene before has ended, see endsOf
 //   car: { side }, when the viewer sits in their own car in the beginning, at its right or left door. With out they have already left it, and it stands there
+//   until: the second of the film at which the scene after it begins, when that one is there already and this one has become longer or shorter since then
 //   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say, and out: they open the door of their car and get out
 //   what happens to a thing in between: starts, drives, looks, comes, goes
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
@@ -16,7 +17,7 @@
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
 // that somebody would simply do (go there, pick it up first). What can't happen is said in plain words, and nothing else gets lost by it. A thing is
 // always in one place only: where it stood, in one hand, or where it was handed to.
-import { clamp, eyesAt, facingAt, FAR, focal, mix, pointOf, RAD, seenAt, spotOf, thingAt, widthOf } from './moves.js';
+import { clamp, eyesAt, facingAt, FAR, filmTime, focal, mix, pointOf, RAD, seenAt, spotOf, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
 import { evenEase, pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
 import { flippedAt, handFor, hangingAt, turnsOver } from './joints.js';
@@ -182,6 +183,7 @@ export function tell(plan) {
   const state = { at: start, facing: seated ? 0 : (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
   if (state.facing) out.turns[0].to = round(state.facing);
   if (begins?.since) out.since = begins.since;
+  if (plan.you?.until !== undefined) out.runs = (plan.you.until - (begins?.since ?? 0)) / plan.seconds;
   if (begins?.used) out.used = begins.used;
   const watching = []; // who looks at the viewer, and from when to when
   const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
@@ -1034,7 +1036,7 @@ export function youOf(plan) {
   if (known.has(you)) return known.get(you);
   if (you.led) { const all = ledBody(plan); known.set(you, all); return all; }
   const seconds = Math.max(plan.seconds, you.seconds) + 1;
-  const walk = planWalk({ walks: you.walks, turns: you.turns, seconds, tall: you.tall, gentle: true, since: you.since });
+  const walk = planWalk({ walks: you.walks, turns: you.turns, seconds, tall: you.tall, gentle: true, since: you.since, runs: you.runs });
   const start = you.walks.length ? [0, 0] : you.start; // without a way, the walk itself has no place
   const find = finder(plan, you.size, (id, t, w) => { const thing = plan.things.find((x) => x.id === id); return { ...placeOf(plan, thing, t), ...heldAt(you, id, t, w, plan.things) }; });
   let from = null; // for whom it is asked: where the eyes are, and how the body stands
@@ -1043,7 +1045,7 @@ export function youOf(plan) {
   const middle = centre(plan.view) / RAD;
   // In their own car they sit, until they have got out of it.
   const { car } = you;
-  const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(-(you.since ?? 0)), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
+  const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(-(you.since ?? 0) / (you.runs ?? 1)), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
   const at0 = (t) => (ride && t < ride.until ? ride.at(t, stands(t)) : stands(t));
   const bent = (t) => [tracked(you.back, t, 'crouch'), tracked(you.back, t, 'lean') + (ride?.lean(t) ?? 0)];
   // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
@@ -1090,7 +1092,7 @@ const moved = (foot, [x, z]) => ({ ...foot, x: foot.x + x, z: foot.z + z });
 // How a scene ends, for the one that goes on from there: where the viewer stands and looks, what is in their hands, and what they have moved.
 export function endsOf(plan) {
   const { walk: w, look } = youOf(plan).body(plan.seconds);
-  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - (w.ahead ?? w.turn)) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends, ...(plan.you.car && { car: { side: plan.you.car.mirrored ? 'left' : 'right', ...((plan.you.car.out || plan.you.car.leaves) && { out: true }) } }) };
+  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - (w.ahead ?? w.turn)) / RAD), pitch: round(look.pitch / RAD), since: round(filmTime(plan.you, plan.seconds)) }, ...plan.you.ends, ...(plan.you.car && { car: { side: plan.you.car.mirrored ? 'left' : 'right', ...((plan.you.car.out || plan.you.car.leaves) && { out: true }) } }) };
 }
 
 // ---------- For everybody who asks ----------
