@@ -68,6 +68,15 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
       assert.ok(Math.hypot(p.side - q.side, p.far - q.far, (p.above ?? 0) - (q.above ?? 0)) < 0.02, `scene ${i + 1}: ${one.name} is somewhere else`);
     }
   }
+  // The wind of the place blows on through all of them, and every scene knows for how long the film has been running, so the grass doesn't jump either.
+  const windy = opening();
+  windy.scenes[0].composite.background.wind = 0.8;
+  let ran = 0;
+  for (const [i, { composite: { background, you, seconds } }] of whole(windy).scenes.entries()) {
+    assert.equal(background.wind, 0.8, `scene ${i + 1}`);
+    assert.ok(Math.abs((you.start?.since ?? 0) - ran) < 0.02, `scene ${i + 1} begins after ${you.start?.since} seconds and not after ${ran}`);
+    ran += seconds;
+  }
 });
 
 test('the can stands to the right where the viewer stops, and stays in their hand after they have picked it up', () => {

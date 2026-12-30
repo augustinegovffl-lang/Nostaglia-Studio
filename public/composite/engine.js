@@ -1031,8 +1031,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     // seen: the place from another spot and through another lens, as somebody has to see it who paints it from there, see nearer.js.
     const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
-    // Whoever paints the place anew has to see it without any wind, and at the first moment it is as it was painted.
-    own.wind.value.set(along || plan.seen || t <= 0 ? 0 : windOf(plan), t);
+    // Whoever paints the place anew has to see it without any wind, and at the first moment of a film it is as it was painted. From one scene to the next it blows on.
+    const blows = t + (plan.you?.since ?? 0);
+    own.wind.value.set(along || plan.seen || blows <= 0 ? 0 : windOf(plan), blows);
     if (!along && (own.wind.value.x || Object.values(e).some(Boolean))) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
