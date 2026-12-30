@@ -1134,7 +1134,7 @@ export function composerPage(box, hooks) {
     const eyes = !open && who && both?.kind === 'picture' && !both.eyes?.length;
     return [
       el('p', { textContent: open ? 'Your opening picture is there. Above you see it beside your originals.'
-        : eyes ? 'First show the app where the eyes are, with one click on each pupil. You look into them, and at the end they glance at you once. The picture stays as it is.'
+        : eyes ? 'First show the app where the eyes are, with one click on each pupil that can be seen. You look into them, and at the end they glance at you once. The picture stays as it is.'
           : 'When everything stands where you want it, look at the finished picture beside your originals. Nothing is filmed, and it costs nothing.' }),
       ...(eyes ? [] : capToSee()),
       ...wishFor(project(), scene().id),

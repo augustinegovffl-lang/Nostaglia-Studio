@@ -57,6 +57,15 @@ export function eyeWindow({ asset, name = asset.name }) {
     where = { tall, x: (w - tall * aspect) / 2, y: (h - tall) / 2 };
     draw();
   }
+  // To begin with, only the upper part of somebody who stands upright: that is where a face is, and in a picture of a whole body a pupil is tiny.
+  function face({ data, width, height }) {
+    let [left, top, right, bottom] = [width, height, 0, 0];
+    for (let y = 0; y < height; y += 4) for (let x = 0; x < width; x += 4) if (data[(y * width + x) * 4 + 3] > 127) { left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y); }
+    if (bottom - top < 1.3 * (right - left)) return;
+    const [w, h] = size();
+    const tall = Math.min((0.96 * h) / ((0.45 * (bottom - top)) / height), (0.96 * w) / ((right - left) / height));
+    where = { tall, x: w / 2 - ((left + right) / 2 / height) * tall, y: 0.02 * h - (top / height) * tall };
+  }
   function zoom(by, at = size().map((v) => v / 2)) {
     const tall = clamp(where.tall * by, size()[1] * 0.3, size()[1] * 60);
     const k = tall / where.tall;
@@ -101,7 +110,7 @@ export function eyeWindow({ asset, name = asset.name }) {
     lids.setAttribute('aria-pressed', String(picking));
     byHand.hidden = !missed;
     stage.classList.toggle('picking', picking);
-    says.textContent = busy ? 'Looking for the eye' : picking ? 'Click on the colour that the lids should have' : missed ? 'No eye found there. Come closer and click on the middle of the pupil' : lines ? 'Drag a dot where the line is wrong' : ['Click on the middle of a pupil', 'Now the other one', ''][Math.min(2, eyes.length)];
+    says.textContent = busy ? 'Looking for the eye' : picking ? 'Click on the colour that the lids should have' : missed ? 'No eye found there. Click on the middle of the pupil once more' : lines ? 'Drag a dot where the line is wrong' : ['Click on the middle of a pupil', 'Now the other one, if it can be seen', ''][Math.min(2, eyes.length)];
     says.hidden = !says.textContent;
     overlay();
   }
@@ -199,8 +208,14 @@ export function eyeWindow({ asset, name = asset.name }) {
       const { findEye, pixels } = await ready();
       await new Promise((go) => { setTimeout(go, 30); }); // so that the page can say what it is doing
       const found = findEye(pixels, x, y);
-      if (found) add(found); else missed = [x, y];
+      if (found) add(found); else { missed = [x, y]; closer(x, y); }
     } catch (err) { problem(err); } finally { busy = false; draw(); }
+  }
+  // Beside a small pupil it is easy to miss, so the next click is made from nearer by.
+  function closer(x, y) {
+    const [w, h] = size();
+    const tall = Math.max(where.tall, Math.min(where.tall * 2.2, 6 * asset.height)); // but not so near that one point of it is more than a few on the screen
+    where = { tall, x: w / 2 - x * aspect * tall, y: h / 2 - y * tall };
   }
   // Somebody who clicks on an eye that is there already wants it looked at once more.
   function add({ sure, ...eye }) {
@@ -238,9 +253,10 @@ export function eyeWindow({ asset, name = asset.name }) {
     (async () => {
       const [w, h] = size();
       const made = await createComposition(canvas, { width: w, height: h });
+      const { pixels } = eyes.length ? {} : await ready().catch(() => ({}));
       if (!dialog.isConnected) { made.close(); return; }
       whole();
-      if (eyes.length) near();
+      if (eyes.length) near(); else if (pixels) face(pixels);
       engine = made;
       await lay();
       watch.observe(stage);
