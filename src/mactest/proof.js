@@ -27,6 +27,8 @@ export const PARTS = [
   { id: 'town', name: 'In This Town without an open page', tests: ['drawer', 'autopilot-town'], station: 'town', shows: 'The town is drawn without an open page', pretend: null, real: 'A browser without a window drew 8.4 seconds of the town with captions while no page was open.' },
   { id: 'own', name: 'Your own characters, in three ways', tests: ['own-characters', 'own-films', 'animate', 'composite', 'figures3d', 'imports'], station: 'own', shows: 'The same scene in all three ways',
     pretend: 'Whole videos with figures that were drawn for the test, from the library to the finished file: your files moved, the video AI, and both together.', real: null },
+  { id: 'you', name: 'You walk through a scene yourself, with hands', tests: ['you-in-scene', 'surroundings', ['own-characters', /hands it over/], ['figures3d', /with their own hand/]], station: 'own', shows: 'The Autopilot makes a small meeting with it by itself', only: true,
+    pretend: null, real: 'A browser without a window drew 8.3 seconds of a meeting that the Autopilot had put together: the viewer picks up a can and hands it over, and the figure takes it with its own hand.' },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];

@@ -141,10 +141,12 @@ export function findingsIn(e, { story = null } = {}) {
   const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
-  const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
+  // A scene of somebody's own files has one light from its beginning to its end. What changes there is where the viewer looks.
+  const lit = (s) => !!e.own && s.measured?.moments > 0;
+  const drifts = scenes.filter((s) => s.seen && !s.still && !lit(s) && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
     && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));
-  answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : fine(0.8)) : open('This needs the single scenes of the video.');
+  answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : scenes.every(lit) ? fine(0.95, 'Every scene has one light, which is worked out from its background.') : fine(0.8)) : open('This needs the single scenes of the video.');
 
   // ---------- Words on the screen ----------
   const lines = (e.moments ?? []).flatMap((m) => m.words.filter((w) => w.w > 0.12 && w.letters >= 3 && Math.abs(w.x + w.w / 2 - 0.5) < 0.14).map((w) => ({ ...w, at: m.at })));

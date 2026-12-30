@@ -206,6 +206,10 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     assert.deepEqual([moved.way, told.way, both.way], ['manual', 'ai', 'hybrid']);
     assert.ok(moved.there > 80 && both.there > 80 && told.there < 80, JSON.stringify([moved, told, both]));
     assert.ok(both.seconds > 0 && lastTest().stations.tools.facts.clip.seconds > 0, 'how long a clip took stands in the report');
+    // The Autopilot has put a meeting together by itself, in which a thing is picked up and handed over.
+    const { facts: { meeting }, film: seen } = lastTest().stations.own;
+    assert.ok(meeting.grips.length === 2 && meeting.grips[1] > meeting.grips[0] + 1 && meeting.seconds > meeting.grips[1], JSON.stringify(meeting));
+    assert.match(seen.says, /meeting/);
     const { facts } = lastTest().stations.inspect;
     assert.ok(facts.faults.filter((f) => !f.left).length >= 5 && facts.faults.every((f) => f.left || f.found), JSON.stringify(facts.faults));
   } finally {

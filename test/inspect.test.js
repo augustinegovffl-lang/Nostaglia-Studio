@@ -98,6 +98,10 @@ test('faults in the picture and the sound are found, with the moment and the sce
   const drift = video();
   drift.scenes[1].seen = { drift: { colour: 9, light: 2 } };
   assert.equal(stateOf(drift).light, 'found');
+  // Where the light is worked out for the whole scene, only the viewer looks somewhere else.
+  const walks = { ...drift, own: true, scenes: drift.scenes.map((s) => ({ ...s, measured: { moments: 30, found: [], doubles: [] } })) };
+  assert.equal(stateOf(walks).light, 'fine');
+  assert.equal(stateOf({ ...walks, scenes: walks.scenes.map((s) => ({ ...s, measured: null })) }).light, 'found', 'a clip from before was not measured');
 });
 
 test('words on the screen and the voice are measured where they are', () => {
