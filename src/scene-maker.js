@@ -53,11 +53,12 @@ async function sheetOf(project, cast) {
     file = `sheet-${fingerprint(pictures)}.png`;
     if (!fs.existsSync(at(project, file))) await referenceSheet(pictures.map((f) => at(project, f)), at(project, file));
   }
-  return { file, cast: shown.map(({ pictures: p, ...c }) => ({ ...c, views: p.length })) };
+  return { file, of: pictures, cast: shown.map(({ pictures: p, ...c }) => ({ ...c, views: p.length })) };
 }
 
 // What the picture model gets for a scene: a prompt, and a few pictures (limit). The character always comes from the supplied
-// pictures and never from an earlier scene, so it can't change a little more with every scene.
+// pictures and never from an earlier scene, so it can't change a little more with every scene. gets: what each of the pictures is, [{ name, sort, of }],
+// with the files (of) that several of them side by side came from.
 export async function scenePicture(project, scene, currentPicture, limit = 2) {
   const { options } = project;
   const base = baseOf(project, scene);
@@ -66,25 +67,41 @@ export async function scenePicture(project, scene, currentPicture, limit = 2) {
   const sheet = await sheetOf(project, cast);
   const says = calledBy(cast, nameIn);
   const from = [];
-  const add = (file) => from.push(file); // gives its number in the prompt
-  if (base) add(base.crop);
-  if (sheet) sheet.image = add(sheet.file);
+  const gets = [];
+  const add = (file, what) => { gets.push(what); return from.push(file); }; // gives its number in the prompt
+  if (base) add(base.crop, { name: 'Your picture', sort: 'place' });
+  if (sheet) sheet.image = add(sheet.file, { name: sheet.cast.map((c) => c.name).join(' and '), sort: sheet.cast[0].type, of: sheet.of });
   let place = null;
   if (!base && !scene.direct.elsewhere && options.sameLook && from.length < 2) {
     const saved = (project.uses ?? []).find((u) => u.type === 'place')?.pictures[0];
     // The nearest scene before it in the same place that starts from a picture of its own.
     let earlier = null;
+    let whose = '';
     for (let i = project.scenes.indexOf(scene) - 1; i >= 0; i -= 1) {
       const s = project.scenes[i];
       const picture = currentPicture(project, s);
-      if (picture && s.start !== 'follow') earlier = picture.file;
+      if (picture && s.start !== 'follow') [earlier, whose] = [picture.file, `Scene ${i + 1}, for the same place`];
       if (s.direct.elsewhere) break;
     }
     const file = earlier || saved;
-    if (file) place = { image: add(file), saved: !earlier };
+    if (file) place = { image: add(file, { name: whose || (project.uses ?? []).find((u) => u.type === 'place').name, sort: 'place' }), saved: !earlier };
   }
-  const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project)) } : null;
-  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
+  const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project), { name: project.uses.find((u) => u.type === 'style').name, sort: 'style' }) } : null;
+  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from, gets, left: leftOut(project, scene, { base, place, style, cast }) };
+}
+
+// Whoever or whatever the scene names, and no picture shows it to the model: [{ sort, name, file, why }].
+function leftOut(project, scene, { base, place, style, cast }) {
+  const { options } = project;
+  const uses = project.uses ?? [];
+  const text = `${scene.visual} ${scene.motion}`;
+  const left = [];
+  for (const u of uses.filter((x) => !['place', 'style'].includes(x.type) && x.pictures[0] && !cast.includes(x) && (scene.direct.who !== 'nobody' || x.type !== 'character') && nameIn(x.name).test(text))) left.push({ sort: u.type, name: u.name, file: u.pictures[0], why: `The AI copies at most ${VIEWS} characters and things in one scene.` });
+  const land = uses.find((u) => u.type === 'place' && u.pictures[0]);
+  const wanted = land && !base && !scene.direct.elsewhere && options.sameLook;
+  if (wanted && !place) left.push({ sort: 'place', name: land.name, file: land.pictures[0], why: 'The AI engine that is open takes only two pictures at once.' });
+  if (!base && styleOf(project) && !style) left.push({ sort: 'style', name: uses.find((u) => u.type === 'style').name, file: styleOf(project), why: 'The AI engine takes only so many pictures at once, and those of the character and of the place come first.' });
+  return left;
 }
 
 // The current picture once more, with the character as it is in the supplied pictures.

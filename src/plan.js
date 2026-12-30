@@ -10,10 +10,11 @@ import { WAYS } from './ways.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// How many pictures the engine takes at once. One that isn't open yet starts with the newest version of the app's part.
+export const picturesAtOnce = async () => (!(await comfyRunning()) || await canCopyFour() ? REFERENCES : 2);
 export async function describePlan(project) {
   if (project.options.kind !== 'nostalgia') throw fail(400, 'Only Cinematic Gaming Nostalgia has a plan like this.');
-  // An engine that isn't open yet starts with the newest version of the app's part.
-  const limit = !(await comfyRunning()) || await canCopyFour() ? REFERENCES : 2;
+  const limit = await picturesAtOnce();
   const url = (file) => (file ? `/files/${project.id}/media/${file}` : null);
   const show = (r) => ({ role: r.role, name: r.name, by: r.by, file: r.file ?? null, where: r.where, url: r.file && r.file !== 'later' ? url(r.file) : null });
   const asks = new Set(toApprove(project).map((p) => p.name));

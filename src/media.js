@@ -27,17 +27,23 @@ export { addVersion, mediaDir, mediaOf };
 
 // The picture every shot copies the star from: the user's own one for the real life look,
 // otherwise the star redrawn in the chosen style.
-const starKey = (project) => fingerprint('star 1', project.reference.file, project.options.look, project.options.person);
+// What happens with that picture is up to them, see approval/ways.js. Without a word from them the shots of a real life video copy it as it is.
+const starKey = ({ reference, options }) => fingerprint('star 1', reference.file, options.look, options.person, ...(reference.way === 'create' ? ['create', reference.words] : []));
 export const starNeeded = (project) => project.options.kind === 'star' && !isStage(project.options) && !currentStar(project);
 export function currentStar(project) {
   const { reference, star, options } = project;
   if (options.kind !== 'star' || !reference) return null;
-  if (options.look === 'real') return reference;
+  if (reference.way ? reference.way === 'preserve' : options.look === 'real') return reference;
   return star?.key === starKey(project) ? star : null;
 }
-export function setStar(project, file, made) {
-  if (project.star) fs.rmSync(path.join(mediaDir(project.id), project.star.file), { force: true });
-  project.star = { file, key: starKey(made) };
+// The same video as if whoever it is about had been drawn already, see asIfDrawn in assets.js.
+export const asIfStarred = (project) => (starNeeded(project) ? { ...project, star: { file: 'later-star', key: starKey(project) } } : project);
+// words: what the picture AI was told. No shot copies it before somebody has seen it beside their picture. The one they didn't like stays beside it so long.
+export function setStar(project, file, made, words = '') {
+  const { star, reference } = project;
+  const keep = star && reference?.said ? star.file : null;
+  for (const old of [star?.file, star?.before]) if (old && old !== keep) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
+  project.star = { file, key: starKey(made), asks: true, ...(words && { words }), ...(keep && { before: keep }) };
 }
 
 // The clip that a shot carries on from, when both are part of one long take. A picture that is only zoomed has no last frame to use.

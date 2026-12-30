@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox } from './helpers.js';
+import { sandbox, yesTo } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
@@ -31,7 +31,8 @@ async function finished(id) {
   for (const until = Date.now() + 240000; Date.now() < until;) { // five parts take a while when the computer is busy
     const run = await myRun(id);
     if (!['queued', 'running'].includes(run.status)) {
-      if (run.status !== 'done' || !(await get(id)).toApprove.length) return run;
+      if (run.status !== 'done') return run;
+      if (!(await get(id)).toApprove.length) { if (await yesTo(id, call)) continue; return run; } // the first picture beside the originals, see src/approval
       await call('POST', `/api/projects/${id}/parts/approve`, {});
     }
     await new Promise((r) => setTimeout(r, 40));

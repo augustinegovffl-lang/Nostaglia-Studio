@@ -6,6 +6,7 @@
 // whole earlier scene as the example is what put the same cat into a picture twice.
 import fs from 'node:fs';
 import path from 'node:path';
+import { comesFromFile, copiesFile, followWays, isWay, sortOf, SORTS } from './approval/ways.js';
 import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
 import { kindOf } from './living.js';
@@ -29,9 +30,10 @@ const showsPerson = async (file) => (await lookAtPicture(file))?.face !== false;
 
 // ---------- Adding one ----------
 // raw: the uploaded file. Makes what the app needs from it in dir, and returns the asset.
-export async function makeAsset({ kind, name, description, raw, dir }) {
+// sort: what a character is when it is a vehicle, a thing or a piece of clothing, see approval/ways.js.
+export async function makeAsset({ kind, name, description, sort, raw, dir }) {
   const id = newId().slice(0, 8);
-  const asset = { id, kind, name: clean(name, 60) || { image: 'Picture', video: 'Video', character: 'Character' }[kind], ...(kind === 'character' && { description: clean(description, 300) }) };
+  const asset = { id, kind, name: clean(name, 60) || { image: 'Picture', video: 'Video', character: 'Character' }[kind], ...(kind === 'character' && { description: clean(description, 300), ...(sort !== 'character' && SORTS.includes(sort) && { sort }) }) };
   if (!raw) return asset;
   if (kind !== 'video') {
     asset.file = `asset-${id}.png`;
@@ -65,10 +67,10 @@ const filesOf = (a) => [...picturesOf(a), ...(a.kind === 'place' && a.made ? nea
 const drop = (project, files, keep = []) => { for (const file of files) if (!keep.includes(file)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true }); };
 // How somebody or a place looks: the words and the picture. When that changes, what was there before stays beside it, so that somebody can take
 // it back. Whatever was painted from it is right again then.
-const LOOKS = ['description', 'written', 'file', 'person', 'made'];
+const LOOKS = ['description', 'written', 'file', 'person', 'way', 'made'];
 const EARLIER = 4;
 const looksOf = (a) => Object.fromEntries(LOOKS.filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
-const pictureThen = (asset, then, options) => pictureOf({ kind: asset.kind, past: asset.past, ...then }, options);
+const pictureThen = (asset, then, options) => pictureOf({ kind: asset.kind, sort: asset.sort, past: asset.past, ...then }, options);
 // Called before something about it changes. What never became a picture is not worth keeping.
 function keepEarlier(project, asset) {
   if (pictureOf(asset, project.options)) asset.earlier = [structuredClone(looksOf(asset)), ...(asset.earlier ?? [])];
@@ -86,6 +88,7 @@ export function takeEarlier(project, id, file) {
   if (pictureOf(asset, project.options)) asset.earlier.unshift(structuredClone(looksOf(asset)));
   for (const k of LOOKS) delete asset[k];
   Object.assign(asset, then);
+  if (asset.made) delete asset.made.asks; // somebody has looked at it and wants exactly this one
   drop(project, files, filesOf(asset));
   return asset;
 }
@@ -94,11 +97,12 @@ export function needAsset(project, id) {
   if (!asset) throw fail(404, 'That file no longer exists.');
   return asset;
 }
-export function changeAsset(project, id, { name, description, use }) {
+export function changeAsset(project, id, { name, description, use, sort }) {
   const asset = needAsset(project, id);
+  if (sort !== undefined && asset.kind === 'character' && SORTS.includes(sort) && sort !== 'place') { if (sort === 'character') delete asset.sort; else asset.sort = sort; }
   if (name !== undefined) asset.name = clean(name, 60) || asset.name;
   if (description !== undefined && ['character', 'place'].includes(asset.kind) && clean(description, 300) !== asset.description) {
-    if (!asset.file) keepEarlier(project, asset);
+    if (!comesFromFile(asset)) keepEarlier(project, asset);
     asset.description = clean(description, 300);
   }
   if (use !== undefined && ['image', 'video'].includes(asset.kind)) {
@@ -126,12 +130,25 @@ export async function setOwnPicture(project, id, file) {
     const now = needAsset(fresh, id);
     keepEarlier(fresh, now);
     const files = filesOf(now);
-    delete now.made;
-    delete now.written;
+    for (const k of ['made', 'written', 'way']) delete now[k];
     Object.assign(now, { file, person });
+    if (now.kind === 'place') now.way = 'preserve'; // until 2026-12-30 a picture of a place was kept here, but no scene ever copied it
+    followWays(fresh, now);
     drop(project, files, filesOf(now));
     return now;
   };
+}
+// Somebody chose what happens with their own picture, see approval/ways.js. words: what somebody or something new looks like, when their picture stays out.
+export function setWay(project, id, way, words = '') {
+  const asset = needAsset(project, id);
+  if (!asset.file || !['character', 'place'].includes(asset.kind) || !isWay(way)) throw fail(400, 'Choose Preserve, Adapt or Create for a picture of your own.');
+  const looks = clean(words, 300) || asset.description || '';
+  if (way === 'create' && !looks) throw fail(400, `Write what ${asset.name} looks like then.`);
+  if (way !== 'preserve' && asset.way !== way) keepEarlier(project, asset);
+  if (way === 'create') asset.description = looks;
+  if (way === 'preserve') asset.person = false; // they have said that nobody in it is real
+  asset.way = way;
+  return asset;
 }
 // How many of them somebody brought. Who the story brings along doesn't count against that.
 export const broughtAssets = (project) => (project.assets ?? []).filter((a) => !a.written).length;
@@ -152,7 +169,8 @@ export function copyAssets(assets, from, to) {
   fs.mkdirSync(to, { recursive: true });
   // Who only belongs to one story isn't kept for the next one.
   return assets.filter((a) => !a.written).map((asset) => {
-    const { made, earlier, ...copy } = asset; // drawn again for the new video's style
+    const { made, earlier, ...copy } = asset; // drawn again when the new video has another style
+    if (made && comesFromFile(asset) && !made.asks) copy.made = made; // somebody has said yes to it, so it stays the same one
     for (const file of filesOf(copy)) fs.copyFileSync(path.join(from, file), path.join(to, file));
     return structuredClone(copy);
   });
@@ -173,8 +191,18 @@ function inShot(project, scene, kind = 'character') {
 // A photo of a real person is redrawn once as a made character, in the style of the video or as an animated film. Who was written is
 // drawn from the description, in the style of the video.
 const madeLook = (options) => (isDrawn(options) ? options.look : PERSON_LOOK);
-const madeKey = (asset, options) => (asset.file ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? '', ...(asset.past && options.year ? [options.year] : [])));
-const pictureOf = (asset, options) => (asset.file && !asset.person ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
+const madeKey = (asset, options) => (!comesFromFile(asset) ? fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? '', ...(asset.past && options.year ? [options.year] : []))
+  : asset.person ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('adapted 1', asset.file, sortOf(asset), options.look, options.style ?? ''));
+// The same video as if everybody and every place that is still to be drawn had been drawn: their pictures are called 'later-' and the id. So the app can say
+// what a scene will get before anything is made, see whatGoesIn in approval/index.js.
+export const asIfDrawn = (project) => ({ ...project, assets: (project.assets ?? []).map((a) => (['character', 'place'].includes(a.kind) && isDrawnHere(a) && !pictureOf(a, project.options) ? { ...a, made: { file: `later-${a.id}`, key: madeKey(a, project.options) } } : a)) });
+export const pictureOf = (asset, options) => (copiesFile(asset) ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
+// Somebody's own picture that may show a real person. What happens with it, only they can say, so nothing is drawn from it before that.
+export const needsWay = (asset, options) => asset.kind === 'character' && !!asset.file && !asset.way && asset.person === true && !pictureOf(asset, options);
+export const isInShot = (project, scene, asset) => inShot(project, scene, asset.kind).includes(asset);
+// Everybody and every place of a scene that somebody brought a picture of, and the picture that sets the style.
+export const broughtInto = (project, scene) => [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => a.file);
+export const styleAsset = (project) => project.assets?.find((a) => a.use) ?? null;
 // The picture that the scenes copy somebody from. Undefined while there is none.
 export function modelOf(project, name) {
   const asset = project.assets?.find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase());
@@ -185,19 +213,32 @@ export function modelOf(project, name) {
 // scene" nothing is drawn first. A crowd has none: ten people side by side would be tiny in it, and every scene paints them from their words.
 const hasPicture = (a) => !!a.description && !(a.kind === 'character' && isCrowd(a.name, a.description));
 const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && hasPicture(a)));
-export const toRedraw = (project, scene) => [...inShot(project, scene).filter((a) => a.file), ...onlyTold(project, scene)].find((a) => !pictureOf(a, project.options));
+export const allToRedraw = (project, scene) => [...[...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => a.file), ...onlyTold(project, scene)].filter((a) => !pictureOf(a, project.options));
+export const toRedraw = (project, scene) => allToRedraw(project, scene)[0];
 // Whether the app draws the picture that the scenes copy from, so that it can draw another one.
-export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? asset.person === true : hasPicture(asset));
+export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? !copiesFile(asset) : hasPicture(asset));
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
-// description: how they look now, when only one thing in the picture was changed.
-export function setRedrawn(project, id, file, options, description = null) {
+// description: how they look now, when only one thing in the picture was changed. asks: no scene uses it before somebody has seen it and said yes.
+export function setRedrawn(project, id, file, options, description = null, { asks = false, words = '' } = {}) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) return drop(project, [file]);
   keepEarlier(project, asset);
   const files = filesOf(asset);
   if (description) asset.description = clean(description, 300);
-  asset.made = { file, key: madeKey(asset, options) };
+  asset.made = { file, key: madeKey(asset, options), ...(asks && { asks: true, ...(words && { words }) }) };
   drop(project, files, filesOf(asset));
+  return asset;
+}
+// What somebody said to a picture that was drawn for them. Without a yes it is put aside, where they can still take it back.
+export function answerMade(project, id, yes) {
+  const asset = needAsset(project, id);
+  if (yes) {
+    delete asset.made.asks;
+    asset.made.yes = new Date().toISOString();
+    return asset;
+  }
+  keepEarlier(project, asset);
+  delete asset.made;
   return asset;
 }
 // The clean picture that the scenes copy now, to change something in it. Null when there is none yet, or when it isn't the app's own.
@@ -254,7 +295,9 @@ export function assetsKey(project, scene) {
   const cast = inShot(project, scene);
   const places = inShot(project, scene, 'place');
   const style = styleOf(project);
-  return cast.length || style || places.length ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options), ...(a.made && !a.file ? [a.made.file] : [])]), style, ...(places.length ? [places.map((a) => [a.name, a.description, a.made?.file])] : [])) : null;
+  // Only a way that somebody has chosen changes it, so whatever was painted before there were ways stays as it is.
+  const how = (a) => (a.way === 'adapt' || a.way === 'create' ? [a.way, a.made?.file] : a.kind === 'place' && a.way ? [a.way, a.file] : []);
+  return cast.length || style || places.length ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options), ...(a.made && !a.file ? [a.made.file] : []), ...how(a)]), style, ...(places.length ? [places.map((a) => [a.name, a.description, a.made?.file, ...how(a)])] : [])) : null;
 }
 
 // The closer part of a place, where somebody stands: the lower middle. And one that is closer still, where a hand reaches for something that
@@ -301,26 +344,30 @@ export function referencesFor(project, scene, other, limit = 2) {
   const near = size === 'close' && mine && there.some((t) => !SURFACE.test(whatIs(t.what))) ? 'closer'
     : (size === 'medium' && cast.some((a) => !framed(a))) || (['medium', 'close'].includes(size) && (mine || there.length)) ? 'near' : '';
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
+  const mineIn = (a) => comesFromFile(a); // somebody's own picture, or one that was drawn from it
+  const about = (a, more) => ({ asset: a.id, name: a.name, sort: sortOf(a), ...more });
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
+      ...about(a),
       file: pictureOf(a, project.options),
       says: (n) => (framed(a) ? `Image ${n} shows ${a.name} as in the ${framed(a)}: in the new picture ${a.name} is small and flat, inside the edges of that ${framed(a)}, with the same face, hair and clothes as in image ${n}.`
-        : !a.file
+        : !mineIn(a)
         ? `Image ${n} shows ${a.name}${howManyAre(a.name, a.description) ? `. They are in the new picture just once, ${count(a, n)}, each` : ` alone. There is exactly one ${bare(a.name)} in the new picture,`} with the same face, colours, markings, clothes and proportions as in image ${n}.`
         : `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`),
     })),
-    ...places.filter((a) => a.made).map((a) => ({
+    ...places.filter((a) => a.file || a.made).map((a) => ({
+      ...about(a),
       file: pictureOf(a, project.options),
       near,
       says: (n) => (near
         ? `Image ${n} shows the place, ${a.name}, from close by, while nobody is there. Keep its things, colours and light, and stay as close as in image ${n}.`
         : `Image ${n} shows the place, ${a.name}, while nobody is there. Keep its things, colours and light, but see it from the distance that is described here.`),
     })),
-    ...(style ? [{ file: style, says: (n) => `Use image ${n} only as the reference for the art style, the light and the colours. Leave out the people and things in image ${n}.` }] : []),
+    ...(style ? [{ ...about(styleAsset(project)), file: style, says: (n) => `Use image ${n} only as the reference for the art style, the light and the colours. Leave out the people and things in image ${n}.` }] : []),
     ...(other && !other.first ? [other] : []),
   ].filter((r) => r.file);
   if (other?.first) wanted.unshift(other);
-  wanted.splice(limit);
+  const left = wanted.splice(limit); // more than the engine takes
   const told = [...cast, ...places].filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
   // What lies in the picture of a place and is in somebody's hand now would be there twice.
   // Of blankets there are many in a blanket fort, also while somebody lifts one of them.
@@ -331,6 +378,8 @@ export function referencesFor(project, scene, other, limit = 2) {
   return {
     files: wanted.map((r) => r.file),
     near: wanted.map((r) => r.near ?? ''),
+    refs: wanted.map(({ asset = null, name = null, sort = null, file, near: cut = '', says }, i) => ({ asset, name, sort, file, near: cut, says: says(i + 1) })), // what each of them is
+    left: left.map(({ asset = null, name = null, sort = null, file }) => ({ asset, name, sort, file })),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, ...once, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),
   };
 }

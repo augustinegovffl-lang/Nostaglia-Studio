@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox } from './helpers.js';
+import { agree, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools, shotsAnswer } from './fake-ai.js';
 
 const dir = sandbox();
@@ -125,6 +125,7 @@ test('characters and a style picture reach only the shots of their own video', a
   await call('POST', `/api/projects/${id}/runs`, { kind: 'write', then: 'pictures' });
   const run = await finished(id);
   assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(await agree(id, { call, finished }), ['way', 'redraw', 'look', 'look', 'look'], 'how the picture may be used, what was drawn from it, and every shot with Rex');
   const jobs = comfy.log.slice(from).map(promptOf);
   assert.equal(jobs.length, 7, 'Rex redrawn, Mo and the shop drawn alone, and four pictures');
   assert.match(jobs[0].prompt, /^Turn the person in image 1 into an original made character/);

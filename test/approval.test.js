@@ -183,6 +183,28 @@ test('whoever can hardly be seen is named, and what the picture leaves out is no
   assert.ok(moments[1].at > 1.5, `${moments[1].at} s`);
 });
 
+test('a place that an AI has painted once more from another spot belongs to the yes, and so does where the eyes begin', { skip: noBrowser }, async () => {
+  const id = await video([who.elias]);
+  const p = getProject(id);
+  const [scene] = p.scenes;
+  const was = lookKey(p, scene);
+  Object.assign(scene.composite, { seconds: 4, camera: { kind: 'walk', go: 3 } });
+  const walks = lookKey(p, scene);
+  assert.equal(walks, was, 'how somebody walks is not part of the picture');
+  const { viewKey } = await import('../public/composite/nearer.js');
+  scene.composite.background.nearer = [{ file: 'nearer-a1.png', x: 0, y: 0, z: 2, yaw: 0, pitch: -10, fov: 84, width: 832, height: 1472, of: viewKey(scene.composite) }];
+  assert.notEqual(lookKey(p, scene), walks, 'nobody has seen that painting yet');
+  const [place] = (await whatGoesIn(p, scene.id)).pieces;
+  assert.deepEqual([place.made, place.way, place.sent.map((x) => x.name)], ['generated', 'preserve', ['Hill', 'From another spot, 1']]);
+  assert.match(place.says.join(' '), /one more picture of the same place is used, which an AI has newly painted after this one/);
+  const { moments } = momentsOf(planOf(p, scene.composite));
+  assert.deepEqual([moments.length, moments[1].anew, moments[1].at > 1], [2, true, true], 'it is shown where the viewer comes there');
+  // The movement test leads the eyes along a way.
+  const led = (first, last) => { const at = structuredClone(scene); at.composite.camera = { kind: 'led', eyes: [[0, 0, 0, first, 0, 0], [0, 0, 1, last, 0, 0]] }; return at; };
+  assert.equal(lookKey(p, led(0, 10)), lookKey(p, led(0, 40)));
+  assert.notEqual(lookKey(p, led(0, 10)), lookKey(p, led(8, 10)));
+  assert.equal((await whatGoesIn({ ...p, scenes: [led(0, 10)] }, scene.id)).pieces.at(-1).name, 'Your hands and legs');
+});
 test('what an AI has painted, and what the app has put together out of two pictures, says so', { skip: noBrowser }, async () => {
   const id = await video([who.elias, who.lamp]);
   const p = getProject(id);

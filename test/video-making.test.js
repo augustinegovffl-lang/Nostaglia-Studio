@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox } from './helpers.js';
+import { agree, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools, shotsAnswer } from './fake-ai.js';
 
 const dir = sandbox();
@@ -201,6 +201,8 @@ test('somebody in a picture becomes the star of a whole video', async () => {
   assert.equal(sent.options.person, true);
   assert.equal(sent.options.look, 'film3d');
   await call('POST', `/api/projects/${body.id}/runs`, { kind: 'write', then: 'video', count: 9 });
+  assert.equal((await finished(body.id)).status, 'done');
+  assert.deepEqual([...new Set(await agree(body.id, { call, finished }))], ['way', 'redraw', 'look'], 'nothing is drawn, copied or filmed without a yes');
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   const p = await get(body.id);

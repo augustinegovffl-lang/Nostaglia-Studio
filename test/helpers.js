@@ -34,12 +34,32 @@ export async function madeAll(...modes) {
 }
 
 // Says yes to everything that waits for it in a video, as somebody does on its page after they have seen it beside their originals. Gives how many there were.
-export async function sayYes(id) {
+// way: what happens with a picture that may show a real person, see src/approval/ways.js.
+export async function sayYes(id, { way = 'adapt' } = {}) {
   const { getProject, saveProject } = await import('../src/storage.js');
   const { answerAsk, asksOf } = await import('../src/approval/index.js');
   const project = getProject(id);
   const open = asksOf(project);
-  for (const ask of open) answerAsk(project, ask.id, { answer: 'yes' });
+  for (const ask of open) answerAsk(project, ask.id, { answer: ask.choices.includes('yes') ? 'yes' : way });
   if (open.length) saveProject(project);
   return open.length;
+}
+// The same over the addresses of the app, one answer after the other, until nothing waits any more. The last one starts whatever waited for it.
+// finished(id): waits until nothing is made in that video. Gives what the questions were about, in their order.
+export async function agree(id, { call, finished, way = 'adapt' }) {
+  const asked = [];
+  for (;;) {
+    const { body: { asks: [ask] } } = await call('GET', `/api/projects/${id}`);
+    if (!ask) return asked;
+    asked.push(ask.about);
+    const { status, body } = await call('POST', `/api/projects/${id}/approval/${ask.id}`, { answer: ask.choices.includes('yes') ? 'yes' : way });
+    if (status !== 200) throw new Error(body.error);
+    await finished(id);
+  }
+}
+// For tests whose film goes on by itself after every yes. Gives whether anything waited for one.
+export async function yesTo(id, call, way = 'adapt') {
+  const { body: { asks } } = await call('GET', `/api/projects/${id}`);
+  for (const ask of asks) await call('POST', `/api/projects/${id}/approval/${ask.id}`, { answer: ask.choices.includes('yes') ? 'yes' : way });
+  return asks.length > 0;
 }
