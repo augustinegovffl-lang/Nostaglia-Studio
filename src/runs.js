@@ -2239,7 +2239,8 @@ async function composeScene(run, sceneId) {
   change(run, (p) => {
     const now = p.scenes.find((s) => s.id === sceneId);
     // It is kept with exactly what it was made of, also when somebody has moved something meanwhile. Then it is one of the versions.
-    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), createdAt: new Date().toISOString() }, neededFiles(p));
+    // same: its pictures end where that clip ends, also when an older version of the app has drawn them, see endOf in src/composite/begins.js.
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
   // Somebody has chosen the film of the video AI for this scene, and only the sound is another one now. So that goes under the film too, and it stays chosen.
