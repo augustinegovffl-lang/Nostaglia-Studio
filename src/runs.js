@@ -11,7 +11,8 @@ import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
-import { cleanPicture, cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
+import { whatIs } from './production/words.js';
+import { cleanPicture, cutNear, isDrawnHere, needAsset, pictureBefore, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -409,7 +410,7 @@ async function work(run) {
   if (run.kind === 'meeting') return meet(run);
   if (run.kind === 'sizes') return trySizes(run);
   if (run.kind === 'look') return lookCloser(run);
-  if (run.kind === 'sheet') return redrawCharacter(run, needAsset(store.getProject(run.projectId), run.sceneId));
+  if (run.kind === 'sheet') return redrawCharacter(run, needAsset(store.getProject(run.projectId), run.sceneId), { wish: run.instruction, spots: run.spots, anew: true });
   if (run.kind === 'star') return makeStar(run);
   if (run.kind === 'voice') {
     await speak(run);
@@ -555,7 +556,12 @@ async function fix(run) {
     const { project, said } = look(id) ?? {};
     if (!said?.steps.includes('sheet')) continue;
     const asset = project.assets?.find((a) => a.id === said.cause.asset);
-    if (asset && !drawn.has(asset.id)) { drawn.add(asset.id); await redrawCharacter(run, asset); }
+    if (asset && !drawn.has(asset.id)) {
+      drawn.add(asset.id);
+      // What a person wrote about these scenes is put right in it. Without a word about it, it is painted from its description once more.
+      const notes = ids.map((x) => look(x)?.said).filter((r) => r?.steps.includes('sheet') && r.cause.asset === asset.id && !r.by).map((r) => r.note?.trim()).filter(Boolean);
+      await redrawCharacter(run, asset, { wish: [...new Set(notes)].join(' ').slice(0, 500), anew: true });
+    }
     done(id, 'sheet');
   }
   // All pictures before the first clip, because the picture model and the video model don't fit into the memory together.
@@ -1070,18 +1076,19 @@ async function makeStar(run) {
 }
 
 // A photo of a real person among the added characters becomes a made character first, once. Who or where a story is about is drawn from
-// the description, alone, so that every scene can copy it. When somebody says what should be different in that picture, or draws over what
-// should go away, only that is changed in it, and the rest of it stays.
-async function redrawCharacter(run, asset) {
+// the description, alone, so that every scene can copy it. wish: what should be different in the picture that is there, or spots: what somebody
+// drew over in it. Only that is changed then, and the rest of it stays. anew: a whole new one is wanted, also when the one from before would fit.
+async function redrawCharacter(run, asset, { wish: said = '', spots = null, anew = false } = {}) {
   const file = `${asset.kind}-${asset.id}-${Date.now()}.png`;
   let options;
   let job;
-  // A run for the picture of a scene can have a wish too, and that one is not about the clean picture.
-  const now = run.kind === 'sheet' && (run.instruction || run.spots) ? cleanPicture(asset, store.getProject(run.projectId).options) : null;
-  const wish = now ? run.instruction.trim().replace(/[^.!?]$/, '$&.') : '';
+  const { options: chosen } = store.getProject(run.projectId);
+  const now = said.trim() || spots ? cleanPicture(asset, chosen) : null;
+  const wish = now ? said.trim().replace(/[^.!?]$/, '$&.') : '';
+  const before = now || anew ? null : pictureBefore(asset, chosen); // somebody changed the words by hand
   let looks = null; // how they look then
-  let order = null;
-  if (now && run.spots) looks = wish && addLooks(asset.description, wish);
+  let order = before && `The ${whatIs(before.description)} is ${asset.description.replace(/^(An?|The) /, (w) => w.toLowerCase())}`;
+  if (now && spots) looks = wish && addLooks(asset.description, wish);
   else if (now) {
     run.step = `Thinking about how ${asset.name} looks then`;
     const right = await oneThing(asset.description, wish, [], (stop) => { run.kill = stop; }, changeLooks);
@@ -1092,9 +1099,10 @@ async function redrawCharacter(run, asset) {
   await generate(run, async () => {
     const project = store.getProject(run.projectId);
     ({ options } = project);
-    if (now) {
-      const image = await (run.spots ? uploadCovered(project, now, run.spots) : uploadFrom(project, now));
-      job = { ...pictureGraph({ prompt: run.spots ? wipePrompt(wish, wish ? whereIs(run.spots) : '') : touchPrompt(order), images: [image], seed: newSeed() }), from: [now], ...(run.spots && { spots: run.spots }) };
+    const from = now ?? before?.file;
+    if (from) {
+      const image = await (spots ? uploadCovered(project, from, spots) : uploadFrom(project, from));
+      job = { ...pictureGraph({ prompt: spots ? wipePrompt(wish, wish ? whereIs(spots) : '') : touchPrompt(order), images: [image], seed: newSeed() }), from: [from], ...(spots && { spots }) };
       return { label: `Changing the picture of ${asset.name}`, job };
     }
     const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };

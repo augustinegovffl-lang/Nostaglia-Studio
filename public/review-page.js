@@ -8,7 +8,8 @@ import { isTooMuch } from './spots.js';
 
 // What is made again because of the likely reason, see src/repair.js.
 const AFTER = {
-  sheet: 'a new clean picture of them, and then this scene again', words: 'the scene is planned again, and then made again',
+  sheet: 'a new clean picture of them, and then this scene again', clean: 'what you wrote is changed in the clean picture of them, and then this scene is made again',
+  words: 'the scene is planned again, and then made again',
   touch: 'only that is changed in the picture, and then it moves again', picture: 'a new picture, and then it moves again',
   clip: 'only the clip is filmed again, with the same picture', voice: 'only the line is said again', cut: 'only the editing changes',
 };
@@ -236,7 +237,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     ];
     if (s.state === 'wrong') return [
       el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : `${who(s)} noted: ` }), noted(s)]),
-      s.cause ? el('p', { class: 'hint' }, [...(s.over === undefined ? [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} `] : []), `What happens next: ${s.over === undefined ? AFTER[s.cause.step] : 'only what you drew over is painted again, and then it moves again. Everything else in the picture stays exactly the same'}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
+      s.cause ? el('p', { class: 'hint' }, [...(s.over === undefined ? [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} `] : []), `What happens next: ${s.over === undefined ? AFTER[s.cause.step === 'sheet' && s.note && !s.by ? 'clean' : s.cause.step] : 'only what you drew over is painted again, and then it moves again. Everything else in the picture stays exactly the same'}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
       s.working ? null : el('div', { class: 'row' }, [open('Change the note'), el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
       s.working ? null : other(s),
     ];

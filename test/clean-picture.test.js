@@ -131,6 +131,47 @@ test('what was there before stays, but not for ever', () => {
   assert.deepEqual(fs.readdirSync(media), []);
 });
 
+test('words that somebody changes by hand are changed in the picture from before, as long as it is still the same one', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { id } = (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'pictures' })).body;
+  const old = otto(await finished(id));
+  const first = async (description) => {
+    assert.equal((await call('PUT', `/api/projects/${id}/assets/${old.id}`, { description })).status, 200);
+    comfy.log.length = 0;
+    comfy.uploads.clear();
+    const p = await does(id, { kind: 'pictures' });
+    assert.equal(comfy.log.length, 5, 'he comes first, and then the four scenes');
+    const nodes = Object.values(comfy.log[0]);
+    return { p, prompt: nodes.find((n) => n.inputs.prompt).inputs.prompt, copies: nodes.filter((n) => n.class_type === 'LoadImage').length };
+  };
+  const green = await first('a tiny green snail with a cracked yellow shell and a green scarf');
+  assert.match(green.prompt, /^Image 1 is a frame of a film\. Keep the whole picture .* Change only one thing in it: The tiny green snail is a tiny green snail with a cracked yellow shell and a green scarf\./);
+  assert.deepEqual([green.copies, otto(green.p).earlier], [1, [old.url]]);
+  const dog = await first('a big brown dog with a green scarf');
+  assert.doesNotMatch(dog.prompt, /Image 1|snail/);
+  assert.deepEqual([dog.copies, otto(dog.p).earlier.length], [0, 2]);
+});
+
+test('when two scenes have the same thing against somebody, what was written about it is changed in the clean picture that both copy', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { id } = (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'pictures' })).body;
+  let p = await finished(id);
+  const old = otto(p);
+  const note = 'he should have a red cap';
+  for (const n of [0, 2]) {
+    const said = await call('POST', `/api/projects/${id}/review`, { sceneId: p.scenes[n].id, state: 'wrong', mistakes: ['look'], note });
+    assert.equal(said.status, 200, said.body.error);
+  }
+  tools.setAnswer('Order: The snail wears a red cap.\n{"looks": "a tiny green snail with a cracked yellow shell and a red cap", "visual": "Otto sits on the hill with a red cap."}');
+  comfy.log.length = 0;
+  p = await does(id, { kind: 'fix' });
+  const orders = comfy.log.map((job) => Object.values(job).find((n) => n.inputs.prompt).inputs.prompt);
+  assert.match(orders[0], /^Image 1 is a frame of a film\. .* Change only one thing in it: The snail wears a red cap\./);
+  assert.equal(orders.filter((o) => /Change only one thing/.test(o)).length, 1, 'the scenes copy it, so they are painted anew');
+  assert.equal(getProject(id).assets.find((a) => a.name === 'Otto').description, 'a tiny green snail with a cracked yellow shell and a red cap');
+  assert.deepEqual([otto(p).earlier, p.review.scenes[0].state, getProject(id).review[p.scenes[0].id].cause.step], [[old.url], 'again', 'sheet']);
+});
+
 test('the words for how somebody looks keep who it is', async () => {
   const free = (answer) => ({ there: true, ask: async () => answer });
   const old = 'a thin old man with a full white beard and round glasses';

@@ -202,6 +202,13 @@ export function setRedrawn(project, id, file, options, description = null) {
 }
 // The clean picture that the scenes copy now, to change something in it. Null when there is none yet, or when it isn't the app's own.
 export const cleanPicture = (asset, options) => (isDrawnHere(asset) && asset.made ? pictureOf(asset, options) : null);
+// Somebody changed the words by hand, and they still describe the same one: the clean picture from before, { file, description }. What the words say
+// now is changed in it, so that the face stays. Null when a whole new picture is needed.
+export function pictureBefore(asset, options) {
+  const [last] = asset.file || pictureOf(asset, options) ? [] : earlierLooks(asset, options);
+  const who = (looks) => wordsIn(whatIs(looks)).at(-1);
+  return last && who(last.description) === who(asset.description) ? last : null;
+}
 // Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
 const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
 // "A small wooden sailboat, blue paint peeling" as a place came out like a toy on a table, until the words said where it is.
