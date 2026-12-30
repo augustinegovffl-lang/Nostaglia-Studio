@@ -24,6 +24,7 @@ import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
+import { pointsIn } from './shrink.js';
 import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
 import { ROOM, wheelsApart } from './wheels.js';
@@ -391,10 +392,7 @@ const windOf = ({ background }) => (background.kind === 'picture' ? background.w
 function littleOf(picture) {
   const w = Math.min(LEAVES, picture.width);
   const h = Math.max(2, Math.round((w * picture.height) / picture.width));
-  const pen = canvasOf(w, h).getContext('2d', { willReadFrequently: true });
-  pen.imageSmoothingQuality = 'high';
-  pen.drawImage(picture, 0, 0, w, h);
-  return pen.getImageData(0, 0, w, h);
+  return pointsIn(picture, w, h);
 }
 // How much the wind moves each point of a picture, see wind.js. line: where its horizon lies, in parts of its height.
 function leavesIn(picture, line, kinds) {
@@ -433,20 +431,6 @@ function cutOut(image, [x, y, w, h], most) {
   pen.imageSmoothingQuality = 'high';
   pen.drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
   return canvas;
-}
-
-// The points of a small copy. It gets smaller by half at a time, because Safari's engine takes only a few points of a picture that is drawn much smaller at once:
-// the copy would be jagged there, and not the same as in another browser.
-function littleCopy(canvas, most) {
-  for (let now = canvas; ;) {
-    const by = Math.min(1, Math.max(0.5, most / Math.max(now.width, now.height)));
-    const next = canvasOf(now.width * by, now.height * by);
-    const pen = next.getContext('2d', { willReadFrequently: true });
-    pen.imageSmoothingQuality = 'high';
-    pen.drawImage(now, 0, 0, next.width, next.height);
-    if (Math.max(next.width, next.height) <= most) return pen.getImageData(0, 0, next.width, next.height);
-    now = next;
-  }
 }
 
 // What stands in front is also painted on the background behind it. As soon as the viewer moves, it would be seen twice, so there the background goes
@@ -619,11 +603,8 @@ export async function createComposition(canvas, { width, height, clear = false }
       const data = new Uint8Array(w * h * list.length);
       for (const [i, n] of list.entries()) {
         const picture = await loadPicture(n.front.url);
-        const pen = canvasOf(w, h).getContext('2d', { willReadFrequently: true });
-        pen.imageSmoothingQuality = 'high';
-        pen.drawImage(picture, 0, 0, w, h);
+        const seen = pointsIn(picture, w, h).data;
         picture.close?.();
-        const seen = pen.getImageData(0, 0, w, h).data;
         for (let k = 0; k < w * h; k += 1) data[i * w * h + k] = seen[k * 4];
       }
       masks.stack = Object.assign(new THREE.DataArrayTexture(data, w, h, list.length), { format: THREE.RedFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, unpackAlignment: 1, needsUpdate: true });
@@ -697,11 +678,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   function smallOf(picture) {
     const [x, y, w, h] = shared.crop.value.toArray();
     const { width: pw, height: ph } = picture;
-    const small = canvasOf(48, Math.round((48 * height) / width));
-    const pen = small.getContext('2d', { willReadFrequently: true });
-    pen.imageSmoothingQuality = 'high';
-    pen.drawImage(picture, x * pw, y * ph, w * pw, h * ph, 0, 0, small.width, small.height);
-    return pen.getImageData(0, 0, small.width, small.height);
+    return pointsIn(picture, 48, (48 * height) / width, [x * pw, y * ph, w * pw, h * ph]);
   }
   function readBackground() {
     const [x, y, w, h] = shared.crop.value.toArray();
@@ -828,7 +805,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     drawAboard(a, { vehicle: ride, rider: who }, joined, points);
     b.imageSmoothingQuality = 'high';
     b.drawImage(image, (x / W) * points.width, (y / H) * points.height, (w / W) * points.width, (h / H) * points.height);
-    const [p, q] = [a, b].map((pen) => littleCopy(pen.canvas, 160));
+    const [p, q] = [a, b].map(({ canvas: { width: w, height: h }, canvas }) => { const s = Math.min(1, 160 / Math.max(w, h)); return pointsIn(canvas, w * s, h * s); });
     // The same two files give 0, also when another browser has put them together. What somebody changes in one of them is at least one of a few hundred points.
     return unlike(p.data, q.data, p.width, p.height) < 0.002;
   }
@@ -862,10 +839,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // A small copy of its transparency, to find out what somebody has clicked on.
   function alphaOf(image) {
     const s = 96 / Math.max(image.width, image.height);
-    const small = canvasOf(image.width * s, image.height * s);
-    const pen = small.getContext('2d', { willReadFrequently: true });
-    pen.drawImage(image, 0, 0, small.width, small.height);
-    return pen.getImageData(0, 0, small.width, small.height);
+    return pointsIn(image, image.width * s, image.height * s);
   }
   function drop(had) {
     had?.texture?.dispose();

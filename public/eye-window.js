@@ -4,6 +4,7 @@
 import { createComposition } from './composite/engine.js';
 import { boxOf, cleanEyes, MOST_EYES } from './composite/eyes.js';
 import { clamp, focal } from './composite/moves.js';
+import { pointsIn } from './composite/shrink.js';
 import { el } from './dom.js';
 
 const LONGEST = 3200; // points of the longer side in which the eyes are looked for
@@ -192,11 +193,7 @@ export function eyeWindow({ asset, name = asset.name }) {
       image.src = url;
       await image.decode();
       const s = Math.min(1, LONGEST / Math.max(image.naturalWidth, image.naturalHeight));
-      const small = el('canvas', { width: Math.max(1, Math.round(image.naturalWidth * s)), height: Math.max(1, Math.round(image.naturalHeight * s)) });
-      const pen = small.getContext('2d', { willReadFrequently: true });
-      pen.imageSmoothingQuality = 'high';
-      pen.drawImage(image, 0, 0, small.width, small.height);
-      return { findEye, pixels: pen.getImageData(0, 0, small.width, small.height) };
+      return { findEye, pixels: pointsIn(image, image.naturalWidth * s, image.naturalHeight * s) };
     })();
     return finder;
   }
