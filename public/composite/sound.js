@@ -83,7 +83,7 @@ const START = 0.9; // seconds from the engine that is turned on to the wheels th
 const RUNS = 0.5; // seconds after which it runs
 const idle = 0.82;
 const TYRES = -1; // dB, beside the engine at 2
-const FADES = 4.5; // seconds in which an engine fades away behind the top of a hill, until only the wind is left
+const FADES = 3.4; // seconds in which an engine fades away behind the top of a hill. The empty place is seen for a little longer, with only the wind in it
 // When an engine is heard: { from, to, starts }. starts: the moment at which it is turned on, when it stood there before.
 export function engineOf(thing, asset, seconds) {
   if (thing.sound === false) return null;

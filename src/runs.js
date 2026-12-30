@@ -59,7 +59,7 @@ import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, 
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
 import { asksBefore, keepMeasured, measureOpen } from './approval/index.js';
-import { isMeeting } from './approval/moments.js';
+import { isMeeting, mayMove } from './approval/moments.js';
 import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
 import { isPainted, pausesFor, STAR, stayOut } from './approval/painted.js';
 import { asksAfter, orderDone, orders, starNeedsWay } from './approval/redraw.js';
@@ -1917,7 +1917,9 @@ async function meet(run) {
   if (step === 'paint' || step.startsWith('again-')) {
     const again = step.startsWith('again-') ? step.slice(6) : null;
     let painted = 0;
-    await paintMeeting({ ...tools, again, limit: () => engineLimit(run), paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
+    // First they see the five beside their own pictures. Laying them onto the moving film then starts by itself after their last yes.
+    const moves = () => mayMove(look()) || (change(run, (p) => { p.waiting ??= { kind: 'meeting', sceneId: 'paint', tries: run.tries, for: 'yes' }; }), false);
+    await paintMeeting({ ...tools, again, limit: () => engineLimit(run), mayMove: moves, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
       // After the last one they are laid onto the 3D stage, which is a step of its own.
       next: (left, id) => { Object.assign(run, { part: 0, done: painted, total: painted + left + 1, workingOn: id && { sceneId: id, what: 'picture' }, secondsLeft: null }); painted += 1; if (id) estimatePictures(run, left); } });
     return;

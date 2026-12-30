@@ -979,7 +979,7 @@ dialog#meet { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; }
 .story-steps .now .story-n { border-color: var(--accent); background: var(--accent); color: #000; }
 .story-steps .done .story-n { border-color: var(--accent); color: var(--accent); }
 dialog.large-picture { width: fit-content; max-width: 96vw; max-height: 96vh; padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: #000; }
-dialog.large-picture img { display: block; width: auto; height: min(calc(96vh - 5.5rem), 1920px); max-width: 92vw; object-fit: contain; border-radius: 6px; }
+dialog.large-picture img { display: block; margin: 0 auto; width: auto; height: min(calc(96vh - 5.5rem), 1920px); max-width: 92vw; object-fit: contain; border-radius: 6px; }
 dialog.large-picture .row { margin-top: 0.7rem; }
 .move-page h2 { margin: 1.4rem 0 0.4rem; font-size: 1.15rem; }
 .move-page .gap { flex: 1; }

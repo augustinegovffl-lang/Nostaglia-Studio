@@ -3,9 +3,15 @@
 import { isDrawn, lookWords, NO_TEXT, PERSON_LOOK, starPrompt } from '../storyboard.js';
 import { becomesMade, sortOf } from './ways.js';
 
+// What a figure is made of once it is no drawing any more. Tried with the real picture AI on 30 December 2026: told "real cloth, hair and skin or fur", it gave
+// a drawn man a face full of fur. So only whoever has fur in the words about them is told so.
+const FURRY = /\b(fur|furry|fuzzy|shaggy|wool+y|fluffy|cats?|kitt(en|y)s?|tabby|dogs?|pupp(y|ies)|bears?|fox(es)?|wol(f|ves)|rabbits?|bunn(y|ies)|hares?|mouse|mice|rats?|raccoons?|squirrels?|chipmunks?|hamsters?|badgers?|beavers?|otters?|hedgehogs?|monkeys?|apes?|gorillas?|lions?|tigers?|leopards?|sloths?|koalas?|pandas?|deer|goats?|sheep|lambs?|horses?|pon(y|ies)|donkeys?)\b/i;
+// Shaggy hair or a woolly hat makes nobody an animal.
+const WORN = /\b(fur|furry|fuzzy|shaggy|wool+y|fluffy)([ ,-]+\w+){0,2}?[ -](hair|beard|stubbles?|mou?stache|sideburns|eyebrows|brows|hat|cap|beanie|coat|collar|jacket|vest|sweater|jumper|cardigan|pullover|hoodie|scarf|shawl|gloves|mittens|slippers|boots|socks|hood|trim|lining|robe|blanket)\b/gi;
+export const madeOf = ({ name = '', description = '' }) => (FURRY.test(`${name} ${description}`.replace(WORN, ' ')) ? 'with real cloth and real fur' : 'with real cloth and real hair');
 // Drawn once more in the style of the video. real: what it is made of when the video looks like real life. empty: when somebody is seen in their picture.
 const ADAPT = {
-  character: { again: 'Show the character in image 1 again, easy to recognise: the same head shape, the same face with the same eyes, eyebrows and mouth and the same mood in it, the same body proportions, the same colours and markings and the same clothes.', real: 'It is now a real, three-dimensional figure with real cloth, hair and skin or fur.',
+  character: { again: 'Show the character in image 1 again, easy to recognise: the same head shape, the same face with the same eyes, eyebrows and mouth and the same mood in it, the same body proportions, the same colours and markings and the same clothes.', real: (a) => `It is now a real, three-dimensional figure ${madeOf(a)}.`,
     alone: 'Only this one figure, seen once, whole from top to bottom, in the middle, in the same pose as in image 1, on a plain light grey background with nothing else.' },
   vehicle: { again: 'Show the vehicle in image 1 again, easy to recognise: the same shape and proportions, the same parts in the same places, the same colours and markings.', real: 'It is now a real vehicle of metal, glass and rubber.',
     alone: 'Only this one vehicle, seen once, the whole of it, from the same side as in image 1, in the middle, on a plain light grey background with nothing else.', empty: 'All its seats are empty.' },
@@ -20,7 +26,7 @@ export function adaptPrompt(asset, options) {
   if (becomesMade(asset)) return starPrompt({ ...options, look: isDrawn(options) ? options.look : PERSON_LOOK, person: true });
   const sort = sortOf(asset);
   const { again, real, alone, empty } = ADAPT[sort];
-  return [again, !isDrawn(options) && real, alone, asset.person && empty, lookWords(options.look, '', { empty: sort !== 'character', sheet: sort !== 'place' }), options.style, NO_TEXT].filter(Boolean).join(' ');
+  return [again, !isDrawn(options) && (typeof real === 'function' ? real(asset) : real), alone, asset.person && empty, lookWords(options.look, '', { empty: sort !== 'character', sheet: sort !== 'place' }), options.style, NO_TEXT].filter(Boolean).join(' ');
 }
 
 // What has to stay the same when a scene copies a picture, for every kind of thing.

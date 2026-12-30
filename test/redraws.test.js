@@ -229,6 +229,9 @@ test('a video about their picture asks what happens with it, and shows what was 
   let p = await work(id, { kind: 'video' });
   assert.deepEqual([asked(from).length, p.asks.map((a) => a.id), p.waiting.kind], [0, ['way-star'], 'video']);
   assert.equal(p.asks[0].originals[0].url, p.referenceUrl);
+  // What goes into a shot, on its own page: their picture is one piece, and whatever is sent for it belongs to that piece.
+  const inShot = async (video) => { const all = await ok('GET', `/api/projects/${video}/approval/scene/${getProject(video).scenes[0].id}`); return all.pieces.map((x) => [x.id ?? null, x.name, x.originals.length, x.sent?.length ?? 0]); };
+  assert.deepEqual(await inShot(id), [['star', 'Your picture', 1, 1]]);
   p = await answer(id, 'way-star', { answer: 'adapt' });
   assert.deepEqual([asked(from).length, p.asks.map((a) => a.id)], [1, ['master-star']], 'drawn once, and no shot yet');
   assert.match(told(asked(from)[0]).prompt, /^Turn the person in image 1 into an original made character/);
@@ -243,6 +246,7 @@ test('a video about their picture asks what happens with it, and shows what was 
   assert.deepEqual([asked(from).length, asked(from).some(isClip), p.asks.length], [2, false, 2], 'both shots are painted, and shown before they move');
   p = await answer(id, 'all', {});
   assert.equal(p.exports.length, 1);
+  assert.deepEqual(await inShot(id), [['star', 'Your picture', 1, 1]]);
 
   // Preserve: the shots copy the picture itself, and nobody draws it anew.
   const other = await start('clay');
@@ -252,6 +256,7 @@ test('a video about their picture asks what happens with it, and shows what was 
   assert.equal(asked(from).length, 2);
   assert.deepEqual(currentPicture(getProject(other), p.scenes[0]).made.from, [getProject(other).reference.file]);
   assert.equal(p.options.person, false, 'they have said that nobody real is in it');
+  assert.deepEqual(await inShot(other), [['star', 'Your picture', 1, 1]]);
 });
 
 const profile = async (type, name, ...colours) => {

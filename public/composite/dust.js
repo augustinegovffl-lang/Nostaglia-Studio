@@ -47,9 +47,16 @@ const FRAGMENT = `
     float a = one.x * seen * smoothstep(1., .1, r + .55 * (cloud - .5)) * smoothstep(.12, .62, cloud) * smoothstep(-.02, .14, point.y - one.z);
     a *= freeAt(point);
     if (a < .002) discard;
-    vec3 earth = textureLod(bare, foot, max(0., 4.5 + log2(bareSize.y / 1920.))).rgb;
+    float soft_ = 4.5 + log2(bareSize.y / 1920.);
+    // On the top of a hill the evening sky begins right above its foot. So it is never much brighter than the ground a little further down.
+    vec3 earth = min(textureLod(bare, foot, max(0., soft_)).rgb, 1.6 * textureLod(bare, foot - vec2(0., .016), max(0., soft_ - 1.5)).rgb);
     float usual = dot(earth, vec3(.2126, .7152, .0722));
     vec3 c = mix(mix(vec3(usual), earth, .75) * (2.3 + .5 * cloud), air, .12);
+    // In front of the evening sky the light comes through it. There it is only a thin haze, neither a dark cloud nor a pale spot on what drives.
+    vec3 behind = textureLod(bare, gl_FragCoord.xy / bareSize.xy, max(0., soft_ - 1.)).rgb;
+    float through = smoothstep(1.2, 3., dot(behind, vec3(.2126, .7152, .0722)) / max(.0001, dot(c, vec3(.2126, .7152, .0722))));
+    c = mix(c, max(c, .45 * behind), through);
+    a *= mix(1., .35, through);
     gl_FragColor = vec4(c * a, a);
   }
 `;

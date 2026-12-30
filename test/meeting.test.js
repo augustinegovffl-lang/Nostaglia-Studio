@@ -672,6 +672,8 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   const saved = store.getProject(id);
   store.saveProject({ ...saved, uses: saved.uses.map((u) => ({ ...u, way: 'preserve', pictures: [u.type === 'character' ? 'own-hero.png' : 'own-car.png'] })) });
   const jobs = (from) => comfy.log.slice(from).map((g) => ({ prompt: Object.values(g).find((n) => n.inputs.prompt).inputs.prompt, pictures: Object.values(g).filter((n) => n.class_type === 'LoadImage').length }));
+  drawn = [];
+  const laid = () => drawn.filter((d) => d.mode === 'painted').length;
 
   // Before anything is painted the page can say what each of the five gets, and why something stays out.
   const { scenes } = (await call('GET', `/api/projects/${id}/approval/gets`)).body;
@@ -686,8 +688,9 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   assert.match(jobs(from)[3].prompt, /Image 2 shows the jeep that stands there/);
   assert.equal(jobs(from).at(-1).prompt, scenes[1].words, 'what the page said before is what was sent');
 
-  // Four of them show somebody's own, and they stand beside the originals. The look at the shoes doesn't.
+  // Four of them show somebody's own, and they stand beside the originals. The look at the shoes doesn't. None of them is set in motion before the yes.
   let video = await get(id);
+  assert.deepEqual([video.waiting, video.meeting.moving, laid()], [{ kind: 'meeting', sceneId: 'paint', tries: 1, for: 'yes' }, null, 0]);
   assert.deepEqual(video.asks.map((a) => [a.id, a.made, a.originals.map((o) => o.name).join(' ')]), ['walk', 'see', 'ask', 'know'].map((m) => [`moment-${m}`, 'generated', 'Bill Jeep']));
   run = await work(id, 'film');
   assert.deepEqual([run.status, told.length], ['done', 0], 'nothing is filmed yet');
@@ -702,7 +705,7 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   assert.deepEqual(jobs(from).map((j) => /The grass is higher\./.test(j.prompt)), [true]);
   video = await get(id);
   assert.deepEqual(video.asks.map((a) => [a.id, a.before?.said, a.before?.note]), [['moment-see', 'change', 'The grass is higher']]);
-  assert.equal(told.length, 0);
+  assert.deepEqual([told.length, laid(), video.waiting.sceneId], [0, 0, 'film']);
 
   // After the last yes it films what had to wait.
   assert.equal((await call('POST', `/api/projects/${id}/approval/moment-see`, { answer: 'yes' })).status, 200);
@@ -711,6 +714,18 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   video = await get(id);
   assert.ok(told.length > 0 && video.meeting.take?.same, 'the film is there, made from the approved pictures');
   assert.deepEqual([video.asks, video.waiting], [[], undefined]);
+
+  // One more try of a picture is asked about too. After the yes the five are laid onto the moving film by themselves, and nothing is filmed for it.
+  [told, drawn] = [[], []];
+  run = await work(id, 'again-know');
+  assert.equal(run.status, 'done', run.error);
+  video = await get(id);
+  assert.deepEqual([video.asks.map((a) => a.id), video.waiting?.sceneId, video.meeting.moving, laid()], [['moment-know'], 'paint', null, 0]);
+  assert.equal((await call('POST', `/api/projects/${id}/approval/moment-know`, { answer: 'yes' })).status, 200);
+  run = await finished(id);
+  assert.equal(run.status, 'done', run.error);
+  video = await get(id);
+  assert.deepEqual([!!video.meeting.moving, laid(), told.length, video.asks, video.waiting], [true, 1, 0, [], undefined]);
 
   // Pictures from before the vehicle went along are still theirs, and the page says that it is missing in them.
   const older = store.getProject(id);

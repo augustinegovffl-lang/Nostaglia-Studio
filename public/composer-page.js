@@ -14,6 +14,7 @@ import { secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
+import { zoomable } from './zoom.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
 const two = (v) => Math.round(v * 100) / 100;
@@ -1233,8 +1234,8 @@ export function composerPage(box, hooks) {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const dialog = el('dialog', { class: 'large-picture', 'aria-label': 'The whole picture' }, [
-      el('img', { src: url, alt: 'The scene as it is now' }),
-      el('div', { class: 'row' }, [button('Close', () => dialog.close(), { class: 'primary' }), button('Save this picture', () => saveIt(blob))]),
+      zoomable(el('img', { src: url, alt: 'The scene as it is now' })),
+      el('div', { class: 'row' }, [button('Close', () => dialog.close(), { class: 'primary' }), button('Save this picture', () => saveIt(blob)), el('span', { class: 'hint', textContent: 'Click the picture to look closer.' })]),
     ]);
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => { URL.revokeObjectURL(url); dialog.remove(); });
