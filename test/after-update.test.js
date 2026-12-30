@@ -227,4 +227,20 @@ test('It happens by itself when a scene is made, and what is finished isn\'t mad
   assert.equal(startOf(b).pitch, three(ended.pitch - 0.6));
   assert.deepEqual([currentClip(now(), b).key, currentClip(now(), b).drawn], [compositeKey(now(), b), drawnKey(now(), b)], 'the clip fits the scene as it is saved');
   assert.ok(hasYes(now(), b));
+
+  // Only the sound of the first one is another one now. Its pictures are taken as they are, so they still end where that other version ended them.
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: now().scenes.map((s, i) => (i ? s : { ...s, composite: { ...s.composite, sound: { ...s.composite.sound, place: 'rain' } } })) });
+  await made({ kind: 'clip', sceneId: now().scenes[0].id });
+  const again = currentClip(now(), now().scenes[0]);
+  assert.notEqual(again.file, file);
+  assert.equal(again.drawn, currentClip(now(), a).drawn);
+  assert.deepEqual(again.ended, { ...ended, pitch: three(ended.pitch - 0.6) });
+  // And a clip that didn't say it doesn't say it now either, or it would count as one of today.
+  const oldest = now();
+  delete oldest.media[oldest.scenes[0].id].clips.find((v) => v.file === again.file).ended;
+  saveProject(oldest);
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: now().scenes.map((s, i) => (i ? s : { ...s, composite: { ...s.composite, sound: { ...s.composite.sound, place: 'wind' } } })) });
+  await made({ kind: 'clip', sceneId: now().scenes[0].id });
+  assert.notEqual(currentClip(now(), now().scenes[0]).file, again.file);
+  assert.equal(currentClip(now(), now().scenes[0]).ended, undefined);
 });
