@@ -439,6 +439,15 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
+// What a job asks about is another one now, because somebody has changed it elsewhere. So it goes back to this step by itself, and then asks about that.
+export function asksAnew(id, name) {
+  const job = needJob(id);
+  if (job.state !== 'asking') return;
+  wanted(id);
+  sendBack(job, name, '', 'app');
+  edit('jobs', id, { state: 'waiting', note: null, later: null });
+  soon();
+}
 // The same for what waits for an answer in the video of this job, see src/approval: all of it at once.
 function answerPictures(job, yes, words) {
   const project = getProject(job.project ?? '');

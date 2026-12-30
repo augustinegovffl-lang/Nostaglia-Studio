@@ -80,7 +80,7 @@ function cleanThing(t) {
 export const letGo = ({ by, ...t }) => ({ ...t, keys: t.keys.map(({ above, ...k }) => k) });
 // What the viewer does in the scene, one thing after the other, and how they come into it, see you.js. start: where they stand in the beginning, and
 // where they look, when a scene goes on from the one before, and has: what is in their hands then.
-function cleanYou(y) {
+function cleanYou(y, seconds) {
   if (!y || typeof y !== 'object') return undefined;
   const seen = new Set();
   const does = (Array.isArray(y.does) ? y.does : []).slice(0, 40).map((a) => (id(a?.id) && !seen.has(a.id) && seen.add(a.id) && Object.hasOwn(DOES, a.what) ? only({
@@ -93,7 +93,11 @@ function cleanYou(y) {
   const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined), used: number(y.start.used, 0, 1, undefined) || undefined });
   // Their own car: which of its doors they sit at, and whether they have already got out.
   const car = y.car && typeof y.car === 'object' ? only({ side: one(y.car.side, ['right', 'left'], 'right'), out: y.car.out === true || undefined }) : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car });
+  // The scene after it may have begun at another moment of the film than the one at which this one ends now. Then wind and breath go a little slower or faster in
+  // here. So much slower that it would look like slow motion is too much, and then the grass may rather jump a little.
+  const runs = (number(y.until, 0, 3600, NaN) - (start?.since ?? 0)) / seconds;
+  const until = runs >= 0.5 && runs <= 2 && Math.abs(runs - 1) * seconds > 0.02 ? y.until : undefined;
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {
@@ -131,7 +135,7 @@ export function cleanScene(s) {
   const seen = new Set();
   const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
   const sound = cleanSound(s.sound);
-  const you = cleanYou(s.you);
+  const you = cleanYou(s.you, number(s.seconds, 1, MOST_SECONDS, blank.seconds));
   const fade = cleanFade(s.fade);
   const led = c.kind === 'led' ? cleanLed(c) : null;
   return {

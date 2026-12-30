@@ -12,6 +12,7 @@ import { clothLimb, loadCloth } from './cloth-limb.js';
 import { inTheGrass } from './in-the-grass.js';
 import { jacket } from './jacket.js';
 import { shoe } from './shoe.js';
+import { filmTime } from './moves.js';
 import { easedAt, gripAt, shownAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
@@ -141,7 +142,7 @@ export async function makeBody({ tall }) {
   // state: from youOf(plan).body(t). you: plan.you. where the hands have what they hold is worked out here, because only the body knows it exactly.
   function set(state, you) {
     const { t, walk: w } = state;
-    const base = { ...state, t: t + (you.since ?? 0), ground: () => 0 };
+    const base = { ...state, t: filmTime(you, t), ground: () => 0 };
     const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
     const pull = {};
     for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2) };

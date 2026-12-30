@@ -14,7 +14,7 @@ const round = (n, by = 100) => Math.round(n * by) / by;
 const CLEAR = 0.12; // of a criterion. Less than that is no difference
 const MARGIN = 0.3; // by how much the votes have to be apart, so that one of them wins
 export const BY_WORDS = 'words';
-export const aspectName = (id) => (id === BY_WORDS ? 'What Gemma would go on listening to' : id === 'stops' ? 'Mistakes that no points make up for' : id === 'you' ? 'Your choice' : id === 'taste' ? 'What you liked before' : PARTS[id]?.name ?? id);
+export const aspectName = (id) => (id === BY_WORDS ? 'What Gemma would go on listening to' : id === 'stops' ? 'Mistakes that no points make up for' : id === 'you' ? 'Your choice' : id === 'taste' ? 'What you liked before' : id === 'film' ? 'What was decided about the film' : PARTS[id]?.name ?? id);
 
 // How much the votes on this aspect agreed with what the person chose later, from 0 to 1. Without any experience it counts half.
 export function trustIn(aspect) {

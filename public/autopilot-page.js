@@ -18,7 +18,8 @@ const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did no
 const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
-// api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment): opens the AI Lab.
+// api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment, take): opens the AI Lab, see
+// labWindow() for what take can be.
 export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   let data = null;
   let videos = null;
@@ -66,7 +67,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job) })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }) })],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.

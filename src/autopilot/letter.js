@@ -118,7 +118,7 @@ function experimentPart(id, told) {
   const jobs = all('SELECT * FROM jobs WHERE experiment = ? ORDER BY made', id);
   return [
     `EXPERIMENT "${x.title}" (${x.variable.name}), ${nameOf(x.mode)}, ${when(x.at)}, ${x.state}`,
-    ...x.versions.flatMap((v) => [`  ${v.letter}: ${quoted(v.label)}${v.error ? ` could not be made: ${v.error}` : ''}`, ...wordsIn(v.project), ...(v.inspection ? reportOf(inspectionOf(v.inspection), told) : [])]),
+    ...x.versions.flatMap((v) => [`  ${v.letter}: ${quoted(v.label)}${v.error ? ` could not be made: ${v.error}` : ''}`, ...wordsIn(v.project), ...(v.inspection ? reportOf(inspectionOf(v.inspection), told) : []), ...(v.checks ?? []).map((c) => `    ${{ found: 'Not right', fine: 'Right', open: 'Not known' }[c.state]}: ${c.text}`)]),
     x.state !== 'done' ? '' : !x.told ? '  Nobody has chosen yet, so the app says nothing about its own choice.'
       : `  You chose ${x.mine === null ? 'nothing' : x.minesLetter ?? 'that there is no difference'}. The app chose ${x.pickedLetter ?? 'none, because it saw no clear winner'}${x.sure ? ` (${percent(x.sure)})` : ''}.${(x.reasons ?? []).map((r) => ` ${r.for ? 'For it' : 'Against it'}: ${r.text}`).join('')}`,
     x.note ? `  You wrote: "${x.note}"` : '',

@@ -48,6 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { inTime } from './public/composite/stories.js';
 import { bringMore } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether } from './src/composite/meeting.js';
@@ -577,6 +578,8 @@ async function handle(req, res) {
             const before = new Map(project.scenes.map((s) => [s.id, s]));
             // The page only sends what somebody changed in a scene (part), because the work on the video can change the rest meanwhile.
             project.scenes = sanitizeScenes(body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes);
+            // The scene after one that has become longer or shorter may be there already.
+            for (const [i, s] of project.scenes.entries()) if (s.composite && before.has(s.id) && JSON.stringify(s.composite) !== JSON.stringify(before.get(s.id).composite)) s.composite = inTime(project, i);
             // A scene that somebody kept and then changes by hand is open again.
             for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.

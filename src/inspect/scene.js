@@ -32,16 +32,19 @@ function meetingOf({ state, jump, light }, n) {
 }
 
 // ---------- One scene ----------
+// Where the file of a clip is. in: the folder of a clip that is not in this film, see checkVersion().
+const whereIs = (project) => (one) => path.join(one.in ?? mediaDir(project.id), one.file);
 const versionOf = (project, scene, file) => project.media?.[scene.id]?.clips?.find((v) => v.file === file) ?? null;
 // Looks at the clip of a scene as it is now and keeps what came out with it: [{ id, state: 'found' | 'fine' | 'open', text, at }]. Gives these rows, or null when
 // there is no clip that fits the scene. file: another version of it that somebody can choose, such as a film of the video AI, see src/animate/along.js.
-export async function checkScene(project, sceneId, { onChild, file = null } = {}) {
+// keep: false when the scene is only tried out, see checkVersion().
+export async function checkScene(project, sceneId, { onChild, file = null, keep = true } = {}) {
   const direction = directionOf(project);
   const i = project.scenes.findIndex((s) => s.id === sceneId);
   const scene = project.scenes[i];
   const clip = scene && (file ? versionOf(project, scene, file) : currentClip(project, scene));
   if (!clip) return null;
-  const at = (one) => path.join(mediaDir(project.id), one.file);
+  const at = whereIs(project);
   const rows = [];
   if (scene.composite && canMeasure()) {
     const seconds = secondsOf(scene);
@@ -70,6 +73,7 @@ export async function checkScene(project, sceneId, { onChild, file = null } = {}
   const next = file ? null : project.scenes[i + 1];
   const after = next ? currentClip(project, next) : null;
   const onward = after?.beside ? { id: 'joins', at: 0, ...meetingOf(await meets(at(clip), at(after)), i + 1) } : null;
+  if (!keep) return rows;
   // The clip may have been made again meanwhile, and then this is about another one.
   const now = store.getProject(project.id);
   const kept = (id, file) => now?.media?.[id]?.clips?.find((v) => v.file === file);
@@ -78,6 +82,18 @@ export async function checkScene(project, sceneId, { onChild, file = null } = {}
   if (then) { then.rows = [...then.rows.filter((r) => r.id !== 'joins'), onward]; then.after = clip.file; }
   if (same || then) store.saveProject(now);
   return rows;
+}
+
+// The same for a version of a scene that is not in the film, see src/lab/film.js. project: the film as it would be with it, so that every rule counts for it too.
+// How it ends is told as well, because the scene after it may be there already. Nothing is written down.
+export async function checkVersion(project, sceneId, { onChild } = {}) {
+  const i = project.scenes.findIndex((s) => s.id === sceneId);
+  const [clip] = project.media[sceneId].clips;
+  const rows = await checkScene(project, sceneId, { onChild, file: clip.file, keep: false });
+  const after = project.scenes[i + 1] && currentClip(project, project.scenes[i + 1]);
+  const { state } = after ? await meets(whereIs(project)(clip), whereIs(project)(after)) : {};
+  if (state) rows.push({ id: 'onward', state, at: null, text: state === 'fine' ? `It ends with the picture on which scene ${i + 2} begins.` : state === 'found' ? `Scene ${i + 2} goes on from the way this one ends now. With this version it would have to be made again.` : `The app can't tell whether scene ${i + 2} still goes on from it without a jump.` });
+  return [...brokenIn(project).filter((r) => r.scene === sceneId).map(({ scene, ...r }) => r), ...rows];
 }
 
 // What was measured in a clip of scene i, when before is the clip that comes right before it in the film. Where that is another one than the clip it was compared
@@ -98,12 +114,14 @@ export function filmRows(project, sceneId) {
   const before = last && (saidOf(project, last)?.what === 'drawn' ? currentClip(project, last) : filmToSee(project, last) ?? currentClip(project, last));
   return rowsOf(i, film, before);
 }
+// Every rule that a scene breaks as it stands in the plan: [{ id, state, text, at, scene }].
+const brokenIn = (project) => (checkDirection(project)?.rules ?? []).filter((r) => r.state === 'found').flatMap((r) => r.items.filter((x) => x.scene).map((x) => ({ id: r.id, state: 'found', text: x.text, at: null, scene: x.scene })));
 // How far every scene of the film is, for whoever makes them one after the other: [{ scene, n, name, state, file, checked, rows, note }]. state:
 //   new      not made yet                 changed   made, and changed since then
 //   look     made, and it waits for a yes          kept   somebody has said yes to exactly this clip          wrong   somebody has said what is wrong
 // checked: when it was looked at, or null. rows: what was measured then, and every rule that the scene breaks as it stands in the plan.
 export function scenesNow(project) {
-  const broken = (checkDirection(project)?.rules ?? []).filter((r) => r.state === 'found').flatMap((r) => r.items.filter((x) => x.scene).map((x) => ({ id: r.id, state: 'found', text: x.text, at: null, scene: x.scene })));
+  const broken = brokenIn(project);
   return project.scenes.map((scene, i) => {
     const clip = currentClip(project, scene);
     const said = stateOf(project, scene).state;
