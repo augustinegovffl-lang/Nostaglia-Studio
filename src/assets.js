@@ -10,7 +10,7 @@ import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
 import { kindOf } from './living.js';
 import { lookAtPicture } from './look.js';
-import { bare, content, howManyAre, isCrowd, isNamed, isShown, onlyPictured, shared, whatIs, wordsIn } from './production/words.js';
+import { bare, content, howManyAre, isCrowd, isNamed, isShown, onlyPictured, shared, unnamed, whatIs, wordsIn } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
 import { fingerprint, isDrawn, lookWords, NO_TEXT, ownHands, period, PERSON_LOOK } from './storyboard.js';
@@ -284,5 +284,42 @@ export function referencesFor(project, scene, other, limit = 2) {
     files: wanted.map((r) => r.file),
     near: wanted.map((r) => r.near ?? ''),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, ...once, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),
+  };
+}
+
+// Who somebody is for the picture model, which knows nobody by name: "snail". Two cats need what is said about them.
+function called(cast) {
+  const plain = cast.map((a) => wordsIn(whatIs(a.description)).at(-1) ?? '');
+  return cast.map((a, i) => (plain[i] && plain.filter((w) => w === plain[i]).length > 1 ? whatIs(a.description) : plain[i]).toLowerCase());
+}
+// Everybody in a scene who has been described: [{ name, is, looks }].
+export function whoIsIn(project, scene) {
+  const cast = inShot(project, scene).filter((a) => a.description && !howManyAre(a.name, a.description));
+  const is = called(cast);
+  return cast.map((a, i) => ({ name: a.name, is: is[i], looks: a.description.replace(/[\s.!]*$/, '') }));
+}
+
+// Somebody who looks different in one scene is put right in the finished picture, and the rest of it stays as it is: the clean picture of them
+// comes along. How they look has to be in the words as well. Tried with the real model: with the clean picture alone the face came right and a
+// wrong coat stayed on, and with both the man stood there in his sweater, in the same pose, with the same brush in his hands.
+// note: what somebody said about it, because only those who are named there are meant. limit: for how many of them there is room.
+// Gives { names, files, order }, or null when nobody there has such a picture.
+export function sameAgain(project, scene, note = '', limit = 1) {
+  const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
+  const names = (project.assets || []).map((a) => a.name);
+  const there = inShot(project, scene).filter((a) => pictureOf(a, project.options) && !howManyAre(a.name, a.description) && !onlyPictured(a.name, scene.visual))
+    .sort((a, b) => place(a) - place(b));
+  const meant = there.filter((a) => isNamed(a.name, note, names));
+  const cast = (meant.length ? meant : there).slice(0, limit);
+  if (!cast.length) return null;
+  const who = called(cast).map((is) => is || 'person');
+  // Everybody looks calm in their clean picture, so what the face shows in this scene is said once more. pictureOf in planner.js writes it. Told to
+  // keep the expression, the real model kept a crust on a nose as well.
+  const [felt, whose = scene.plan?.who?.[0]] = scene.visual.match(/\bThe face (?:of (.+?) )?shows: [^.]+\./) ?? [];
+  return {
+    names: cast.map((a) => a.name),
+    files: cast.map((a) => pictureOf(a, project.options)),
+    order: cast.map((a, i) => `The ${who[i]} is the one from image ${i + 2}${a.description ? `, ${a.description.replace(/[\s.!]*$/, '')}` : ''}. The head, the face, the hair or fur and all the clothes are exactly the same as in image ${i + 2}. The ${who[i]} keeps the pose, the size, the place in the picture and everything that is held, in the light of image 1.`).join(' ')
+      + (felt && cast.some((a) => a.name === whose) ? ` ${unnamed(felt, cast.map((a, i) => ({ name: a.name, is: who[i] })))}` : ''),
   };
 }

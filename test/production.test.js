@@ -745,6 +745,30 @@ test('a fifth place is no other place, and a memory may end back then', () => {
   assert.doesNotMatch(check(read({ today: false })), /is about today/);
 });
 
+test('the picture model knows nobody by name, and whoever looks different is copied from the clean picture again', async () => {
+  const { unnamed, whatIs } = await import('../src/production/words.js');
+  const known = [{ name: 'Otto', is: 'snail' }, { name: 'the gull', is: 'seagull' }, { name: 'my dad', is: 'man' }, { name: 'Carl', is: 'snowman' }, { name: 'Strawberry Carl', is: 'figure' }, { name: 'Zed', is: '' }];
+  assert.equal(unnamed("Otto's headband is red. The gull flies behind Strawberry Carl and Carl.", known), "The snail's headband is red. The seagull flies behind the figure and the snowman.");
+  assert.equal(unnamed('An ottoman beside Zed. His dad waits.', known), 'An ottoman beside Zed. The man waits.');
+  for (const [looks, is] of [['a fat old king with a long white beard', 'fat old king'], ['a red brick building with a flat roof', 'red brick building'], ['a narrow wooden bed with a red blanket', 'narrow wooden bed'], ['a man standing with a dog', 'man']]) assert.equal(whatIs(looks), is);
+
+  const { sameAgain, setRedrawn, setWritten, whoIsIn } = await import('../src/assets.js');
+  const { orderPrompt } = await import('../src/writer.js');
+  const project = { id: '11111111-2222-4333-8444-555555555558', story: {}, options: { look: 'cartoon' } };
+  setWritten(project, [
+    { kind: 'character', name: 'Hector', description: 'a small round brown hedgehog with a yellow scarf.' }, { kind: 'character', name: 'Grandma', description: 'a plump old grey hedgehog with a flowered bag' },
+    { kind: 'character', name: 'the three pigs', description: 'three small pink pigs in striped pyjamas' }]);
+  const scene = { plan: plan({ who: ['Grandma', 'Hector', 'the three pigs'] }), visual: 'Grandma waves at Hector, and the three pigs look on.' };
+  assert.equal(sameAgain(project, scene), null, 'nobody has a clean picture yet');
+  project.assets.forEach((a, i) => setRedrawn(project, a.id, `${i}.png`, project.options));
+  const same = sameAgain(project, scene, '', 3);
+  assert.deepEqual([same.names, same.files], [['Grandma', 'Hector'], ['1.png', '0.png']], 'three pigs are not one person');
+  assert.match(same.order, /^The plump old grey hedgehog is the one from image 2, a plump old grey hedgehog with a flowered bag\. .* The small round brown hedgehog is the one from image 3, a small round brown hedgehog with a yellow scarf\. /);
+  assert.deepEqual([sameAgain(project, scene).names, sameAgain(project, scene, "that's not Hector").names], [['Grandma'], ['Hector']]);
+  assert.match(orderPrompt('Grandma waves at Hector.', "Hector's scarf is gone", whoIsIn(project, scene)).user,
+    /^The picture: The plump old grey hedgehog waves at the small round brown hedgehog\. .*The small round brown hedgehog is a small round brown hedgehog with a yellow scarf\..*\nRemark: "The small round brown hedgehog's scarf is gone"\nOrder:$/);
+});
+
 test('"the three pigs" are three, and a crowd is painted from its words', async () => {
   const { howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
   for (const [count, name, looks] of [

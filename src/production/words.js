@@ -40,7 +40,8 @@ export const list = (names) => (names.length < 2 ? names.join('') : `${names.sli
 // What a place or a thing is, without what is said about it: "a small, old wooden dock jutting into a grey lake, tall reeds" is an "old
 // wooden dock". "Dark, plush cinema" starts with a word that only says how it is.
 const ONLY_HOW = /^((dark|bright|small|large|big|old|quiet|empty|dusty|tiny|long|narrow|wide|warm|cold|co[sz]y|sunny|busy|simple|worn|weathered)\s*)*$/i;
-const GOES_ON = / (?:(?:lit|\w+(?:ing|ed)) )?(?:with|of|in|into|on|onto|at|by|beside|behind|between|near|next|along|around|under|over|above|inside|outside|across|through|up|down|where|that|which|full|from|to|and|overlooking) /i;
+// "Standing with" goes on. A king, a building and a bed only end like it.
+const GOES_ON = / (?:(?:lit|(?!(?:king|viking|ring|earring|wing|string|spring|swing|sling|thing|ceiling|building|painting|clearing|crossing|landing|railing|awning|clothing|pudding|duckling|gosling|sibling|bed|shed|sled|seed|weed|reed|moped)\b)\w+(?:ing|ed)) )?(?:with|of|in|into|on|onto|at|by|beside|behind|between|near|next|along|around|under|over|above|inside|outside|across|through|up|down|where|that|which|full|from|to|and|overlooking) /i;
 export const whatIs = (looks) => (String(looks ?? '').split(/[,.;:]/).map((p) => p.trim().replace(/^(an?|the) /i, '')).find((p) => !ONLY_HOW.test(p)) ?? '').split(GOES_ON)[0];
 
 // How many a name of a story stands for: 0 for one single figure, 3 for "the three pigs", and Infinity for a crowd that nobody counts, such as
@@ -96,6 +97,11 @@ const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const whole = (name, flags) => new RegExp(`(^|[^\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, flags);
 // Whether a text names somebody. names: everybody and every place there is, because "Strawberry Carl" and "Carl's kitchen" don't name Carl.
 export const isNamed = (name, text, names = []) => whole(name, 'iu').test(names.filter((n) => n.length > name.length && whole(name, 'iu').test(n)).reduce((left, n) => left.replace(whole(n, 'giu'), '$1…'), String(text ?? '')));
+// The same words for somebody who knows nobody by name, such as the picture model: "Otto's headband" becomes "the snail's headband".
+// who: [{ name, is }], is: "snail".
+export const unnamed = (text, who) => [...who].filter((w) => w.is).sort((a, b) => b.name.length - a.name.length)
+  .reduce((t, { name, is }) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:[Tt]he|[Aa]n?|[Mm]y|his|her|our) )?${escaped(bare(name))}(?![\\p{L}\\p{N}])`, /^\p{Lu}/u.test(bare(name)) ? 'gu' : 'giu'), `the ${is}`), String(text ?? ''))
+  .replace(/(^|[.!?:]\s+)the (?=\p{Ll})/gu, '$1The ');
 const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
 // Whoever is looked for, waited for or thought of isn't there, and neither is whoever wrote a letter.
 const AWAY = '(?:(?:look|search|wait|listen|long|hop|ask|call|shout)(?:s|e|es|ed|ing)?(?: (?!for\\b)[\\w-]+){0,3} for|(?:think|dream)(?:s|ing)? (?:of|about)|thought of|miss(?:es|ed|ing)?|without|no sign of|(?:letter|note|card|present|gift)s? (?:from|for|to))';

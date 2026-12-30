@@ -279,7 +279,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       faults.faults.length ? meters(faults.faults.slice(0, 8).map((f) => ({ name: f.name, share: f.n / f.of, text: `${f.n} of ${f.of}` })), { label: 'What goes wrong most often' }) : hint('Nothing yet.'),
       faults.faults.length ? hint(`Counted at the first look at ${many(faults.of, 'video')}, before anything was repaired.`) : null,
       helped.length ? el('h3', { textContent: 'What helped against it' }) : null,
-      helped.length ? el('ul', { class: 'plain-list' }, helped.map((h) => el('li', { textContent: h.step === 'files' ? `${h.name}: moving your own files instead of filming with the AI helped ${h.n} of ${h.of} times.` : `${h.name}: making the ${{ words: 'plan', picture: 'picture', clip: 'clip', sheet: 'picture of the character', voice: 'voice', cut: 'cut' }[h.step] ?? h.step} again helped ${h.n} of ${h.of} times.` }))) : null,
+      helped.length ? el('ul', { class: 'plain-list' }, helped.map((h) => el('li', { textContent: h.step === 'files' ? `${h.name}: moving your own files instead of filming with the AI helped ${h.n} of ${h.of} times.`
+        : h.step === 'touch' ? `${h.name}: changing only that in the picture helped ${h.n} of ${h.of} times.` : `${h.name}: making the ${{ words: 'plan', picture: 'picture', clip: 'clip', sheet: 'picture of the character', voice: 'voice', cut: 'cut' }[h.step] ?? h.step} again helped ${h.n} of ${h.of} times.` }))) : null,
       won.length ? el('h3', { textContent: 'What won in the AI Lab' }) : null,
       won.length ? el('ul', { class: 'plain-list' }, won.slice(0, 6).map((w) => el('li', { textContent: `${w.label}: ${w.n} of ${w.of}` }))) : null,
       el('h3', { textContent: 'You and the app' }),

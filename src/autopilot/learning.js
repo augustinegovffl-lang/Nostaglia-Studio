@@ -86,7 +86,7 @@ export function helped({ mode = null } = {}) {
   }
   return Object.values(count).map((c) => ({ ...c, name: CHECKS[c.id]?.name ?? c.id, ...between(c.n, c.of) })).sort((a, b) => b.of - a.of);
 }
-const STEPS = { words: 'planning the scene in other words', picture: 'painting the picture again', clip: 'filming the scene again', sheet: 'drawing a clean picture of the character first', voice: 'recording the voice again', cut: 'cutting it again', files: 'moving your own files instead, without AI' };
+const STEPS = { words: 'planning the scene in other words', touch: 'changing only that in the picture', picture: 'painting the picture again', clip: 'filming the scene again', sheet: 'drawing a clean picture of the character first', voice: 'recording the voice again', cut: 'cutting it again', files: 'moving your own files instead, without AI' };
 
 // ---------- Which story somebody would make ----------
 // Of the few stories that are written for one video, Gemma chooses one. How often a person who read them all made the same one: { of, same }.

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { fakeEleven, KEY } from './fake-eleven.js';
@@ -14,6 +15,7 @@ const comfy = await fakeComfy(dir);
 const { asked, close } = await fakeEleven(dir);
 const { createServer } = await import('../server.js');
 const { getProject } = await import('../src/storage.js');
+const { causeOf } = await import('../src/repair.js');
 const { mistakesFor } = await import('../public/review-words.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -148,6 +150,69 @@ test('a wrong picture is painted again first, and then moves again', async () =>
   assert.equal(p.review.scenes[2].before, null);
 });
 
+test('one thing that is wrong in a good picture is put right alone, and the rest of it stays', async () => {
+  const before = files(p);
+  tools.setAnswer('Order: The headband on the head of Otto is red.');
+  p = await say(id, { sceneId: scenes[1], state: 'wrong', mistakes: ['look'], note: 'his headband should be red' });
+  assert.deepEqual([p.review.scenes[1].cause.step, p.review.scenes[1].cause.why], ['touch', 'The rest of the picture is right, so only this one thing is changed in it.']);
+  comfy.log.length = 0;
+  comfy.uploads.clear();
+  p = await does(id, { kind: 'fix' });
+  assert.equal(comfy.log.length, 2, 'the picture, and then its clip');
+  const { prompt } = Object.values(comfy.log[0]).find((n) => n.inputs.prompt).inputs;
+  assert.match(prompt, /^Image 1 is a frame of a film\. Keep the whole picture exactly as it is: .* Change only one thing in it: The headband on the head of the snail is red\./);
+  const [shown, ...more] = Object.values(comfy.log[0]).filter((n) => n.class_type === 'LoadImage');
+  assert.equal(more.length, 0, 'only the picture itself is copied');
+  const old = fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, before[1].picture.split(`${id}/`)[1]));
+  assert.ok(fs.readFileSync(path.join(dir, `up-${shown.inputs.image}`)).subarray(0, old.length).equals(old));
+  assert.match(p.scenes[1].visual, /headband should be red/, 'the clip has to know it as well');
+  const now = files(p);
+  assert.deepEqual([now[0], now[2], now[3]], [before[0], before[2], before[3]]);
+  assert.ok(now[1].picture !== before[1].picture && now[1].clip !== before[1].clip);
+  assert.equal(p.review.scenes[1].before.picture, before[1].picture, 'both can be compared');
+  assert.equal(getProject(id).review[scenes[1]].touch, undefined);
+  // It is still blue. The next try paints a new picture, as before.
+  p = await say(id, { sceneId: scenes[1], state: 'wrong', mistakes: ['look'], note: 'his headband should be red' });
+  assert.deepEqual([p.review.scenes[1].cause.step, p.review.scenes[1].cause.why], ['picture', 'Changing only that in the picture did not help. This comes from the picture that the scene begins with.']);
+  // A note about all of it is never about one thing.
+  p = await say(id, { sceneId: scenes[1], state: 'kept', old: true });
+  p = await say(id, { sceneId: scenes[1], state: 'wrong', mistakes: [], note: 'it is way too dark' });
+  assert.equal(p.review.scenes[1].cause.step, 'picture');
+  p = await say(id, { sceneId: scenes[1], state: 'kept' });
+  tools.setAnswer(JSON.stringify(SNAIL));
+});
+
+test('somebody who looks different gets their own looks again in the same picture', async () => {
+  const before = files(p);
+  const { visual } = p.scenes[3];
+  p = await say(id, { sceneId: scenes[3], state: 'wrong', mistakes: ['look'] });
+  assert.deepEqual([p.review.scenes[3].cause.step, p.review.scenes[3].cause.why], ['touch', 'The rest of the picture is right, so only Otto is painted again in it, copied from the clean picture.']);
+  comfy.log.length = 0;
+  p = await does(id, { kind: 'fix' });
+  assert.equal(comfy.log.length, 2, 'the picture, and then its clip');
+  const { prompt } = Object.values(comfy.log[0]).find((n) => n.inputs.prompt).inputs;
+  assert.match(prompt, /and the pose of everything in it, the light and the colours\. Change only one thing in it: The snail is the one from image 2, a tiny green snail with a cracked yellow shell and a blue headband\. The head, the face, /);
+  // First the picture itself, then the clean picture.
+  const media = (file) => fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, file));
+  const sent = Object.values(comfy.log[0]).filter((n) => n.class_type === 'LoadImage').map((n) => fs.readFileSync(path.join(dir, `up-${n.inputs.image}`)));
+  const [shown, clean] = [before[3].picture.split(`${id}/`)[1], `media/${getProject(id).assets.find((x) => x.name === 'Otto').made.file}`].map(media);
+  assert.equal(sent.length, 2);
+  assert.ok(sent[0].subarray(0, shown.length).equals(shown) && sent[1].subarray(0, clean.length).equals(clean));
+  assert.equal(p.scenes[3].visual, visual, 'the words were right');
+  assert.deepEqual(files(p).slice(0, 3), before.slice(0, 3));
+  // Two different mistakes in one picture are not one thing.
+  p = await say(id, { sceneId: scenes[3], state: 'kept', old: true });
+  p = await say(id, { sceneId: scenes[3], state: 'wrong', mistakes: ['look', 'twice'] });
+  assert.ok(['picture', 'words'].includes(p.review.scenes[3].cause.step), p.review.scenes[3].cause.why);
+  // With two gulls in a picture the real model took both away, so what is there twice is never put right alone.
+  const reason = async (note) => { p = await say(id, { sceneId: scenes[3], state: 'wrong', mistakes: [], note }); return p.review.scenes[3].cause; };
+  assert.equal((await reason('there are two snails')).step, 'picture');
+  assert.match((await reason('he looks different here')).why, /only Otto is painted again in it/);
+  assert.match((await reason("that's not Otto, wrong face")).why, /only Otto is painted again in it/);
+  assert.match((await reason('his headband should be a different colour')).why, /only this one thing is changed in it/);
+  p = await say(id, { sceneId: scenes[3], state: 'kept' });
+});
+
 test('a line is said again with a direction, and the scene keeps its picture and its clip', async () => {
   const before = files(p);
   const voice = p.review.scenes[3].voice;
@@ -236,7 +301,7 @@ test('an earlier video comes back with its words, settings and scenes', async ()
   assert.ok(films.length >= 5);
   const first = films.at(-1);
   assert.equal(first.gone, null);
-  assert.match(films.at(-2).changed.join(' '), /^Scene 2 made again$/);
+  assert.match(films.at(-2).changed.join(' '), /^Scene \d made again$/); // ten of them are kept
   const now = files(p);
   p = (await call('POST', `/api/projects/${id}/back`, { file: first.file })).body;
   assert.equal(p.exports[0].file, first.file);
@@ -263,4 +328,36 @@ test('what can be wrong depends on how a video is made', () => {
   assert.deepEqual(mistakesFor({ film: true, stage: true, talks: true, captions: true }), ['frame', 'move', 'voice']);
   assert.ok(mistakesFor({ heard: true }).includes('sound'), 'only where the app can take out the sound of a clip');
   assert.deepEqual(mistakesFor({ stage: true, talks: false, captions: true }), ['words', 'cut']);
+});
+
+test('what somebody draws over goes away, and the rest of the picture stays dot for dot', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { body: { id: other } } = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'pictures' });
+  let { p: v } = await finished(other); // only its pictures are painted yet
+  const at = v.scenes[2].id;
+  const before = files(v);
+  assert.ok(v.review.scenes.every((s) => s.draw && s.picture && !s.clip), 'the app painted these pictures, so they can be drawn over');
+  const all = []; for (let y = 0; y <= 1; y += 0.03) for (let x = 0; x <= 1; x += 0.05) all.push([x, y, 0.05]);
+  assert.match((await say(other, { sceneId: at, state: 'wrong', spots: all })).error, /Draw over a smaller part/);
+  v = await say(other, { sceneId: at, state: 'wrong', spots: [0.1, 0.13, 0.16, 0.19].map((x) => [x, 0.15, 0.04]), instead: 'a red balloon' });
+  let mine = v.review.scenes[2];
+  assert.deepEqual([mine.state, mine.over, mine.spots.length, mine.cause.step], ['wrong', 'a red balloon', 4, 'touch']);
+  comfy.log.length = 0;
+  v = await does(other, { kind: 'fix' });
+  const { prompt } = Object.values(comfy.log[0]).find((n) => n.inputs.prompt).inputs;
+  assert.match(prompt, /a plain grey shape at the top left covers one part of it\. .* is now this: a red balloon\./);
+  assert.equal(Object.values(comfy.log[0]).filter((n) => n.class_type === 'LoadImage').length, 1, 'only the picture itself is copied');
+  mine = v.review.scenes[2];
+  assert.deepEqual([mine.state, mine.over, mine.spots, mine.before.picture], ['again', 'a red balloon', undefined, before[2].picture]);
+  assert.deepEqual([0, 1, 3].map((n) => files(v)[n].picture), [0, 1, 3].map((n) => before[n].picture), 'nothing else was painted again');
+  // Far away from the spot it is the old picture, and at the spot it is not.
+  const pixels = (url) => spawnSync('ffmpeg', ['-loglevel', 'error', '-i', path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', other, url.split(`${other}/`)[1]), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 2 ** 27 }).stdout;
+  const [was, is] = [pixels(before[2].picture), pixels(mine.picture)];
+  assert.equal(is.length, was.length);
+  assert.ok(is.subarray(is.length / 2).equals(was.subarray(was.length / 2)), 'the lower half was not touched');
+  assert.ok(!is.equals(was));
+  // Another picture was chosen since then, so what was drawn has nothing to do with it any more.
+  v = await say(other, { sceneId: at, state: 'wrong', spots: [[0.5, 0.5, 0.05]] });
+  assert.equal(v.review.scenes[2].cause.step, 'touch');
+  assert.equal(causeOf(getProject(other), getProject(other).scenes[2], { ...getProject(other).review[at], picture: 'another.png' }).step, 'clip');
 });

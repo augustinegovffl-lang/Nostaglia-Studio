@@ -11,7 +11,7 @@ import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
-import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
+import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -24,12 +24,13 @@ import { keepSizes, measureSizes } from './sizes.js';
 import { drawGuide, WAYS, whyNotGuide } from './guide.js';
 import { compareMotion, readMotion } from './motions.js';
 import { keepWorked } from './motions-worked.js';
-import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, touchPrompt, wipePrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { tasteFor } from './autopilot/taste.js';
 import { lessons } from './learn.js';
-import { changeMotion, changePicture, changePlan, linesOnly, plainShots, tonesFor, writeShots } from './writer.js';
+import { cover, layIn, whereIs } from './wipe.js';
+import { changeMotion, changePicture, changePlan, linesOnly, oneThing, plainShots, tonesFor, writeShots } from './writer.js';
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
 import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
@@ -521,9 +522,10 @@ async function fix(run) {
     if (!said || said.steps) continue;
     run.workingOn = { sceneId: id, what: 'picture' };
     run.step = `Finding out why scene ${position(project, id) + 1} went wrong`;
-    const { cause, steps, words } = await putRight(project, scene, said, {
+    const { cause, steps, words, touch } = await putRight(project, scene, said, {
       change: (text, wish, what) => (what === 'picture' ? changePicture : changeMotion)(text, wish, stoppable),
       plan: (wrong, keeps) => changePlan({ project, scene, wrong, keeps, brief: writerBrief(project.setup ?? {}, project.options, project.assets) }, stoppable),
+      one: (text, note) => oneThing(text, note, whoIsIn(project, scene), stoppable),
     });
     run.kill = null;
     check(run)();
@@ -535,7 +537,7 @@ async function fix(run) {
       const todo = isStage(p.options) ? [] : [...steps].filter((x) => ['picture', 'clip'].includes(x) && before[x]);
       if (cause.step === 'sheet' && todo.length) todo.unshift('sheet');
       const { tried = [] } = p.review[id];
-      p.review[id] = { ...p.review[id], steps: todo, before, cause, tried: [...tried, cause.step] };
+      p.review[id] = { ...p.review[id], steps: todo, before, cause, tried: [...tried, cause.step], ...(touch && { touch }) };
       for (const [key, value] of Object.entries(words)) s[key] = typeof value === 'string' ? value.slice(0, LIMITS.maxText) : value;
     });
   }
@@ -554,7 +556,7 @@ async function fix(run) {
     done(id, 'sheet');
   }
   // All pictures before the first clip, because the picture model and the video model don't fit into the memory together.
-  for (const id of ids) if (look(id)?.said.steps.includes('picture')) { letBy(run); await makePicture(run, id); done(id, 'picture'); }
+  for (const id of ids) if (look(id)?.said.steps.includes('picture')) { letBy(run); await makePicture(run, id, look(id).said.touch); done(id, 'picture'); }
   for (const id of ids) {
     letBy(run);
     const { project, scene, said } = look(id) ?? {};
@@ -570,7 +572,7 @@ async function fix(run) {
     }
     change(run, (p) => {
       if (!noted(p, id)) return;
-      const { steps, edited, ...rest } = p.review[id];
+      const { steps, edited, touch, ...rest } = p.review[id];
       p.review[id] = { ...rest, state: 'again', at: new Date().toISOString() };
     });
   }
@@ -1164,7 +1166,7 @@ export async function planAlone(project, scene, limit) {
 // Everything needed to make a picture or clip again: what the model was told, its settings and the seed. It stays with the
 // version, and in a list for the whole video that is never cleaned up.
 function keepRecipe(run, sceneId, kind, file, job) {
-  const made = { ...job.recipe, from: job.from, madeAt: new Date().toISOString(), ...(job.measured && { measured: job.measured }) };
+  const made = { ...job.recipe, from: job.from, ...(job.spots && { spots: job.spots }), madeAt: new Date().toISOString(), ...(job.measured && { measured: job.measured }) };
   fs.appendFileSync(path.join(store.projectDir(run.projectId), 'recipes.jsonl'), `${JSON.stringify({ file, kind, sceneId, ...made })}\n`);
   remembered(run, kind, file, job, sceneId);
   return made;
@@ -1173,6 +1175,11 @@ function keepRecipe(run, sceneId, kind, file, job) {
 const remembered = (run, kind, file, job, sceneId = null) => writeDown(store.getProject(run.projectId), { kind, file, sceneId, ...job.recipe, from: job.from, seconds: job.measured?.seconds, memory: job.measured?.mac?.most });
 function recipeOf(project, kind, sceneId, file) {
   return ['picture', 'clip'].includes(kind) ? mediaOf(project, sceneId)[`${kind}s`].find((v) => v.file === file)?.made : null;
+}
+async function uploadCovered(project, file, spots) {
+  const covered = path.join(mediaDir(project.id), `covered-${Date.now()}.png`);
+  await cover(path.join(mediaDir(project.id), file), spots, covered);
+  try { return await uploadImage(covered); } finally { fs.rmSync(covered, { force: true }); }
 }
 const uploadFrom = (project, file) => {
   const full = path.join(mediaDir(project.id), file);
@@ -1303,7 +1310,9 @@ export async function freshCans(project) {
   return changed;
 }
 
-async function makePicture(run, sceneId) {
+// touch: { order, file } when only one thing in that picture is wrong, see oneThing in writer.js, or { same, note, file } when somebody in it
+// has to look as in their clean picture, or { spots, instead, file } when somebody has drawn over it.
+async function makePicture(run, sceneId, touch = null) {
   for (;;) {
     const project = store.getProject(run.projectId);
     const asset = toRedraw(project, project.scenes[position(project, sceneId)]);
@@ -1317,7 +1326,7 @@ async function makePicture(run, sceneId) {
   const project = store.getProject(run.projectId);
   const i = position(project, sceneId);
   const before = shotBefore(project, project.scenes[i]);
-  if (!ownPicture(project, project.scenes[i]) && !run.instruction && !run.again && !run.match) {
+  if (!ownPicture(project, project.scenes[i]) && !run.instruction && !run.again && !run.match && !touch) {
     const clip = currentClip(project, before);
     if (!clip) throw new Error('This shot carries on from the one before, so that one has to move first.');
     run.step = `Carrying on from shot ${i}`;
@@ -1353,12 +1362,16 @@ async function makePicture(run, sceneId) {
     const { options } = project;
     key = keyOfPicture(project, project.scenes[i]);
     const current = currentPicture(project, scene);
-    const make = async (label, { prompt, seed = seedFor(project, scene, triesOf(project, sceneId, key)), from = [], width, height, steps }) => {
-      job = { ...pictureGraph({ prompt, seed, width, height, steps, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
+    // spots: what somebody drew over in the first of them, so that the model doesn't see it.
+    const make = async (label, { prompt, seed = seedFor(project, scene, triesOf(project, sceneId, key)), from = [], spots, width, height, steps }) => {
+      job = { ...pictureGraph({ prompt, seed, width, height, steps, images: await Promise.all(from.map((f, n) => (spots && !n ? uploadCovered(project, f, spots) : uploadFrom(project, f)))) }), from, spots };
       return { label, job };
     };
     const limit = (await canCopyFour()) ? REFERENCES : 2;
     if (run.again) return make(`Making picture ${i + 1} exactly again`, recipeOf(project, 'picture', sceneId, run.again));
+    if (touch?.spots) return make(`Painting what is behind the spot in picture ${i + 1}`, { prompt: wipePrompt(touch.instead, touch.instead ? whereIs(touch.spots) : ''), from: [touch.file], spots: touch.spots });
+    const same = touch?.same && sameAgain(project, scene, touch.note, limit - 1);
+    if (same || touch?.order) return make(`Putting one thing right in picture ${i + 1}`, { prompt: same ? touchPrompt(same.order, same.files.length) : touchPrompt(touch.order), from: [touch.file, ...(same?.files ?? [])] });
     if (run.kind === 'picture' && run.instruction && current) {
       const thing = namedIn(project, run.instruction);
       return make(`Changing picture ${i + 1}`, { prompt: editPrompt(run.instruction, thing?.name.toLowerCase()), from: [current.file, thing?.pictures[0]].filter(Boolean) });
@@ -1383,7 +1396,13 @@ async function makePicture(run, sceneId) {
   const at = (f) => path.join(mediaDir(run.projectId), f);
   let keep;
   let over;
-  if (inTwo) {
+  if (job.spots) {
+    // Only that part of it is taken, and the rest of the old picture stays pixel for pixel.
+    const raw = at(`raw-${file}`);
+    fs.renameSync(target, raw);
+    await layIn(at(job.from[0]), raw, job.spots, target);
+    fs.rmSync(raw, { force: true });
+  } else if (inTwo) {
     const hand = partNamed(store.getProject(run.projectId), 'hand');
     over = { file: hand.file, x: 0, y: 0, width: PICTURE.width };
     await layHeld(project, without, file, over);
