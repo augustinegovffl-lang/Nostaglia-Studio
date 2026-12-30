@@ -17,6 +17,7 @@ FLAT = 4  # a piece whose brightness changes less than this has no lines
 CALM = 0.01  # how much it takes to believe that something is larger, wider or turned: a hundredth of a piece at its other end
 RIM = 500  # one point of this many, of the longest side of the given picture, is taken off all around it
 SAME = 14  # of 255: how far a picture of two of them may be from the two files that it was made of, as in areBoth() of public/composite/engine.js
+BEHIND = {"wider": 1.75, "seen": 0.3, "cut": 0.1, "rim": 0.15}  # the same as WIDER, SEEN, CUT and RIM in public/composite/behind.js
 
 
 def opened(file):
@@ -87,23 +88,80 @@ class Given:
         return self.sizes[size]
 
 
-def behind(who, vehicle, face, neck):
-    """Where nothing is shown of somebody who is turned towards the viewer, because they would come out behind their own seat, see seated() in
-    public/composite/engine.js: below their neck, where the picture itself doesn't show them, when a part of the vehicle is between that point and them, and
-    not right above their own shoulder. who, vehicle: how much of each is at every point, from 0 to 1. face, neck: how far to the right the middle of their
-    face is, and how far down their head goes, in parts of the picture."""
+def behind(who, vehicle, face, neck, cut):
+    """Where nothing is shown of somebody who is turned towards the viewer, because they would come out behind their own seat: the same as leftOut() in
+    public/composite/behind.js, where it says why. who, vehicle: how much of each is at every point, from 0 to 1. face: the middle of their face, neck: how far
+    down their head goes, cut: the line below which nothing of them is seen, all of it in parts of the picture."""
     high, wide = who.shape
-    what = np.where(vehicle > 0.5, 1, np.where(who > 0.5, -1, 0)).astype(np.int8)  # 1 for the vehicle, -1 for them
-    aside, below = np.zeros_like(what), np.zeros_like(what)  # what comes first on the way to the middle of their face, and on the way down
-    middle = int(np.clip(round(face * wide), 0, wide - 1))
-    for step in (1, -1):
+    row = lambda part: int(np.clip(np.ceil(part * high - 0.5), 0, high))
+    first, last = row(neck), row(cut)
+    middle = int(np.clip(np.floor(face[0] * wide), 0, wide - 1))
+    head = max(1.0, (neck - face[1]) * high)
+    rim = max(2, int(np.floor(BEHIND["rim"] * head + 0.5)))
+    # The parts of the vehicle: each goes straight up to one top.
+    part, tops, above = np.zeros((high, wide), np.int32), [-1], []
+    for y in range(high):
+        runs, start = [], 0
+        for a, b in np.flatnonzero(np.diff(np.concatenate([[0], vehicle[y] > 0.5, [0]]))).reshape(-1, 2):
+            while start < len(above) and above[start][1] < a:
+                start += 1
+            of, n = 0, start
+            while n < len(above) and above[n][0] <= b:
+                of = above[n][2] if not of or tops[above[n][2]] < tops[of] else of
+                n += 1
+            if not of:
+                of = len(tops)
+                tops.append(y)
+            part[y, a:b] = of
+            runs.append((a, b, of))
+        above = runs
+    own = who > 0.5
+    columns = np.arange(wide)
+    reach = [np.where(m.any(1), np.abs(np.where(m, columns, middle) - middle).max(1), 0) * BEHIND["wider"] for m in (own & (columns < middle), own & (columns > middle))]
+    reached = np.abs(columns - middle) <= np.where(columns < middle, reach[0][:, None], reach[1][:, None])
+    within = reached.copy()
+    within[:first] = within[last:] = False
+    covers = np.ones(len(tops), bool)
+    covers[0] = False
+    while True:
+        by = np.zeros((high, wide), np.int32)
+        for step in (-1, 1):
+            hides, many = np.zeros(high, np.int32), np.zeros(high, np.int32)
+            for x in range(middle, wide if step > 0 else -1, step):
+                is_, free = part[:, x], part[:, x] == 0
+                hides = np.where(covers[is_], is_, hides)
+                by[:, x] = np.where(free, hides, 0)
+                many = np.where(free & own[:, x], many + 1, 0)
+                back = (hides > 0) & (many >= rim)
+                if back.any():
+                    hides[back] = 0
+                    for k in range(rim):
+                        by[back, x - k * step] = 0
+        by[:first] = 0
+        free = (part == 0) & (by == 0)
+        over, beside = np.zeros_like(free), np.zeros_like(free)
+        over[first + 1:last] = free[first:last - 1]
+        beside[:, 1:] |= free[:, :-1]
+        beside[:, :-1] |= free[:, 1:]
+        beside[first:last - 1] |= free[first + 1:last]
+        edge = lambda where: np.bincount(by[(by > 0) & where & within], minlength=len(tops))
+        noticed = (edge(over) > BEHIND["seen"] * head) | (edge(beside) > BEHIND["cut"] * head)
+        if not (covers & noticed).any():
+            break
+        covers &= ~noticed
+    # Beside the top of a part that covers them they get narrower towards it.
+    most, steps, more = int(np.floor(BEHIND["seen"] * head + 0.5)), np.zeros((high, wide), np.int32), np.zeros((high, wide), bool)
+    for step in (-1, 1):
         for x in range(middle + step, wide if step > 0 else -1, step):
-            aside[:, x] = np.where(what[:, x - step] != 0, what[:, x - step], aside[:, x - step])
-    for y in range(high - 2, -1, -1):
-        below[y] = np.where(what[y + 1] != 0, what[y + 1], below[y + 1])
-    out = (who < 0.5) & (aside > 0) & (below >= 0)
-    out[:int(np.clip(neck, 0, 1) * high)] = False
-    return out
+            open_ = (by[:, x] == 0) & (part[:, x] == 0) & ~own[:, x] & reached[:, x]
+            open_[:first] = open_[high - 2:] = False
+            for down in (1, 2):
+                is_, far = np.roll(by[:, x - step], -down), np.roll(steps[:, x - step], -down)
+                new = open_ & (is_ > 0) & (far < most)
+                by[new, x], steps[new, x], more[new, x], open_ = is_[new], far[new] + 1, True, open_ & ~new
+    lost = np.bincount(by[more], minlength=len(tops))
+    by[more & (lost > 1.5 * most * most)[by]] = 0
+    return by > 0
 
 
 def alone(image, seated):
@@ -130,7 +188,9 @@ def alone(image, seated):
     if np.abs(image[sure][:, :3].astype(np.float32) - who[sure][:, :3]).mean() > SAME:
         raise ValueError("the picture isn't made of these two any more")
     if not seated.get("front"):
-        hidden[behind(who[..., 3] / 255, vehicle[..., 3] / 255, seated["face"], seated["neck"])] = 1
+        above = who[..., 3] / 255
+        above[int(np.clip(round(seated["cut"] * high), 0, high)):] = 0
+        hidden[behind(above, vehicle[..., 3] / 255, seated["face"], seated["neck"], seated["cut"])] = 1
     return seen.astype(np.uint8), (hidden * 255).astype(np.uint8)
 
 

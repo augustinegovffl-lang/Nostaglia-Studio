@@ -17,6 +17,7 @@ import { Frames } from './frames.js';
 import { jointsWithin } from './joints.js';
 import { layersIn, towards } from './towards.js';
 import { drawAboard, pointsAboard } from './aboard.js';
+import { leftOut } from './behind.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
@@ -148,10 +149,9 @@ const CARD_FRAGMENT = `
   uniform float apart; // how much it is shown like that, from 0 to 1
   uniform vec3 springs; // how far its body has gone up above its wheels, in metres, and the cosine and sine of how it has turned
   // For somebody who sits in the picture of a vehicle and is turned towards the viewer, see towards.js: the two files that the picture is made of, and where they are in it.
-  uniform sampler2D whoMap, rideMap;
+  uniform sampler2D whoMap, rideMap, behindMap; // the last one: how much of them is left out behind a part of the vehicle, see behind.js
   uniform vec3 whoAt[2], rideAt[2];
   uniform vec3 seat; // below which line of the picture nothing of them is seen, whether they are in front of the vehicle, and how much it is shown like that, from 0 to 1
-  uniform float neck; // about where their head ends in it, as far down
   uniform vec2 faceAt; // the middle of their face in the picture, and in the world, and which way the picture goes from there for whoever is turned
   uniform vec3 faceSpot, faceRight, faceUp;
   uniform float roomy;
@@ -187,16 +187,6 @@ const CARD_FRAGMENT = `
   }
   ${BLOWN}
   ${EYES}
-  // What of the flat picture comes first on the way from one of its points to another one: 1 for the vehicle, -1 for whoever sits in it, and 0 for nothing at all.
-  int first(vec2 from, float across, float down) {
-    for (int i = 1; i < 40; i++) {
-      vec3 w = vec3(from + vec2(across, down) * float(i) / 40., 1.);
-      vec2 a = vec2(dot(whoAt[0], w), dot(whoAt[1], w)), b = vec2(dot(rideAt[0], w), dot(rideAt[1], w));
-      if (textureLod(rideMap, b, 0.).a * within(b) > .5) return 1;
-      if (textureLod(whoMap, a, 0.).a * within(a) > .5) return -1;
-    }
-    return 0;
-  }
   // Whoever sits in it, seen on a picture that is turned around the middle of their face. What of the vehicle is in front of them stays in front of them.
   // usual: the picture at its point is, where nobody is turned. y: how far down in it that is. Gives it with them, and where they are seen, is and foot are
   // about the point of them.
@@ -208,10 +198,8 @@ const CARD_FRAGMENT = `
     float above_ = clamp(.5 + (seat.x - y) / max(1e-6, fwidth(y)), 0., 1.);
     vec4 who = texture2D(whoMap, p, lod) * within(p) * above_;
     vec4 ride = texture2D(rideMap, q, lod) * within(q);
-    // Turned, they are wider, and below their neck nobody may come out behind their own seat. So what of them is behind a part of the vehicle, seen from where they
-    // sit, isn't shown there. Right above their own shoulder it is, or a thin part of the vehicle before their neck would leave a gap in it.
-    float sat_ = textureLod(whoMap, was, 0.).a * within(was);
-    if (who.a > 0. && seat.y <= 0. && is.y > neck && sat_ < .5 && first(is, faceAt.x - is.x, 0.) > 0 && first(is, 0., seat.x - is.y) >= 0) who = vec4(0.);
+    // Turned, they are wider, and nobody may come out behind their own seat.
+    if (seat.y <= 0.) who *= 1. - smoothstep(.3, .7, textureLod(behindMap, is, 0.).r);
     vec4 both = seat.y > 0. ? who + ride * (1. - who.a) : ride + who * (1. - ride.a);
     vec2 wide_ = here.xy * vec2(points.x / points.y, 1.);
     float foot_ = max(length(dFdx(wide_)), length(dFdy(wide_)));
@@ -786,7 +774,7 @@ export async function createComposition(canvas, { width, height, clear = false }
         picture?.close?.();
         return image;
       }));
-      if (who && ride && areBoth(had, asset.joined, who, ride)) had.aboard.maps = [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 }));
+      if (who && ride && areBoth(had, asset.joined, who, ride)) Object.assign(had.aboard, { maps: [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 })), alone: eachAlone(had, asset.joined, who, ride) });
     }
     if (!had.aboard?.maps) return;
     // From the whole picture to the part of it that is drawn.
@@ -794,6 +782,29 @@ export async function createComposition(canvas, { width, height, clear = false }
     const row = ([a, b, c]) => [(a * w) / W, (b * h) / H, (a * x) / W + (b * y) / H + c];
     const spot = ([p, q]) => [(p * W - x) / w, (q * H - y) / h];
     had.aboard.at = { ...at, who: at.who.map(row), in: at.in.map(row), cut: spot([0, at.cut])[1], face: spot(at.face), neck: spot([0, at.neck])[1], box: [...spot(at.box.slice(0, 2)), ...spot(at.box.slice(2))] };
+    layBehind(had.aboard);
+  }
+  // What of them is left out behind a part of the vehicle. Where their face is can change when somebody marks their eyes.
+  function layBehind(aboard) {
+    const { alone, at: { face, neck, cut } } = aboard;
+    const key = JSON.stringify([face, neck, cut]);
+    if (aboard.behind?.userData.key === key) return;
+    aboard.behind?.dispose();
+    aboard.behind = Object.assign(new THREE.DataTexture(leftOut(alone, { face, neck, cut }), alone.width, alone.height, THREE.RedFormat), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, userData: { key }, needsUpdate: true });
+  }
+  // How much of each of the two there is at every point of the part that is drawn, in a small copy of it.
+  function eachAlone({ cut: [x, y, w, h], whole: [W, H] }, joined, who, ride) {
+    const { frame: [left, top, right, bottom] } = pointsAboard(joined, ride, who);
+    const [wide, high] = [((right - left) * w) / W, ((bottom - top) * h) / H];
+    const k = 768 / Math.max(wide, high);
+    const pen = canvasOf(wide * k, high * k).getContext('2d', { willReadFrequently: true });
+    const { width, height } = pen.canvas;
+    const much = (two) => {
+      drawAboard(pen, { vehicle: canvasOf(1, 1), rider: canvasOf(1, 1), ...two }, joined, { k, frame: [left + ((right - left) * x) / W, top + ((bottom - top) * y) / H] });
+      const { data } = pen.getImageData(0, 0, width, height);
+      return Uint8Array.from({ length: width * height }, (_, i) => data[i * 4 + 3]);
+    };
+    return { width, height, who: much({ rider: who }), ride: much({ vehicle: ride }) };
   }
   function areBoth({ image, cut: [x, y, w, h], whole: [W, H] }, joined, who, ride) {
     const small = pointsAboard(joined, ride, who, 160);
@@ -811,7 +822,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     return many > 0 && sum / many < 14; // of 255. The same two, made smaller in another way, differ by about 4 at their edges
   }
-  function forgetAboard(had) { for (const map of had?.aboard?.maps ?? []) map.dispose(); if (had) had.aboard = null; }
+  function forgetAboard(had) { for (const map of [...(had?.aboard?.maps ?? []), had?.aboard?.behind]) map?.dispose(); if (had) had.aboard = null; }
   // Its wheels and the rest of it by themselves, for when it drives away on its springs, see wheels.js.
   function layWheels(had, asset) {
     if (!had?.image || !asset.wheels?.length) return;
@@ -861,7 +872,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
       wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, lid: { value: V4(0, 0, 0, 0) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) },
       wheelMap: { value: null }, bodyMap: { value: null }, coverMap: { value: null }, wheelSheet: { value: V3(1, 1, 0) }, wheelEdge: { value: Array.from({ length: WHEELS }, () => V2(0, 1)) }, apart: { value: 0 }, springs: { value: V3(0, 1, 0) },
-      whoMap: { value: null }, rideMap: { value: null }, whoAt: { value: [V3(), V3()] }, rideAt: { value: [V3(), V3()] }, seat: { value: V3() }, neck: { value: 1 }, faceAt: { value: V2() }, faceSpot: { value: V3() }, faceRight: { value: V3(1, 0, 0) }, faceUp: { value: V3(0, 1, 0) },
+      whoMap: { value: null }, rideMap: { value: null }, behindMap: { value: null }, whoAt: { value: [V3(), V3()] }, rideAt: { value: [V3(), V3()] }, seat: { value: V3() }, faceAt: { value: V2() }, faceSpot: { value: V3() }, faceRight: { value: V3(1, 0, 0) }, faceUp: { value: V3(0, 1, 0) },
       eyes: { value: null }, eyeSize: { value: V2(0, 1) }, ...Object.fromEntries(['eyeSpot', 'eyeBox', 'eyeIris', 'eyeLid'].map((k) => [k, { value: Array.from({ length: MOST_EYES }, () => V4(0, 0, 0, 0)) }])), eyeMore: { value: Array.from({ length: MOST_EYES }, () => V3()) },
     };
     const make = (use, more) => {
@@ -1254,7 +1265,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   function turning(u, aboard) {
     u.seat.value.z = 0;
     if (!aboard?.at) return;
-    const { who, in: ride, cut, front, face, neck, box } = aboard.at;
+    const { who, in: ride, cut, front, face, box } = aboard.at;
     const { at: spot, right, up, out } = placeOn(u, face);
     const now = towards({ right: right.toArray(), up: up.toArray(), out: out.toArray() }, V3().subVectors(camera.position, spot).toArray());
     if (!now.by) return;
@@ -1268,7 +1279,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     u.faceRight.value.copy(across).divideScalar(wide);
     u.faceUp.value.copy(upward).divideScalar(-high);
     u.seat.value.set(cut, front ? 1 : 0, ease(now.by / 1.5));
-    u.neck.value = neck;
+    u.behindMap.value = aboard.behind;
     // Turned, they may reach beyond the edges of the picture, so there has to be room beside it, and as much for its springs as before.
     const [eyes, springs] = [camera.position, u.roomy.value];
     const before = V3().subVectors(spot, eyes).dot(out);

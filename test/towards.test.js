@@ -46,11 +46,12 @@ const bring = async (file, to) => {
 };
 
 const within = (x, y, a, b, c, d) => x > a && x < c && y > b && y < d;
-// The cart: a door whose edge is at 150, a bonnet before it and a bed behind it, two wheels, a thin post that stands right before the face of whoever sits in it, and
-// the back of their seat.
+// The cart: a door whose edge is at 150, a bonnet before it and a bed behind it, two wheels, a thin post that stands right before the face of whoever sits in it, the
+// back of their seat, and a low steering wheel right before their chest, which is wide enough to go on behind it when they are turned.
 const WHEELS = [[130, 250, 50], [470, 250, 50]];
 const SEAT = [232, 74, 241, 152];
 const CART = paint(600, 330, (x, y) => (WHEELS.some(([a, b, r]) => Math.hypot(x - a, y - b) < r) ? [30, 30, 34, 255] : within(x, y, ...SEAT) ? [150, 84, 36, 255]
+  : within(x, y, 329, 112, 333, 139) || (x > 332 && x < 382 && Math.abs(y - 124 - (x - 332) * 0.4) < 1.6) ? [70, 60, 92, 255]
   : within(x, y, 200, 150, 380, 240) || within(x, y, 380, 110, 570, 240) || within(x, y, 30, 120, 200, 240) ? [40, 150, 70, 255] : within(x, y, 306, 20, 312, 152) ? [20, 90, 40, 255] : null));
 // The figure: a round head with two eyes and three dots, and a body.
 const DOTS = { left: [48, 62, [40, 60, 220]], right: [112, 62, [230, 210, 30]], chin: [80, 98, [220, 30, 190]] };
