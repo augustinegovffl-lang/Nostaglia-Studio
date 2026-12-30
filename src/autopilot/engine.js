@@ -17,7 +17,7 @@ const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
 const WAITS = [1, 5, 15]; // minutes after the first, second and every later error
 const LAST = 60; // minutes that what is being made may still go on after the Autopilot was told to rest
 // The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
-const NO_PAGE = 'Goes on when this page is open, because the page draws the town'; // while the app can't draw it by itself, see drawer.js
+const NO_PAGE = 'Goes on when this page is open, because the page draws it'; // while the app can't draw it by itself, see drawer.js
 const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
@@ -255,7 +255,7 @@ function handsOf(me, step) {
     } catch (err) {
       if (me.halt) throw me.halt;
       if (err.stopped) throw new Halt('paused', 'You stopped it in the list of videos that are being made.');
-      if (err.page) { note(`"${jobOf(me.id).title}" waits, because the town can only be drawn here while a page of the app is open.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
+      if (err.page) { note(`"${jobOf(me.id).title}" waits, because it can only be drawn here while a page of the app is open.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
       throw err;
     }
   };

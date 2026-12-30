@@ -4,7 +4,9 @@
 //
 // Only what was right when somebody looked at the pictures is used. What check.js says about cameras with something in front of them, faces
 // outside of the picture and shots that look alike was wrong most of the time, so it is left out.
-//
+import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { isYou } from '../../public/composite/you.js';
+
 // kind in check.js: [the check in catalogue.js, how large it has to be, at how many of the moments it has to be there (ten in a second), what is
 // said about it]. The words of a video of the town can't be moved by themselves, so there the director is asked for another idea ("as").
 const s = (many) => (many ? '' : 's');
@@ -22,8 +24,53 @@ const KINDS = {
   'caption outside': ['small', 0.6, 1, () => 'Words are so far up or down that the buttons of YouTube, Instagram or TikTok would cover them'],
   'unknown name': ['gone', 0, 1, (who, many, text) => `Something is missing in the picture: ${text}`],
 };
-// What every scene of a video says together, when each of them was measured. Otherwise null.
-export const wasMeasured = (e) => !!e.town && !!e.scenes?.length && e.scenes.every((x) => x.measured?.moments > 0);
+// What every scene of a video says together, when each of them was measured. Otherwise null. own: scenes of somebody's own files, see src/composite.
+export const wasMeasured = (e) => !!(e.town || e.own) && !!e.scenes?.length && e.scenes.every((x) => x.measured?.moments > 0);
+
+// The same for scenes that somebody has put together from their own files. The app draws them out of what stands where, so that is known as well, see
+// checkPlan in public/composite/check.js, and it says itself what is wrong, in a whole sentence.
+//   [the check in catalogue.js, how large it has to be, at how many of the moments it has to be there (twelve in a second), how sure it is a fault]
+const OWN = {
+  sliding: ['feet', 0.06, 3, 0.9], hurry: ['walking', 0.05, 3, 0.8], 'sudden jump': ['walking', 0, 1, 0.9], floating: ['floating', 0.05, 6, 0.6], sinking: ['floating', 0.05, 6, 0.8],
+  collision: ['touch', 0.5, 3, 0.8], hidden: ['gone', 0, 1, 0.95], frozen: ['frozen', 0, 1, 0.9],
+  // What the viewer should do and can't, or what the scene has no time for any more.
+  impossible: ['gone', 0, 1, 0.95], 'cut off': ['gone', 0, 1, 0.9],
+};
+// When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different, or the viewer does something. video: whose
+// scene it is, because what the viewer does has to be played through first, see public/composite/you.js.
+export function newIn(scene, video = null) {
+  const plan = scene.camera?.kind === 'you' && video ? planOf(video, cleanScene(scene)) : scene;
+  const { things } = plan;
+  const at = isYou(plan) ? plan.you.does.filter((d) => !['wait', 'say'].includes(d.what)).map((d) => d.from) : [];
+  for (const { keys, acts, from = 0 } of things) {
+    if (from > 0) at.push(from);
+    keys.forEach((k, i) => { const next = keys[i + 1]; if (next && Math.hypot(next.side - k.side, next.far - k.far) > 0.3) at.push(k.t); });
+    let was = acts;
+    for (const a of acts?.then ?? []) { if (['clip', 'feeling'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(was[k]))) at.push(a.t); was = a; }
+  }
+  return at.sort((a, b) => a - b);
+}
+function ownMeasured(e, item) {
+  const moments = e.scenes.reduce((n, x) => n + x.measured.moments, 0);
+  const bad = {};
+  for (const scene of e.scenes) for (const f of scene.measured.found) {
+    const [id, least, times, sure] = OWN[f.kind] ?? [];
+    if (id && f.bad >= least && f.times >= times) (bad[id] ??= []).push({ ...item(scene.from + f.at, f.text), sure });
+  }
+  const answer = (id, sure, how) => [id, bad[id] ? { state: 'found', sure: Math.max(...bad[id].map((b) => b.sure)), items: bad[id].map(({ sure: _, ...b }) => b), how: null, by: 'ruler' } : { state: 'fine', sure, items: [], how, by: 'ruler' }];
+  const built = (id, how) => [id, { state: 'fine', sure: 0.95, items: [], how, by: 'ruler' }];
+  const SAME = 'Your own files are shown as they are, so nobody looks different from one picture to the next.';
+  return Object.fromEntries([
+    answer('feet', 0.9, `Worked out from where everybody stands at ${moments} moments: nobody slides over the ground.`),
+    answer('floating', 0.9, `Worked out at ${moments} moments: everybody stands on the ground.`),
+    answer('touch', 0.6, 'Nobody stands in somebody else. Whether a hand really holds a thing was not measured.'),
+    answer('gone', 0.9, 'Everybody and everything that you put into it is in the picture.'),
+    ...(bad.walking ? [answer('walking')] : []), ...(bad.frozen ? [answer('frozen')] : []),
+    ...['face', 'clothes', 'morph', 'proportions', 'hands', 'fingers', 'limbs'].map((id) => built(id, SAME)),
+    built('twice', 'Everybody is there as often as you put them there.'), built('stranger', 'Nobody is in it whom you did not put there.'),
+    built('place', 'The background is one file of yours.'),
+  ]);
+}
 
 const NAMES = new Set(['kevin', 'mike', 'dad', 'mom', 'grandma', 'grandpa', 'greg', 'chad', 'dave']);
 const BEHIND = /^(guests?|extra|seat|crowd|kid|flock)/; // whoever is only there so that the street is not empty
@@ -40,6 +87,7 @@ function together(ids) {
 //   item(at, text, more)   one moment of the video, see findings.js
 export function measuredIn(e, item) {
   if (!wasMeasured(e)) return {};
+  if (e.own) return ownMeasured(e, item);
   const moments = e.scenes.reduce((n, x) => n + x.measured.moments, 0);
   const bad = {};
   for (const scene of e.scenes) {

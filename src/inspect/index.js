@@ -12,7 +12,7 @@ import { isForEyes, leftToSee } from '../eyes.js';
 import { writerModelDir } from '../local.js';
 import { hasTool } from '../sight/tools.js';
 import * as store from '../storage.js';
-import { checkScript, VERSION as SCRIPT_RULES } from '../story/index.js';
+import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
 import { wouldWatch } from './exam.js';
@@ -24,7 +24,7 @@ import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 6;
+const OWN_RULES = 7;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -58,10 +58,10 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
 
   const project = look();
   const talked = (e.words ?? []).length >= 4;
-  const wanted = { story: project.story ?? null, test: !!project.later?.length, feeling: project.story?.feeling ?? null };
+  const wanted = { story: project.story ?? null, test: !!project.later?.length, feeling: project.story?.feeling ?? null, talks: talksIn(e.mode) };
   const before = like && inspectionOf(like)?.report;
   const lines = ({ scenes }) => scenes.map((s) => s.line).join('\n');
-  const story = before?.story?.listener && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
+  const story = (before?.story?.listener || (wanted.talks && before?.story?.curious)) && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
     : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
       : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) }))));
   hands.check();

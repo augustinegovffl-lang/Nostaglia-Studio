@@ -18,5 +18,5 @@ export async function lookAtPicture(picture) {
     return null;
   }
 }
-// The faces in each of many pictures, as shares of the picture: [[{ x, y, w, h, sure }]].
-export const findFaces = async (pictures) => JSON.parse(await output(narratorPython(), [path.join(here, 'scripts', 'find_faces.py')], JSON.stringify({ model: MODEL, pictures, width: 448 })));
+// The faces in each of many pictures, as shares of the picture: [[{ x, y, w, h, sure }]]. least: how sure it has to be.
+export const findFaces = async (pictures, { least = 0.7 } = {}) => JSON.parse(await output(narratorPython(), [path.join(here, 'scripts', 'find_faces.py')], JSON.stringify({ model: MODEL, pictures, width: 448, least })));

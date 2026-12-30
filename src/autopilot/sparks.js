@@ -38,20 +38,27 @@ const HABITS = [
   'jumping the queue', 'ringing a doorbell', 'blushing', 'walking backwards', 'licking a spoon', 'wearing odd socks', 'crossing your arms', 'saying goodbye twice', 'leaving a light on', 'folding a newspaper', 'peeling a banana', 'scratching your nose',
   'putting your hands in your pockets', 'eating the last biscuit', 'saying thank you', 'talking in your sleep', 'losing a button', 'taking a photo', 'talking to a dog', 'running for the bus', 'singing in the shower', 'apologising', 'guessing', 'daydreaming',
 ];
+const MINE = [
+  'at my front door', 'in my kitchen at night', 'in the garden behind my house', 'on the roof of my house', 'at my bus stop', 'in the back seat of my car', 'on my sofa', 'in my old classroom', 'in my tree house', 'in the lift of my house',
+];
 // one: what the idea is about, and never twice. two: what is drawn on top of it. what: how the list is called.
 export const SPARKS = {
   cartoon: { what: 'heroes', each: 'hero', one: HEROES },
   cinematic: { what: 'objects and places', each: 'object', one: OBJECTS, two: PLACES },
   pov: { what: 'people and things', each: 'thing', one: THINGS, two: PEOPLE, turned: true },
   town: { what: 'small things that people do without thinking', each: 'thing', one: HABITS },
+  scenes: { what: 'objects and places', each: 'object', one: OBJECTS, two: [...PLACES, ...MINE] },
 };
 
 const drawn = (list, count, random) => { const rest = [...list]; return Array.from({ length: Math.min(count, rest.length) }, () => rest.splice(Math.min(rest.length - 1, Math.floor(random() * rest.length)), 1)[0]); };
 // known: the ideas that were there before. Whatever one of them was about is left out, as long as there is enough else.
-export function draw(mode, count = 6, { known = [], random = Math.random } = {}) {
+// own: things out of somebody's library. One of them takes the place of an object, so that they are there now and then.
+export function draw(mode, count = 6, { known = [], random = Math.random, own = [] } = {}) {
   const { one, two, turned } = SPARKS[mode] ?? SPARKS.cartoon;
   const used = (spark) => known.some((k) => shared(spark, k).length === content(spark).size);
   const fresh = one.filter((spark) => !used(spark));
   const [first, second] = [drawn(fresh.length >= count ? fresh : one, count, random), two ? drawn(two, count, random) : []];
+  const theirs = drawn(own.filter((spark) => !used(spark)), 1, random);
+  first.splice(first.length - theirs.length, theirs.length, ...theirs);
   return first.map((spark, i) => (!two ? spark : turned ? `${second[i]}, ${spark}` : `${spark}, ${second[i]}`));
 }

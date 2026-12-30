@@ -15,6 +15,7 @@ from pictures import network, pictures, square
 
 LOOKS, EACH = 9, 3  # so many pictures a second are searched for faces, and every third of them is compared
 SURE, LEAST = 0.8, 36  # how sure the finder has to be, and how wide a face has to be in points
+GIVEN = 0.5  # how sure in a picture that shows nobody else, see clean_picture
 WIDE = 640  # the finder sees best in pictures of this size
 
 
@@ -30,9 +31,9 @@ class Faces:
         scale = WIDE / max(height, width)
         small = cv2.resize(image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
         size = (small.shape[1], small.shape[0])
-        if size not in self.sizes:
-            self.sizes[size] = cv2.FaceDetectorYN.create(self.finder, "", size, sure)
-        found = self.sizes[size].detect(small)[1]
+        if (size, sure) not in self.sizes:
+            self.sizes[size, sure] = cv2.FaceDetectorYN.create(self.finder, "", size, sure)
+        found = self.sizes[size, sure].detect(small)[1]
         return [] if found is None else [np.r_[f[:14] / scale, f[14]] for f in found]
 
     def who(self, image, face):
@@ -180,19 +181,27 @@ def next_to(clean, scenes):
     for i, scene in scenes.items():
         those = [clean, *(m for n, m in examples if n != i)]
         front = [m for m in scene if m["who"] is not None]
+        both = [alone[i], like(clean, scene, "like") if clean["like"] is not None else None]
         told[i] = {
             "face": round(float(np.mean([like(e, scene) for e in those])), 3), "first": round(float(np.mean([like(e, front[:1]) for e in those])), 3),
             "looks": round(float(np.mean([like(e, scene, "like") for e in those])), 3) if clean["like"] is not None else None, "examples": len(those),
+            "clean": round(sum(both), 3) if None not in both else None,
         }
     return told
 
 
-def clean_picture(eyes, ffmpeg, file):
-    for _, image in pictures(ffmpeg, file):
-        face = max((f for f in eyes.find(image) if clear(f)), key=lambda f: f[2] * f[3], default=None)
-        if face is not None:
-            return {"face": face, "who": eyes.who(image, face), "like": eyes.like(image, face), "chest": chest(image, face)}
-    return None
+def clean_picture(eyes, ffmpeg, files):
+    """The face that somebody should have. Of several pictures the one in which they look at the camera, and then the largest one. Several pictures are
+    those that somebody gave of their own character. There is nothing else in them that could be taken for a face, so a drawn one counts as well, of
+    which the finder is less sure."""
+    found = []
+    sure = SURE if isinstance(files, str) else GIVEN
+    for file in [files] if isinstance(files, str) else files:
+        for _, image in pictures(ffmpeg, file):
+            face = max((f for f in eyes.find(image, min(sure, 0.6)) if f[14] >= sure and min(f[2], f[3]) >= LEAST), key=lambda f: f[2] * f[3], default=None)
+            if face is not None:
+                found.append({"face": face, "who": eyes.who(image, face), "like": eyes.like(image, face), "chest": chest(image, face)})
+    return max(found, key=lambda m: (m["who"] is not None, m["face"][2] * m["face"][3]), default=None)
 
 
 def look(eyes, ffmpeg, clips):
@@ -201,6 +210,7 @@ def look(eyes, ffmpeg, clips):
         "stays", "wears": how much whoever changes the most in this clip looks like themselves in their worst second, and when,
         "face", "looks": how much the only person of a scene looks like their clean picture and the best scenes, as SFace and as DINOv2,
         "first": the same for the first moment, "examples": how many pictures it was laid next to,
+        "clean": "face" and "looks" added, next to the clean picture alone, "fits": the most that this is in any other scene of the video,
         "usual": what "face" is in the better half of the scenes of this person, or None when there are fewer than three,
         "colours": how much their clothes have the colours of the clean picture or of another scene})."""
     seen, cleans = {}, {}
@@ -212,7 +222,7 @@ def look(eyes, ffmpeg, clips):
     by_person = collections.defaultdict(list)
     for clip in clips:
         if clip["id"] in seen and clip.get("model"):
-            by_person[clip["model"]].append(clip["id"])
+            by_person[tuple(clip["model"]) if isinstance(clip["model"], list) else clip["model"]].append(clip["id"])
     told = {i: {"faces": sum(len(p) for p in people), **changes(people)} for i, people in seen.items()}
     for model, ids in by_person.items():
         clean = clean_picture(eyes, ffmpeg, model)
@@ -224,6 +234,7 @@ def look(eyes, ffmpeg, clips):
         better = sorted((told[i]["face"] for i in ids if told[i].get("face") is not None), reverse=True)
         dressed = {i: [m["chest"] for m in s if m["chest"]] for i, s in scenes.items()}
         for i in ids:
+            told[i]["fits"] = max((told[n]["clean"] for n in ids if n != i and told[n].get("clean") is not None), default=None)
             if len(better) > 2:
                 told[i]["usual"] = round(float(np.median(better[:(len(better) + 1) // 2])), 3)
             others = [*([clean["chest"]] if clean["chest"] else []), *(d[len(d) // 2] for n, d in dressed.items() if n != i and d)]

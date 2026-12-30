@@ -473,7 +473,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .heard audio { margin-top: 0.25rem; }
 .thumbs.named { gap: 0.75rem; }
 .thumbs.named figure { display: grid; gap: 0.1rem; justify-items: start; }
-.thumbs.named img { width: 66px; height: 88px; object-fit: cover; }
+.thumbs.named img { width: 66px; height: 88px; }
 .thumbs.named button { font-size: 0.8rem; }
 .story.earlier li { padding-left: 0; }
 .story.earlier li::before { content: none; }
@@ -504,7 +504,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 #pilot h4, #lab h4, .inspection h4 { margin: 0.6rem 0 0.2rem; font-size: 0.92rem; }
 :is(#pilot, #lab, #inspection) .badge.open { background: var(--blank); color: var(--muted); }
 :is(#pilot, #lab, #inspection) .badge.wrong { background: var(--bad-back); color: var(--bad); }
-:is(#pilot, #lab, #inspection) .chip[aria-pressed='true'], .chip.yes { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:is(#pilot, #lab, #inspection, .filmed-by) .chip[aria-pressed='true'], .chip.yes { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 :is(#pilot, #lab) small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 :is(#pilot, #lab, #inspection) summary { cursor: pointer; }
 :is(#pilot, #lab, #inspection) details { margin-top: 0.9rem; }
@@ -543,7 +543,8 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .other-story { margin: 0.7rem 0; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 0.5rem; }
 .other-story ol { margin: 0.35rem 0 0.7rem; padding-left: 1.3rem; }
 .ask-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.7rem; margin: 0.6rem 0; }
-.ask-pictures label { position: relative; margin: 0; font-size: 0.82rem; cursor: pointer; }
+.ask-pictures > * { position: relative; margin: 0; font-size: 0.82rem; }
+.ask-pictures label { cursor: pointer; }
 .ask-pictures :is(img, .blank) { display: block; width: 100%; margin-bottom: 0.3rem; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
 .ask-pictures input { position: absolute; top: 0.45rem; right: 0.45rem; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--bad); }
 .ask-pictures label:has(:checked) :is(img, .blank) { outline: 3px solid var(--bad); outline-offset: -3px; }
@@ -859,6 +860,8 @@ dialog.card.brush p { margin: 0; }
 .composer-right h3 { margin: 0; }
 .composer-makes { margin-bottom: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
 .composer-makes p { margin: 0; }
+.filmed-by { display: grid; gap: 0.6rem; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.filmed-by .tick { margin: 0; }
 .who-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }
 .who { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0.6rem; align-items: center; padding: 0.35rem; border-color: var(--line); text-align: left; white-space: normal; }
 .who.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

@@ -4,17 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentClip, currentPicture, chooseVersion, mediaDir } from '../media.js';
 import * as store from '../storage.js';
+import { isComposite } from '../storyboard.js';
 import { applyChange } from './variables.js';
 
 // On a Mac a copied file takes no room until one of the two is changed.
 const copyFolder = (from, to) => { if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, mode: fs.constants.COPYFILE_FICLONE }); };
 
 // The finished videos, the review and what somebody said belong to the video from before.
-export function copyOf(base, { title, change = {}, lab = null }) {
+// from: who made it, 'lab' or 'autopilot'.
+export function copyOf(base, { title, change = {}, lab = null, from = 'lab' }) {
   const id = store.newId();
   const copy = structuredClone(base);
   for (const key of ['review', 'verdict', 'notice', 'waiting', 'approved', 'wishes']) delete copy[key];
-  Object.assign(copy, { id, title: String(title).slice(0, 80), from: 'lab', lab, exports: [], createdAt: new Date().toISOString() });
+  Object.assign(copy, { id, title: String(title).slice(0, 80), from, lab, exports: [], createdAt: new Date().toISOString() });
   copyFolder(mediaDir(base.id), mediaDir(id));
   // The lines that a voice from ElevenLabs has said come along as well. Otherwise every version would say all of them again, a little
   // differently each time, and more would be different than the one thing.
@@ -25,5 +27,7 @@ export function copyOf(base, { title, change = {}, lab = null }) {
     if (file && now(copy, copy.scenes[i])?.file !== file) chooseVersion(copy, copy.scenes[i], kind, file);
   }
   applyChange(copy, change);
+  // The files that a scene of somebody's own is put together from.
+  if (isComposite(copy.options)) copyFolder(path.join(store.projectDir(base.id), 'kit'), path.join(store.projectDir(id), 'kit'));
   return store.saveProject(copy);
 }

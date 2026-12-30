@@ -81,7 +81,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
       const name = /filename="([^"]+)"/.exec(body.toString('latin1'))[1];
       uploads.set(name, body.length);
       const start = body.indexOf('\r\n\r\n', body.indexOf('filename="')) + 4;
-      fs.writeFileSync(path.join(dir, `up-${name}`), body.subarray(start));
+      fs.writeFileSync(path.join(dir, `up-${name}`), body.subarray(start, body.lastIndexOf('\r\n--'))); // without the line that ends a form
       return json({ name, subfolder: '', type: 'input' });
     }
     if (url.pathname === '/prompt') {

@@ -2,6 +2,7 @@
 // label: what the page shows. picture: how it looks in the starting picture. clip: what the video model is told.
 // says: words in somebody's own sentence that mean this choice.
 // CHAR stands for the character. Picture models paint what a prompt forbids, so nothing here says what must not be there.
+// shown: a choice that says what can be seen in a picture already, or in somebody's own words. The writer never gets these to choose from.
 
 export const FACES = {
   calm: { label: 'Calm', picture: 'a calm, open face', clip: 'a calm, open face', says: /\bcalm|peaceful|relaxed\b/i },
@@ -15,6 +16,8 @@ export const FACES = {
   shy: { label: 'Shy', picture: 'a shy half smile with the chin lowered', clip: 'shyness: the chin lowers and a half smile appears', says: /\bshy\w*|bashful|embarrass\w*\b/i },
   proud: { label: 'Proud', picture: 'a proud smile with the chin up', clip: 'pride: the chin lifts and a quiet smile spreads', says: /\bproud\w*\b/i },
   recognises: { label: 'Recognises you', picture: 'a searching look with slightly narrowed eyes', clip: 'slow recognition: the eyes search, then widen, then soften', says: /\brecogni[sz]e\w*|remembers? me\b/i },
+  // For somebody whose face nobody has described, such as a character out of somebody's own files.
+  same: { label: 'As in the picture', picture: 'the look on the face that it has in the supplied pictures', clip: 'the same look on the face as in the first picture', shown: true },
 };
 
 export const EYES = {
@@ -22,6 +25,8 @@ export const EYES = {
   down: { label: 'Down', picture: 'looks down at the ground', clip: 'keeps the eyes on the ground', says: /\blooks? down\b/i },
   away: { label: 'Into the distance', picture: 'looks past the camera into the distance', clip: 'looks past the camera into the distance', says: /\blooks? (away|into the distance)\b/i },
   meets: { label: 'Down first, then at you', picture: 'looks down at the ground', clip: 'looks down first, then slowly raises the eyes and looks straight into the camera', says: /\blooks? up( at me)?\b|raises? (his|her|their|its) (eyes|head)/i },
+  notices: { label: 'To the side first, then at you', picture: 'looks to the side, past the camera', clip: 'looks to the side first, then notices the camera and looks straight into it', says: /\bnotices? me\b/i },
+  same: { label: 'As in the picture', picture: 'looks the same way as in the supplied pictures', clip: 'keeps looking the same way as in the first picture', shown: true },
 };
 
 export const BODIES = {
@@ -43,6 +48,8 @@ export const BODIES = {
   jumps: { label: 'Jumps for joy', clip: 'jumps once for joy and lands softly', says: /\bjump\w*\b/i },
   turns: { label: 'Turns to you', clip: 'turns round slowly until the whole face can be seen', says: /\bturns? (around|round|to me|towards? me)\b/i },
   leaves: { label: 'Walks away', clip: 'turns and walks slowly away, and looks back once over one shoulder', says: /\b(walks?|goes|runs?) away|leaves\b/i },
+  // The movement stands in somebody's own words, and nothing is added that would say something else.
+  told: { label: 'Only what I describe', clip: '', shown: true },
 };
 
 export const CAMERAS = {
@@ -55,6 +62,7 @@ export const CAMERAS = {
   lean: { label: 'You lean in', clip: 'The camera is the eyes of somebody who leans in slowly, until the face fills more of the picture.', sway: 'stand', says: /\bI (slowly )?lean\b/i },
   look: { label: 'You look around', clip: 'The camera is the eyes of somebody who looks slowly to one side, takes in the place, and then looks back.', sway: 'stand', says: /\bI (slowly )?look (a)?round\b/i },
   up: { label: 'You look up', clip: 'The camera is the eyes of somebody who slowly raises the head, from low in front of them up to the character\'s face.', sway: 'stand', says: /\bI (slowly )?(look|raise my (head|eyes)) up\b/i },
+  over: { label: 'You look over to the other side', clip: 'The camera is the eyes of somebody who slowly turns the head from one side to the other, and stays there.', sway: 'stand', shown: true },
   follow: { label: 'You follow them with your eyes', clip: 'The camera is the eyes of somebody who turns the head to keep the character in the middle of the view.', sway: 'stand', says: /\bI (follow|watch)\b/i },
 };
 
@@ -132,7 +140,7 @@ export function cleanDirect(input = {}) {
 export function readDirection(text) {
   const said = String(text || '');
   const found = {};
-  const feelings = Object.entries(FACES).map(([id, f]) => [id, said.search(f.says)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]);
+  const feelings = Object.entries(FACES).filter(([, f]) => f.says).map(([id, f]) => [id, said.search(f.says)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1]);
   if (feelings.length) found.then = feelings.at(-1)[0];
   if (feelings.length > 1) found.face = feelings[0][0];
   for (const [key, list] of Object.entries({ eyes: EYES, body: BODIES, camera: CAMERAS, hands: HANDS, strength: STRENGTHS })) {

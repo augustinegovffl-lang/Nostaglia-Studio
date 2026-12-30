@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SOON } from './ends.js';
-import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, seenPart, standing, underVoice, videoCodec } from './film.js';
+import { COLOUR_TAGS, FILM, FINISH, HOLD, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, seenPart, standing, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
 import { recordingsIn } from './heard.js';
 import { findFaces } from './look.js';
@@ -119,7 +119,6 @@ const worldOf = (own, { loud, peak, soft }) => {
   return [`volume=${(first + (own === null ? 0 : Math.min(0, loud - own))).toFixed(1)}dB`, soft && `lowpass=f=${soft}:poles=1,lowpass=f=${soft}:poles=1`,
     `alimiter=limit=${(10 ** (CLIP / 20)).toFixed(3)}:attack=1:release=40:level=false`, first && `volume=${-first}dB`].filter(Boolean).join(',');
 };
-const HOLD = 0.79; // nothing in a finished film is louder. Packing the sound adds up to 1.5 dB to a sharp clink, which has to stay below full
 const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still heard after the next one has begun
 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }

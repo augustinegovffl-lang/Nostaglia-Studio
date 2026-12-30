@@ -5,7 +5,7 @@ import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
 import { CAMERAS, clamp, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
-import { cleanScene, farOf, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
+import { cleanScene, farOf, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { eyesOf, isYou, whereOf } from './composite/you.js';
 import { secondsToSay, youPart } from './composer-you.js';
@@ -18,7 +18,7 @@ const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const STANDS = { character: 0.8, vehicle: 1, prop: 0, place: 0, style: 0 }; // of its height, how far one round of a walk goes, as a first guess
 
-// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice }
+// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice, compare() opens the AI Lab with this video, pilot() the Autopilot }
 export function composerPage(box, hooks) {
   const { api, safely, changed, startWork } = hooks;
   let sceneId = null;
@@ -37,6 +37,7 @@ export function composerPage(box, hooks) {
   let shownFor = null;
   let cutting = null; // the file that is being cut out
   let recordings = null; // the real sounds that the app has, once somebody wants one
+  let filming = null; // the choice for the video AI, once somebody opened it: { of: id of the video, why, clips, minutes, ways, way, madeUp }
 
   const project = () => hooks.project();
   const scene = () => project().scenes.find((s) => s.id === sceneId) ?? project().scenes[0];
@@ -49,7 +50,7 @@ export function composerPage(box, hooks) {
   const planNow = () => { const [s, files] = [c(), project().kit]; if (known.s !== s || known.files !== files) known = { s, files, plan: planOf(project(), s) }; return known.plan; };
 
   // ---------- The parts of the page ----------
-  const canvas = el('canvas', { class: 'composer-canvas' });
+  let canvas = el('canvas', { class: 'composer-canvas' });
   const marks = el('div', { class: 'composer-marks' });
   const veil = el('p', { class: 'composer-veil', textContent: 'Opening the scene' });
   const screen = el('div', { class: 'composer-screen', tabIndex: 0, role: 'application', 'aria-label': 'The scene. Drag somebody to move them.' }, [canvas, marks, veil]);
@@ -147,6 +148,10 @@ export function composerPage(box, hooks) {
     if (engine || opening) return opening;
     opening = (async () => {
       const { createComposition } = await import('./composite/engine.js');
+      // A browser never draws again on a surface that was given back, so every opening gets a new one.
+      const next = el('canvas', { class: 'composer-canvas' });
+      canvas.replaceWith(next);
+      canvas = next;
       engine = await createComposition(canvas, sizeNow());
       laid = '';
     })().catch((err) => { veil.hidden = false; veil.textContent = `The preview can't be shown here: ${err.message}`; throw err; }).finally(() => { opening = null; });
@@ -317,7 +322,7 @@ export function composerPage(box, hooks) {
       }
       const b = engine.boxOf(x.id, t);
       if (b && at.seen > 0) {
-        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
+        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : at.by ? `${x.name}, in the hand of ${nameOf(at.by.who)}` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
         const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
         size.dataset.hold = 'size';
         if (canMove(plan)) frame.append(size);
@@ -397,8 +402,11 @@ export function composerPage(box, hooks) {
     editThing((x2, s) => put(x2, { side: clamp(to.side, -40, 40), far: clamp(to.far, 0.5, 60) }, s), drag.id);
   });
   for (const end of ['pointerup', 'pointercancel']) screen.addEventListener(end, () => { if (drag?.moved || (drag && drag.kind !== 'move')) fresh(); drag = null; grip = null; });
+  const nameOf = (id) => c().things.find((x) => x.id === id)?.name ?? 'somebody';
+  const takeAway = (x) => { x.keys = letGo(x).keys; delete x.by; }; // out of their hand and onto the ground
   // Somebody with one spot is just moved. Somebody on a way is at this spot at this time, so a new spot is added when there is none yet.
   function put(x, where, s) {
+    if (x.by) takeAway(x);
     if (x.keys.length === 1) { Object.assign(x.keys[0], where); return; }
     const near = x.keys.find((k) => Math.abs(k.t - t) < 0.05);
     if (near) { Object.assign(near, where); return; }
@@ -498,6 +506,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
       ...cutParts(a),
       ...[you.buttonsWith(x.id)].filter(Boolean),
+      ...(x.by ? [el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${nameOf(x.by.who)} has had it in the hand since the scene before, and takes it along.` }), button('Put it on the ground', () => { editThing(takeAway); fresh(); draw(); }, { class: 'quiet' })])] : []),
       canMove(planNow()) ? el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' })
         : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'You move it where the scene begins.' }), button('Go to the beginning', () => { setPlaying(false); go(0); }, { class: 'quiet' })]),
       slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
@@ -926,14 +935,33 @@ export function composerPage(box, hooks) {
     const done = !open_ && video?.key === project().filmKey;
     const empty = project().scenes.every((s) => !s.composite.background.asset && !s.composite.things.length);
     const own = project().shots?.[scene().id]?.ready;
+    const asks = done && filming?.of === project().id;
     makes.hidden = busy;
     makes.replaceChildren(
       el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video.' }),
       el('div', { class: 'row' }, [
         button(video ? 'Update my video' : 'Make my video', () => startWork({ kind: 'video' }), { class: `big${done || empty ? '' : ' primary'}`, disabled: busy || empty || done || !hooks.canMake() }),
         project().scenes.length > 1 ? button('Only this scene', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || own || !hooks.canMake() }) : null,
+        done && !asks ? button('Let the video AI film it', safely(async () => { filming = { of: project().id, way: 'hybrid', madeUp: false, ...await api(`${hooks.base()}/filmed`) }; drawMakes(); }), { class: 'big', title: 'As a new video. Yours stays as it is' }) : null,
+        done ? button('Compare all three ways', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
+      ...(asks ? filmedBy() : []),
     );
+  }
+  // The same scene once more, filmed by the video AI. What it takes is said before.
+  function filmedBy() {
+    const { why, ways, way, clips, minutes, madeUp } = filming;
+    const change = (what) => { Object.assign(filming, what); drawMakes(); };
+    const not = button('Not now', () => { filming = null; drawMakes(); }, { class: 'quiet' });
+    if (why) return [el('div', { class: 'row filmed-by' }, [el('p', { class: 'warn', textContent: why }), not])];
+    const takes = `${clips === 1 ? 'One clip' : `${clips} clips`}${minutes ? `, about ${minutes === 1 ? 'a minute' : `${minutes} minutes`} on this Mac` : ''}, and it costs nothing. It becomes a new video, and yours stays as it is.${minutes ? '' : ' How long it takes is known after the first clip on this Mac.'}`;
+    return [el('div', { class: 'filmed-by' }, [
+      el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'How the video AI films it' }, ways.map((w) => button(w.name, () => change({ way: w.id }), { class: 'chip', 'aria-pressed': String(w.id === way) }))),
+      el('p', { class: 'hint', textContent: ways.find((w) => w.id === way).about }),
+      tick('Nobody in this scene is a real person. The video AI never animates a real person.', madeUp, (v) => change({ madeUp: v })),
+      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); hooks.pilot(); }), { class: 'primary big', disabled: !madeUp }), not]),
+      el('p', { class: 'hint', textContent: takes }),
+    ])];
   }
 
   // ---------- What could go wrong ----------

@@ -189,8 +189,8 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     const said = reportText();
     assert.equal(now.state, 'done', said);
     // A stand-in paints coloured pictures, so no face can be found in one, and it can't be broken or repaired like a real one.
-    assert.deepEqual(states(), { here: 'ok', tools: 'part', video: 'ok', crash: 'ok', stop: 'ok', inspect: 'ok', repair: 'ok', lab: 'ok', memory: 'ok', town: 'ok', room: 'ok', sizes: 'ok' }, said);
-    assert.deepEqual(now.counted, { ok: 8, of: 8, tried: 8 });
+    assert.deepEqual(states(), { here: 'ok', tools: 'part', video: 'ok', crash: 'ok', stop: 'ok', inspect: 'ok', repair: 'ok', lab: 'ok', memory: 'ok', town: 'ok', own: 'ok', room: 'ok', sizes: 'ok' }, said);
+    assert.deepEqual(now.counted, { ok: 9, of: 9, tried: 9 });
     const failed = now.stations.flatMap((s) => s.notes.filter((n) => n.ok === false).map((n) => n.name));
     assert.deepEqual(failed, ['A face is found in it'], said);
     // Nothing of the test runs any more, nothing lies in the folder of the person, and the report has its pictures and its video inside.
@@ -201,6 +201,15 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     assert.ok(page.length < 12e6, `${page.length}`);
     assert.deepEqual(lastTest().stations.town.facts.drawer.map((w) => [w.ok, !!w.drew]), [[true, true], [false, false]]);
     assert.ok(JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'drawer.json'), 'utf8')).draws.drew, 'the app itself knows now who can draw here');
+    // The stand-in for the video model goes from the first picture to the last one when it gets both, otherwise it films something else.
+    const [moved, told, both] = lastTest().stations.own.facts.ways.versions;
+    assert.deepEqual([moved.way, told.way, both.way], ['manual', 'ai', 'hybrid']);
+    assert.ok(moved.there > 80 && both.there > 80 && told.there < 80, JSON.stringify([moved, told, both]));
+    assert.ok(both.seconds > 0 && lastTest().stations.tools.facts.clip.seconds > 0, 'how long a clip took stands in the report');
+    // The Autopilot has put a meeting together by itself, in which a thing is picked up and handed over.
+    const { facts: { meeting }, film: seen } = lastTest().stations.own;
+    assert.ok(meeting.grips.length === 2 && meeting.grips[1] > meeting.grips[0] + 1 && meeting.seconds > meeting.grips[1], JSON.stringify(meeting));
+    assert.match(seen.says, /meeting/);
     const { facts } = lastTest().stations.inspect;
     assert.ok(facts.faults.filter((f) => !f.left).length >= 5 && facts.faults.every((f) => f.left || f.found), JSON.stringify(facts.faults));
   } finally {

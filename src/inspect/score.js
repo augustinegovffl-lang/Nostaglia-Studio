@@ -95,11 +95,11 @@ function steps(e, f) {
   const bad = all.flatMap((x) => (x.state === 'found' ? x.items : []));
   return { share: 1 - new Set(bad.map((i) => i.scene)).size / e.scenes.length, sure: Math.min(...all.map((x) => x.sure ?? 0.5)), why: bad[0]?.text ?? all[0].how };
 }
-// The same for whole bodies, only out of the 3D scene of the town.
+// The same for whole bodies, only out of a scene that the app draws: the 3D scene of the town, or one of somebody's own files.
 function bodies(e, f) {
   if (!wasMeasured(e)) return null;
   const bad = ['floating', 'touch'].flatMap((id) => (f[id].state === 'found' ? f[id].items : []));
-  return { share: 1 - new Set(bad.map((i) => i.scene)).size / e.scenes.length, sure: 0.85, why: bad[0]?.text ?? 'Measured in the 3D scene: nobody floats or stands in somebody else.' };
+  return { share: 1 - new Set(bad.map((i) => i.scene)).size / e.scenes.length, sure: 0.85, why: bad[0]?.text ?? `${e.own ? 'Worked out from where everybody stands' : 'Measured in the 3D scene'}: nobody floats or stands in somebody else.` };
 }
 
 // ---------- The report ----------

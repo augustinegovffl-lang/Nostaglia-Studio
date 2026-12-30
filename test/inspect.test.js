@@ -18,6 +18,8 @@ const { PARTS } = await import('../src/inspect/rules.js');
 const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
 const { scriptIn } = await import('../src/inspect/index.js');
 const { narratorPython } = await import('../src/local.js');
+const { checkPlan } = await import('../public/composite/check.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 // What was counted about Gemma's opinions changes with every count. These tests are about what is made of the numbers.
 for (const id of Object.keys(JUDGED)) JUDGED[id] = null;
 
@@ -96,6 +98,10 @@ test('faults in the picture and the sound are found, with the moment and the sce
   const drift = video();
   drift.scenes[1].seen = { drift: { colour: 9, light: 2 } };
   assert.equal(stateOf(drift).light, 'found');
+  // Where the light is worked out for the whole scene, only the viewer looks somewhere else.
+  const walks = { ...drift, own: true, scenes: drift.scenes.map((s) => ({ ...s, measured: { moments: 30, found: [], doubles: [] } })) };
+  assert.equal(stateOf(walks).light, 'fine');
+  assert.equal(stateOf({ ...walks, scenes: walks.scenes.map((s) => ({ ...s, measured: null })) }).light, 'found', 'a clip from before was not measured');
 });
 
 test('words on the screen and the voice are measured where they are', () => {
@@ -176,6 +182,54 @@ test('the town is measured in its own 3D scene, and only what is large and long 
   // And what a person says counts more than all of this.
   good.scenes[0].review = { state: 'wrong', mistakes: ['move'], note: 'he walks like a robot' };
   assert.match(findingsIn(good).feet.items[0].text, /You said that something is wrong in scene 1: "he walks like a robot"/);
+});
+
+// Scenes of somebody's own files are drawn out of a plan, so what is wrong with them is worked out from it. scenes: who stands where in each of them.
+const ownFiles = (scenes) => {
+  const assets = { flat: { id: 'flat', kind: 'picture', width: 1600, height: 3200, box: [0, 0, 1, 1] }, body: { id: 'body', kind: 'model', figure: { moves: ['Stands', 'Walks'], can: {}, size: { x: 0.6, y: 1.8, z: 0.4 } } } };
+  const e = video({ own: true, mode: 'composite' });
+  e.scenes = e.scenes.map((s, i) => ({
+    ...s, eyes: null, seen: { drift: null },
+    measured: scenes[i] && checkPlan({ seconds: 3, view: { horizon: 0.45, eye: 1.6, fov: 55 }, camera: { kind: 'breath' }, background: { kind: 'picture' }, assets, things: scenes[i].map((t, n) => ({ id: `t${n}`, asset: 'flat', tall: 1.2, ...t })) }),
+  }));
+  return e;
+};
+const at = (side, far, t = 0, more = {}) => ({ t, side, far, ...more });
+
+test('a scene of somebody\'s own files says itself who slides, who stands in somebody and who can\'t be seen', () => {
+  const mossWalks = { name: 'Moss', asset: 'body', tall: 1.7, acts: { clip: 'Stands', walk: 'Walks' }, keys: [at(0, 5), at(0, 3.4, 2.4)] };
+  const good = ownFiles([[{ name: 'Moss', keys: [at(0, 3)] }], [mossWalks], [{ name: 'Moss', keys: [at(-0.6, 4)] }, { name: 'Oil lamp', tall: 0.4, keys: [at(0.6, 3)] }]]);
+  const of = (id) => findingsIn(good)[id];
+  assert.deepEqual(['feet', 'floating', 'touch', 'gone', 'face', 'clothes', 'twice', 'stranger', 'hands', 'place'].filter((id) => of(id).state !== 'fine' || of(id).by !== 'ruler'), []);
+  assert.match(of('feet').how, /^Worked out from where everybody stands at 108 moments/);
+  assert.match(of('touch').how, /Whether a hand really holds a thing was not measured/, 'nobody claims more than was looked at');
+  const bad = ownFiles([[{ name: 'Moss', keys: [at(-0.7, 4), at(0.7, 4, 1.5)] }], [mossWalks, { name: 'Oil lamp', tall: 0.4, keys: [at(9, 3)] }], [{ name: 'Moss', keys: [at(0, 4)] }, { name: 'Elias', keys: [at(0.1, 4.05)] }]]);
+  const all = findingsIn(bad);
+  assert.deepEqual(['feet', 'gone', 'touch'].map((id) => [all[id].state, ...all[id].items.map((i) => [i.n, i.at])]), [['found', [1, 0.08]], ['found', [2, 3]], ['found', [3, 6]]]);
+  assert.match(all.feet.items[0].text, /^Moss is one flat picture, so it slides over the ground/);
+  assert.match(all.gone.items[0].text, /^Oil lamp is never in the picture/);
+  assert.match(all.touch.items[0].text, /^Moss and Elias stand at the same spot/);
+  assert.ok(all.touch.stops, 'two people in each other keep a video from passing, whoever drew them');
+  const body = (e) => scoreOf(e, findingsIn(e)).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
+  assert.equal(body(good).points, body(good).of);
+  assert.match(body(good).why, /^Worked out from where everybody stands/);
+  assert.ok(body(bad).points < body(bad).of);
+  // What the viewer should do there and can't, and what the scene has no time for, see public/composite/you.js.
+  const mine = (seconds, does) => {
+    const box = (id, type) => ({ id, kind: 'picture', name: id, width: 1600, height: 1600, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, original: [{ file: `${id}.png` }], from: { id, name: id, type } });
+    const plan = planOf({ id: 'x', kit: { lamp: box('lamp', 'prop'), moss: box('moss', 'character') } }, cleanScene({ ...blankScene(), seconds, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'lamp', name: 'Oil lamp', tall: 0.4, keys: [at(0.4, 2.2)] }, { id: 't2', asset: 'moss', name: 'Moss', tall: 1.6, keys: [at(-0.4, 4)] }], you: { does } }));
+    const e = ownFiles([[], [], []]);
+    e.scenes = e.scenes.map((s, i) => (i === 1 ? { ...s, measured: checkPlan(plan) } : s));
+    return findingsIn(e).gone;
+  };
+  const gives = { id: 'a1', what: 'give', thing: 't1', to: 't2' };
+  assert.deepEqual([mine(12, [gives]).state, mine(5, [gives]).state], ['fine', 'found']);
+  assert.match(mine(5, [gives]).items[0].text, /^What you do takes [\d.]+ seconds, and the scene ends after 5\./);
+  assert.match(mine(5, [{ id: 'a1', what: 'touch', thing: 'gone' }]).items[0].text, /^What you should touch is not in the scene any more\.$/);
+  // Every scene has to be worked out. A clip from before that says nothing about any of them.
+  const old = findingsIn(ownFiles([[], [], null]));
+  assert.deepEqual(['feet', 'floating', 'touch', 'gone', 'face'].map((id) => old[id].state), Array(5).fill('open'));
+  assert.doesNotMatch(old.face.how, /free tool/, 'and no download is recommended for something that no tool looks at');
 });
 
 test('what a person said about a scene counts more than what Gemma sees', () => {
@@ -274,12 +328,21 @@ test('each kind of video is measured with its own numbers', () => {
   const slow = video({ shots: [{ from: 0, to: 9, zoom: 1, slide: 0, own: 10, most: 12, flat: 0, sure: 0.9 }], seen: { ...video().seen, cuts: [4.5] }, cuts: [4.5] });
   const pace = (mode) => scoreOf({ ...slow, mode }, findingsIn({ ...slow, mode }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm');
   assert.ok(pace('town').points < pace('cinematic').points, 'what is calm in a film is slow in a town');
+  assert.ok(pace('town').points < pace('scenes').points, 'somebody\'s own characters may take their time');
   assert.equal(scoreOf({ ...slow, mode: 'gaming', oneTake: true }, findingsIn({ ...slow, mode: 'gaming', oneTake: true }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm').of, 0, 'one long take has no cuts to count');
   // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
   const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
   assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
   assert.deepEqual(take({ news: null }), [5, ['Nothing new is seen in the first 5 seconds.']]);
   assert.deepEqual(take({}), take({ news: null }), 'a report from before that was measured keeps what it said');
+});
+
+test('where hardly anybody speaks, a long silence is no fault', () => {
+  const words = [...heard(LINES[0], 0.3, 0.2), ...heard(LINES[1], 6.3, 0.2), ...heard(LINES[2], 12.3, 0.2)];
+  const scenes = video().scenes.map((s, i) => ({ ...s, from: i * 6, to: (i + 1) * 6 }));
+  const rests = (mode) => findingsIn(video({ mode, words, scenes, cuts: [6, 12], seen: { ...video().seen, seconds: 18, cuts: [6, 12] } }), { story: STORY }).timing;
+  assert.match(rests('cartoon').items[0].text, /nobody says anything for/);
+  assert.equal(rests('scenes').state, 'fine');
 });
 
 test('no picture makes up for a story that nobody would watch, but whoever watched it knows better than Gemma', () => {
@@ -355,6 +418,14 @@ test('Gemma only hears what is really said, and everything that is compared is a
   const short = await judgeStory(e, ask(), { test: true });
   assert.deepEqual([short.ending, short.listener.missing], [undefined, []], 'a few seconds of a longer story need no end');
   assert.match((await judgeStory({ ...e, words: [] }, ask())).why, /Nobody says anything/);
+  // Where the viewer only says a few words to somebody in the picture, nobody can follow the story by hearing them. So Gemma is asked how the
+  // first of these words sounds and what is left of it, and says nothing about the story.
+  questions.length = 0;
+  const met = await judgeStory({ ...e, mode: 'scenes' }, ask(), { feeling: 'funny', talks: true, watch: () => assert.fail('nobody can say that from a few words') });
+  assert.deepEqual([met.listener, met.ending, met.worth, met.curious.of, met.feeling.same], [undefined, undefined, undefined, 4, true]);
+  assert.ok(questions.length && !questions.some((q) => /with a few words each|Is something different|just stop in the middle/.test(q.system)));
+  const report = findingsIn({ ...e, mode: 'scenes' }, { story: met });
+  assert.deepEqual([report.story.state, report.ending.state, report.story.how], ['open', 'open', met.why]);
   assert.deepEqual([sameFeeling('amused', 'funny'), sameFeeling('scared', 'warm and tender'), sameFeeling('purple', 'warm')], [true, false, null]);
 });
 

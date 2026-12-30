@@ -104,6 +104,25 @@ test('a plan that can not work is planned again, and a good picture stays', () =
   assert.equal(why(p, { mistakes: ['move'] }).step, 'clip');
 });
 
+test('a picture that somebody gave is never painted over, unless they say that it is wrong', () => {
+  const p = film([plan(), plan({ size: 'close' })], { review: { s1: { state: 'wrong', mistakes: ['look'] } } });
+  p.media = { s0: { pictures: [{ file: 'mine.png', own: true }], clips: [] } };
+  const tried = [];
+  for (const step of ['clip', 'words', 'words']) {
+    const cause = why(p, { mistakes: ['look'], tried: [...tried] });
+    assert.deepEqual([cause.step, [...stepsOf(cause, { mistakes: ['look'] })]], [step, ['clip']]);
+    tried.push(cause.step);
+  }
+  assert.match(why(p, { mistakes: ['twice'] }).why, /^The picture that it begins with is given/);
+  // What a person says about the picture itself counts, and what the Autopilot thinks about it doesn't.
+  assert.equal(why(p, { mistakes: ['twice'], from: 'start' }).step, 'picture');
+  assert.equal(why(p, { note: 'his hat should be red' }).step, 'picture');
+  assert.equal(why(p, { mistakes: ['twice'], from: 'start', by: 'autopilot' }).step, 'clip');
+  // One that the app has painted is painted again, as in every other scene.
+  p.media.s0.pictures[0] = { ...p.media.s0.pictures[0], file: 'painted.png', own: undefined, key: null };
+  assert.equal(why(p, { mistakes: ['twice'] }).step, 'picture');
+});
+
 test('each try begins one step earlier, and after three of them a person is asked', () => {
   const p = film([plan(), plan({ size: 'close' })]);
   const tried = [];

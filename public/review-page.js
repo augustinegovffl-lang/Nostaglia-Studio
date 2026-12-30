@@ -190,6 +190,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     ...(s.heard.length ? [el('h3', { textContent: 'What you hear besides the voice' }), el('p', { class: 'hint', textContent: `Real recordings: ${s.heard.join(', ')}.${s.clip ? ` The sound that the video AI made itself is ${s.hushed ? 'left out' : 'very quiet under them'}.` : ''}` })] : []),
     ...like(s),
   ];
+  const who = (s) => (s.by === 'autopilot' ? 'The Autopilot' : 'You');
   const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`].filter(Boolean).join('. ');
 
   function buttons(s) {
@@ -197,22 +198,25 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const known = ['wrong', 'again'].includes(s.state);
     const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: known ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: known ? s.note ?? '' : '', from: known ? s.from ?? null : null }; draw(); }, ...props });
     if (s.stuck) return [
-      el('p', { class: 'said' }, [el('strong', { textContent: 'You noted: ' }), noted(s)]),
+      el('p', { class: 'said' }, [el('strong', { textContent: `${who(s)} noted: ` }), noted(s)]),
       el('p', { textContent: `The app made it ${TRIES} times, each time in another way, and it is still wrong. It stops here, so that your Mac doesn't work for nothing. What should happen?` }),
       el('div', { class: 'row' }, [
-        el('button', { type: 'button', class: 'primary', textContent: 'Change this scene myself', disabled: busy(), onclick: () => openScene(s.id) }),
+        s.twin === 'can' ? el('button', { type: 'button', class: 'primary', textContent: 'Show it moved from my files, without AI', disabled: busy(), onclick: () => send({ sceneId: s.id, state: 'files' }) }) : null,
+        el('button', { type: 'button', class: s.twin === 'can' ? '' : 'primary', textContent: 'Change this scene myself', disabled: busy(), onclick: () => openScene(s.id) }),
         el('button', { type: 'button', textContent: 'Use my own picture', disabled: busy(), onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/shots/${s.id}/picture`, { method: 'POST', raw: file, type: file.type })); }) }),
         el('button', { type: 'button', textContent: 'Three more tries', onclick: () => send({ sceneId: s.id, state: 'more' }) }),
         el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) }),
       ]),
     ];
     if (s.state === 'wrong') return [
-      el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : 'You noted: ' }), noted(s)]),
+      el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : `${who(s)} noted: ` }), noted(s)]),
       s.cause ? el('p', { class: 'hint' }, [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} What happens next: ${AFTER[s.cause.step]}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
       s.working ? null : el('div', { class: 'row' }, [open('Change the note'), el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
+      s.working ? null : other(s),
     ];
     if (s.state === 'again') return [
-      s.mistakes || s.note ? el('p', { class: 'said' }, [el('strong', { textContent: 'You had noted: ' }), noted(s)]) : null,
+      noted(s) ? el('p', { class: 'said' }, [el('strong', { textContent: `${who(s)} had noted: ` }), noted(s)]) : null,
+      s.twin === 'is' ? el('p', { textContent: `The new one is moved from your own files, without AI, exactly as in your scene. The one before is ${s.by ? 'the best one that the video AI made' : 'by the video AI'}.` }) : null,
       el('div', { class: 'row' }, [
         el('button', { type: 'button', class: 'primary', textContent: 'Keep the new one', onclick: () => judge(s, { state: 'kept' }) }),
         el('button', { type: 'button', textContent: 'Take the old one back', onclick: () => judge(s, { state: 'kept', old: true }) }),
@@ -226,8 +230,12 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     return [
       s.changed ? el('p', { class: 'said', textContent: s.clip ? 'You kept this one, but it looks different now. Look at it once more.' : 'You kept this one, but it is different now.' }) : null,
       el('div', { class: 'row' }, [el('button', { type: 'button', class: 'primary', textContent: s.clip || !newest() ? `Keep this ${s.clip ? 'scene' : 'picture'}` : 'Keep this scene', onclick: () => judge(s, { state: 'kept' }) }), open()]),
+      other(s),
     ];
   }
+  // A scene of somebody's own files, filmed by the video AI: the app has moved the same seconds by itself as well, see src/animate/twin.js.
+  const other = (s) => (s.twin === 'can' && s.clip ? el('p', { class: 'hint' }, ['The app has moved this scene from your own files as well, without AI. ', el('button', { type: 'button', class: 'text', textContent: 'Compare the two', disabled: busy(), onclick: () => send({ sceneId: s.id, state: 'files' }) })])
+    : s.twin === 'is' ? el('p', { class: 'hint', textContent: 'This one is moved from your own files, without AI.' }) : null);
 
   // Saying what is wrong: one press for each mistake, and own words when that isn't enough.
   function form(s) {
@@ -253,6 +261,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       ...w.mistakes.filter((id) => MISTAKES[id].choices).flatMap(more),
       starts,
       data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { const had = !!w.note.trim(); w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); if (had !== !!w.note.trim()) draw(); } })
+        // Whatever is in a picture of somebody's own files stands and moves as the scene says, so nothing gets better by making it again.
+        : data().own ? el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'Is it something in the picture? Your files stand and move as the scene says.' }), el('button', { type: 'button', textContent: 'Change this scene myself', onclick: () => openScene(s.id) })])
         : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),
       el('div', { class: 'row' }, [done, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { writing = null; draw(); } })]),
       el('p', { class: 'hint', textContent: 'The app looks for the reason first, and only makes that part again. Nothing starts until you press "Fix".' }),

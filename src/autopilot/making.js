@@ -11,7 +11,9 @@
 //   finish     what came out of it, in plain words, and what the next video learns from it
 //
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
-import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
+//
+// A video with somebody's own characters goes the same way. When their files are moved instead of painted, the first steps are the ones in own.js.
+import { hasPreview, listModes, startIn, withSetup } from '../modes.js';
 import { understand } from '../../public/understand.js';
 import { copyAssets } from '../assets.js';
 import { lasts, onlyBeginning, putRestBack, TEST_SECONDS } from '../beginning.js';
@@ -23,7 +25,9 @@ import { isStuck } from '../repair.js';
 import { answer as noted, say, toFix } from '../review.js';
 import { filmMinutes } from '../runs.js';
 import * as store from '../storage.js';
-import { isFilm, isStage, sanitizeOptions } from '../storyboard.js';
+import { isComposite, isFilm, isStage, sanitizeOptions } from '../storyboard.js';
+import { isScenes } from '../direct.js';
+import { needProfile } from '../library.js';
 import { checkScript, forWriter, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
 import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
@@ -38,12 +42,13 @@ import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS, SURE } from '../inspect/score.js';
 import { inFifties, lettersOf } from './credits.js';
 import { register } from './engine.js';
-import { CAN_MAKE } from './guard.js';
+import { CAN_MAKE, drawnHere, settings } from './guard.js';
 import { finishedIdeas, finishedTurn, ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
 import { draw } from './sparks.js';
 import { REPAIR } from './jobs.js';
-import { advice, knownIdeas, nextMode, recall, wishesFor } from './learning.js';
+import { advice, finished, knownIdeas, nameOf as kindName, nextMode, opinion, recall, wishesFor } from './learning.js';
 import { mend, seePictures } from './mend.js';
+import { bring, chooseStar, isPut, moveAsBefore, OWN, putIdeas, putPictures, putStory, showThem, thingsFor } from './own.js';
 import { mainIn, tasteFor } from './taste.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -97,7 +102,8 @@ export const scriptOf = (project) => (spoken(project).length ? checkScript({ mod
 // a person decides.
 export function whyNotStory(project, wrote = {}) {
   if (wrote?.short) return wrote.faults?.length ? wrote.faults : [`The story could not be used, because ${wrote.why ?? 'it was too short'}.`];
-  if (!spoken(project).length) return ['Nothing was written.'];
+  // Whoever meets somebody doesn't have to say anything.
+  if (isScenes(project.options) ? !project.scenes.some((s) => s.visual?.trim()) : !spoken(project).length) return ['Nothing was written.'];
   const check = scriptOf(project);
   return check?.stop ? [check.why, ...forWriter(check).map((f) => f.text)] : [];
 }
@@ -160,17 +166,20 @@ function takeBack(p, copy) {
 }
 
 // ---------- The steps ----------
+// What somebody said about earlier videos with their own characters, for own.js: { [project]: from 0 to 1 }.
+const likedOwn = () => Object.fromEntries(finished({ mode: OWN }).map((v) => [v.project, opinion(v)]).filter(([, o]) => o !== null));
 export const research = {
   id: 'research', name: 'Look at what was made before', says: 'Looking at earlier videos',
   does(me) {
     const { mode, idea = '' } = me.job.wants;
+    const own = mode === OWN ? chooseStar(me, settings()) : {};
     const { liked, failed, of } = recall({ mode, idea });
     const { wishes, because } = wishesFor(mode);
     const brief = (v) => ({ project: v.project, title: v.title, percent: v.percent, words: v.words, close: v.close });
     const taste = tasteFor(mode, { idea }).because.map((b) => ({ name: b.name, text: b.text }));
     if (because.length) me.note(`Taken along from earlier videos: ${because.join(' ')}`);
     if (taste.length) me.note(`From your taste: ${taste.map((t) => t.text).join(' ')}`);
-    return { liked: liked.map(brief), failed: failed.map(brief), judged: of, wishes, because, taste, known: knownIdeas(mode), advice: advice(mode).map(({ text, because: why }) => ({ text, because: why })) };
+    return { ...own, liked: liked.map(brief), failed: failed.map(brief), judged: of, wishes, because, taste, known: knownIdeas(mode), advice: advice(mode).map(({ text, because: why }) => ({ text, because: why })) };
   },
 };
 
@@ -178,7 +187,10 @@ export const ideas = {
   id: 'ideas', name: 'Find an idea', says: 'Thinking up ideas',
   async does(me) {
     const { mode, idea, wish = '' } = me.job.wants;
+    if (isPut(me.job.wants)) { me.say('Looking for a meeting that was not there yet'); return putIdeas(me, { who: settings().who, liked: likedOwn() }); }
     if (idea) return { idea, ideas: [{ text: idea, by: 'you' }], why: 'It is your idea.' };
+    const star = starOf(me);
+    const { name = '' } = star ?? {};
     const { known } = me.gave('research');
     const mine = me.wishes('ideas', 'person');
     const used = me.job.wants.used ?? [];
@@ -188,15 +200,16 @@ export const ideas = {
     let left = [];
     if (!ranked.length) {
       const all = [...known, ...used];
-      const own = (more) => ownIdeas(mode, all, { from: known.length + me.turns(), ...more });
+      const own = (more) => ownIdeas(mode, all, { from: known.length + me.turns(), name, ...more });
       // Without a writer only the stories that are finished already can be made.
       // What this person likes decides between those that are equally good, but not when they asked for something themselves.
       const like = wish || mine.length ? () => 0 : fits(tasteFor(mode), mode);
       const finished = wish || mine.length ? [] : finishedIdeas(mode, all).sort((a, b) => like(b) - like(a));
-      ({ ranked, left } = !writerModelDir() ? { ranked: [...finished, ...own()], left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+      ({ ranked, left } = !writerModelDir() ? { ranked: [...finished, ...own()], left: [] } : await me.think(`Thinking up ideas for ${kindName(mode)}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
         // When nobody has asked for something special, the app draws a few words, and the writer thinks up what goes wrong with them.
         const asked = [wish, ...mine].filter(Boolean).join('. ');
-        const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: asked, given: asked ? null : draw(mode, 6, { known: all }) })), { mode, known: all });
+        const given = asked ? null : draw(mode, 6, { known: all, own: star ? thingsFor(star) : [] });
+        const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: asked, given, name, looks: star?.description })), { mode, known: all, name });
         letBy();
         // Two that came with the app take part as well, so there is always something good to compare with. But not when somebody asked for something.
         const some = good.length >= 3 ? [...good, ...(asked ? [] : own({ count: 2, again: false }))] : [...good, ...own({ count: 3 })];
@@ -211,6 +224,8 @@ export const ideas = {
     return { idea: first.text, ideas: ranked, left, why: whyFirst(first) };
   },
 };
+// Whoever plays in a video that the AI thinks up with somebody's own character, see own.js. In every other kind nobody is given.
+const starOf = (me) => (me.job.wants.mode === OWN ? needProfile(me.job.wants.star) : null);
 export const ideaOk = {
   id: 'idea-ok', name: 'Your OK for the idea', back: 'ideas',
   skip: (me) => !!me.job.wants.idea, // nobody has to say yes to their own idea
@@ -225,12 +240,21 @@ export const story = {
   async does(me) {
     const { mode, options, setup, wish, seconds = TEST_SECONDS } = me.job.wants;
     const idea = chosen(me);
+    if (isPut(me.job.wants)) {
+      me.say('Putting the scenes together');
+      return putStory(me, { text: idea, options: settingsIn({ mode, options: { ...likedOptions(mode, idea), ...options }, setup }).options, who: settings().who, liked: likedOwn() });
+    }
     const old = store.getProject(me.job.project ?? '');
     // Another idea after one that gave no story: nothing was painted for it yet, so the same video simply gets the new idea.
-    if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; delete p.before; });
+    const star = starOf(me);
+    const theirs = { theirs: !!me.job.wants.idea };
+    if (star) await showThem(me, star.id, idea, theirs);
+    if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; delete p.before; if (star) bring(p, star.id, theirs); });
     else if (!old || old.idea !== idea) {
-      // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
-      const { id, title } = newProject({ mode, idea, options: { ...likedOptions(mode, idea), ...lookIn(idea, mode), ...options }, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
+      // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length. Only a meeting with somebody's own
+      // character is so short that all of it fits into the test.
+      const { id, title } = newProject({ mode, idea, options: { ...likedOptions(mode, idea), ...lookIn(idea, mode), ...options }, setup: { ...setup, ...((star || seconds > TEST_SECONDS) && { seconds }) } });
+      if (star) change(id, (p) => bring(p, star.id, theirs));
       if (me.job.wants.cast) change(id, (p) => bringCast(p, store.getProject(me.job.wants.cast)));
       me.set({ project: id, title });
     }
@@ -277,7 +301,7 @@ export const story = {
         }
         my = me.keep({ ...my, wrote: true });
       }
-      const { worth, other } = await readAsViewer(me, store.getProject(id));
+      const { worth, other } = star ? { worth: null } : await readAsViewer(me, store.getProject(id)); // what I say to somebody is no story that could be read aloud
       if (!isDull(worth)) { my = me.keep({ ...my, done: true, worth }); break; }
       if (other) {
         const before = store.getProject(id);
@@ -299,7 +323,7 @@ export const story = {
     }
     me.set({ title: store.getProject(id).title });
     me.say('Looking at the first line');
-    const opening = my.opening ?? await betterOpening(me, store.getProject(id)) ?? { tried: [], took: null };
+    const opening = my.opening ?? (star ? null : await betterOpening(me, store.getProject(id))) ?? { tried: [], took: null };
     me.keep({ ...my, opening });
     const check = scriptOf(store.getProject(id));
     change(id, (p) => {
@@ -310,6 +334,10 @@ export const story = {
       }
       delete p.tried;
       if (seconds <= TEST_SECONDS && !p.later) onlyBeginning(p, seconds);
+      // Every scene gets a picture of its own, painted after the pictures of whoever plays, so that they look right again at the beginning of each clip.
+      if (star) for (const s of p.scenes) if (s.start === 'follow') Object.assign(s, { start: 'words', follows: false });
+      const moves = star ? moveAsBefore(p) : [];
+      if (moves.length) me.note(`${list(moves.map((m) => `Scene ${m.n} follows the movement "${m.name}"`))}, because that worked on this Mac before.`);
     });
     const now = store.getProject(id);
     const after = opening.took ? scriptOf({ ...now, scenes: [...now.scenes, ...(now.later ?? [])] }) : check;
@@ -326,17 +354,19 @@ export const storyOk = {
   id: 'story-ok', name: 'Your OK for the story', back: 'story',
   asks: (me) => {
     const project = projectOf(me);
+    if (isPut(me.job.wants)) return `Your files are put together like this. After your yes ${me.job.kind === 'experiment' ? 'it is animated in different ways' : me.job.wants.way === 'hybrid' ? 'the first and the last picture of every clip are drawn from them, and you see those before anything is filmed' : 'you see a picture of every scene before all of it is drawn'}.${speaker(me, project)}`;
     const next = !painted(project) ? 'it is drawn small, and you see and hear it before it is drawn in full size'
       : `the pictures are painted, and you see ${hasPreview(project) ? 'and hear a quick preview' : 'them'} before anything is filmed`;
     return `After your yes ${next}.${speaker(me, project)}${aboutWorth(me.gave('story')?.worth)}`;
   },
 };
 
-export const painted = (project) => !isFilm(project.options) && !isStage(project.options);
+export const painted = (project) => !isFilm(project.options) && !isStage(project.options) && !isComposite(project.options);
 const pictures = {
   id: 'pictures', name: 'Paint the pictures', says: 'Painting the pictures',
   async does(me) {
     const { id } = projectOf(me);
+    if (isPut(me.job.wants)) return putPictures(me, { ask: settings().mode === 'copilot' });
     if (!painted(projectOf(me))) return { rounds: 0, stuck: [], painted: false };
     await paintAgain(me, id);
     const missing = (p) => p.scenes.some((s) => !currentPicture(p, s));
@@ -371,6 +401,10 @@ const picturesOk = {
   async asks(me) {
     const { stuck, painted: are } = me.gave('pictures');
     const { id } = projectOf(me);
+    if (isPut(me.job.wants)) {
+      const long = me.job.wants.way === 'hybrid' ? filmMinutes(projectOf(me)) : null;
+      return me.job.wants.way === 'hybrid' ? `With these pictures the clips begin. They are drawn from your files. Shall the video AI film them?${long ? ` That takes about ${long === 1 ? 'a minute' : `${long} minutes`}.` : ''}` : 'This is how both scenes look. Shall all of it be drawn? That needs no AI and takes a few minutes.';
+    }
     const now = previewOf(projectOf(me));
     if (hasPreview(projectOf(me)) && now?.key !== filmKey(projectOf(me), { preview: true })) {
       me.say('Making a quick preview for you');
@@ -443,9 +477,9 @@ register('whole', {
 });
 
 // What the Autopilot makes next when nobody asked for anything, see index.js.
-export function nextVideo({ makes, wish, seconds, long }) {
-  const can = makes.filter((mode) => !CAN_MAKE[mode]?.page || canDraw());
+export function nextVideo({ makes, wish, seconds, long, way }) {
+  const can = makes.filter((mode) => !drawnHere(mode, way) || canDraw());
   if (!can.length) return null;
   const { mode, why } = nextMode(can);
-  return { kind: 'video', title: `A new video: ${MODES[mode].name}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why } };
+  return { kind: 'video', title: `A new video: ${kindName(mode)}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why, ...(mode === OWN && { way }) } };
 }

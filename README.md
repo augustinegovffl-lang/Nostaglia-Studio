@@ -113,6 +113,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you. The same goes for experiments with your own videos, and for the rest of a story after its test.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
+- **My own characters** is one of its kinds of video. Whoever stands in your library plays, in one of three ways that you choose once in the settings, or anew for every video: your files moved, the video AI, or both together (see "Three ways to animate them" below). With your files, the app puts one of eleven small meetings together by itself: who, where, in which light, what you say, and what the character does. In two of them you do something yourself: you pick something up and hand it to your character, or you bring a can to a vehicle and its engine starts. For these the library needs a small thing that can be carried, and whoever gets it has to be sharp from close by. Nobody does more than their file can: only a 3D file with a skeleton walks up to you, and a flat picture looks at you when you have marked its eyes once. With the video AI alone, it thinks up a small story, and paints and films it after your pictures. Somebody out of a game, and a photo of a real person, only play in a video that starts by itself when you ticked them for it.
 - **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
 - **What it learned** has a report for every day, what goes wrong most often, which repairs helped, how often you made the story that the app had chosen, and suggestions that you can take over. This is counting: no AI model is trained.
 
@@ -120,9 +121,9 @@ It needs Node 22 or newer, which the install line brings. With an older one the 
 
 ## The test of this Mac
 
-Under **Autopilot**, **Test this Mac** is one button. The app then shows on this very Mac what it can do, and writes one report. It takes a good hour in which nobody has to do anything, costs nothing, and your own videos are not touched: the test drives a second copy of the app with a folder and an AI engine of its own.
+Under **Autopilot**, **Test this Mac** is one button. The app then shows on this very Mac what it can do, and writes one report. It takes between one and two hours in which nobody has to do anything, costs nothing, and your own videos are not touched: the test drives a second copy of the app with a folder and an AI engine of its own.
 
-- **What it does:** it looks at what is installed, and uses every AI tool once. The Autopilot makes a video of 8 seconds by itself. In the middle of painting that copy of the app is ended as in a crash, and in the middle of filming the emergency stop is pressed. Mistakes are put into copies of the finished video on purpose (black, flashes, a picture that stands still, a cut that nobody planned, a zoomed still, no voice, far too quiet), and Gemma is shown the same man twice. One scene is broken, and only that one should be made again. The AI Lab makes two versions with one difference. An opinion is given, the app is closed and opened, and the next video has to begin with it. An In This Town video is made while no page is open, and every browser of this Mac shows how fast it can draw. At last it looks at the memory and the disk, and finds out how sharp this Mac can film.
+- **What it does:** it looks at what is installed, and uses every AI tool once. The Autopilot makes a video of 8 seconds by itself. In the middle of painting that copy of the app is ended as in a crash, and in the middle of filming the emergency stop is pressed. Mistakes are put into copies of the finished video on purpose (black, flashes, a picture that stands still, a cut that nobody planned, a zoomed still, no voice, far too quiet), and Gemma is shown the same man twice. One scene is broken, and only that one should be made again. The AI Lab makes two versions with one difference. An opinion is given, the app is closed and opened, and the next video has to begin with it. An In This Town video is made while no page is open, and every browser of this Mac shows how fast it can draw. A small figure made of blocks stands for your own characters: its file is moved without any AI, the video AI films the same scene, and then both together, so that the report shows all three ways next to each other. In between, the Autopilot makes a small meeting with it by itself, in which you pick up a can and hand it over. At last it looks at the memory and the disk, and finds out how sharp this Mac can film.
 - **What comes out** is one line for each part, such as "Crash recovery: works", with what was seen. Files are compared and programs are counted. Nothing is taken from what the app believes about itself.
 - **Save the report for Claude** gives one file for the chat, with the pictures and the video of the test inside and every number behind it. No key, no name and none of your own videos is in it. **Copy it as text** is the short form.
 - A test that was stopped, or that ended because the Mac was shut down, goes on where it was. Whatever breaks off in one part doesn't end the others.
@@ -158,11 +159,15 @@ Every tool was counted before it came in, on 29 December 2026, on another comput
 | Feet that slide | Steps, 331 MB (YOLOX, RTMW) | 82 of 100 at 0.4 body heights a second, 96 at 0.6, 59 at 0.3 | 1 of 58 | 70 clips of people who walk in real films, of which 58 could be followed, and the same ones with a slide put in |
 | Legs that don't take turns | Steps | 17 of 18 | 0 of 23 | Those that are seen from the side, and the same ones with both legs made to move as one |
 
+**Your own characters and things.** When a video uses something out of your library, every scene is laid next to the pictures you gave the app. A thing is also looked for when it has a name that only you know, such as "Betsy" for a van: by what you wrote about it, and first the app makes sure that it can tell it at all. In 12 scenes of an older video it saw all 18 things that were there, and noticed 1 of the 2 scenes where one was missing. A drawn face next to a 3D figure is hard: of 5 scenes with a wrong face the tool was sure about 1, and it called none of 6 right ones wrong. About the others the app says that it can't tell, and Gemma looks too.
+
 A face that is only a little off, Gemma notices better, so there both look. Two tools that find hands were tried as well. They find a hand, but don't notice one finger too many. So hands, strange poses and what a hand really holds stay with you. On new videos all of this will be a little worse than here.
 
 ## The AI Lab
 
 **AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending of a finished video. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is. Of a long finished video only the first seconds are compared, unless its ending is what is different, and the page says before how long it takes. Every version has the same voice: when a voice from ElevenLabs may not be asked for another line, a free one speaks in all of them.
+
+With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together. Of a finished scene it can compare the camera as well, unless you do something in it yourself, because then the camera is your own eyes. A test only shows the first seconds, and nothing begins in it that would be cut off.
 
 The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
 
@@ -287,10 +292,28 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **In front of somebody:** paint one rough line over a fence, a tree or a wall in the background, and whoever goes behind it is hidden by it. The app takes its distance from where it touches the ground, and fills the background behind it, so nothing is seen twice when the viewer moves.
 - **The camera** walks, looks around and goes closer, also through a flat picture, because the ground lies in the right perspective.
 - **The place goes on** beyond the edges of the background, wherever the viewer looks: the sky, the hills and the ground all the way around, and sharp grass, sand or stones right under the feet. The app makes it out of the picture itself, without an AI, and the first moment is still exactly your picture. A person, a car or a single tree in the background can come a second time when the viewer turns around. Mark it under **What stands in front**, then it doesn't. Best are pictures of an open place with a clear horizon. Rooms and narrow streets go on less well.
-- **You are there yourself:** open **You** and click a sentence such as "Pick up the can and give it to the car, then it drives away". Then the scene is seen through your eyes, with your own hands, sleeves, legs and shoes in it. The list can be changed step by step: walk, look, pick up, give, put down, wave, touch, step back, say something, and what the others do meanwhile (an engine starts, it drives away, it looks at you). The app puts in what lies between: it goes there first, around whatever stands in the way, turns you to it and picks up what you want to give. The hand closes at the handle of the thing, one thing is always in one place only, and what can't happen is said in plain words. A flat character turns along when you walk past it, and something small leans back when you look down at it, so nobody sees a thin edge. A new scene goes on exactly where the last one ended. A flat character can't take something into its own hand: it hangs before it, or goes into it and is gone.
+- **You are there yourself:** open **You** and click a sentence such as "Pick up the can and give it to the car, then it drives away". Then the scene is seen through your eyes, with your own hands, sleeves, legs and shoes in it. The list can be changed step by step: walk, look, pick up, give, put down, wave, touch, step back, say something, and what the others do meanwhile (an engine starts, it drives away, it looks at you). The app puts in what lies between: it goes there first, around whatever stands in the way, turns you to it and picks up what you want to give. The hand closes at the handle of the thing, one thing is always in one place only, and what can't happen is said in plain words. A flat character turns along when you walk past it, and something small leans back when you look down at it, so nobody sees a thin edge. A new scene goes on exactly where the last one ended. When you hold something out to a character, it takes it with its own hand: a 3D figure reaches for it, its hand closes in the moment in which yours opens, and you see both while it happens. A flat character can't move its arm, so it has it at its side. It still has it in the next scene and takes it along wherever it goes, until you take it back or put it on the ground. What has no hands, such as a car, gets it into itself, and then it is gone.
 - **Sound is there by itself:** the wind, the rain or the birds that fit the place, your own steps while you walk, and an engine that is turned on and drives off. Everything is a real recording, comes from the side where it stands and gets quieter further away. Choose another place, add one of about 150 recordings at a moment, use the sound of your own film, or switch it off. When only the sound changes, no picture is drawn again.
 - **What you say** in a scene is your own recording or a voice of the app, and it sounds as if you stand there. The preview plays all of it together.
 - **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
+
+### Three ways to animate them
+
+| Way | What moves | What to expect |
+| --- | --- | --- |
+| **Your own files, moved** | The scene builder, exactly as the scene says. No AI has any part in it | Nobody changes and nothing is made up. Works without any AI model |
+| **Animated by the AI** | The video AI gets the first picture of the scene, and is told in words what happens | Faces and bodies can move that a flat picture can't. It can surprise you, and somebody may change |
+| **Both together** | Your scene says where everybody is at the beginning and at the end of each clip, and the video AI films the way between the two pictures | The place, the look and the way are yours, the movement in between is the AI's |
+
+- **Let the video AI film it** below a finished scene of yours makes a second video out of it, in the way that you choose: both together, or animated by the AI. You read before how many clips it takes and about how long. The Autopilot films it, checks it and repairs what is wrong, and your own video stays as it is.
+- **Compare all three ways** beside it opens the AI Lab, which makes the same scene in all three ways: the same first picture, the same length, the same sounds. Your own scene is never touched.
+- **One file is enough.** The AI needs pictures of somebody, to know how they look. When you gave only a flat picture or a 3D file for the scenes, the app makes them out of it: on plain grey, a 3D figure from the front and a little from the side. They stand in your library then, and you can take them away or add better ones.
+- **When the AI gets it wrong.** The app moves the same seconds from your files as well, while it prepares a scene for the AI. When the AI did not get the scene right in three tries, that clip takes its place, if less is wrong with it. Both stay next to each other in the review, and you choose. **Compare the two** there shows it at any time. A scene that is longer than one clip of the AI has none.
+- **The first picture stays yours.** It comes straight out of your scene, so nothing paints over it by itself. When the Autopilot finds a mistake, it only films again.
+- **What the scene says in words** is read off from where everybody stands and goes, and from what your own hands do in it. What the app doesn't know, such as the look on a painted face, it leaves to the picture and doesn't make up.
+- **A real person is never animated by the AI.** Whoever is marked as one can only be moved as a file.
+- **The report knows both kinds.** In a scene of your own files it works out who slides, floats, stands inside somebody else or can't be seen, and what you should do there and can't, from where everything stands. What the AI filmed is looked at like any other clip.
+- How the video AI does with your own characters, nobody has seen yet: both of its ways were tried with stand-ins and wait for the Mac.
 
 A video keeps its own copy of the files it uses, so the library can change without touching it. What was tried only with plain test shapes, and what needs the real Mac: 3D files of real programs, the Mac's own way of finding what stands out, and full size (1080x1920, 48 pictures a second) at the speed of its graphics chip.
 
@@ -418,7 +441,7 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. taste.js: what you like, in ten things. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
@@ -427,6 +450,7 @@ src/mactest/         The test of this Mac. stations.js: what is tried. second.js
                      index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/expected.js      Who and what should be in a scene, with how they look and the pictures from the library
 src/sight/           What is measured in the scenes: what the numbers mean, and the three free tools that are fetched after a press
 scripts/sight/       The programs that measure: faces and clothes, things, steps
 src/bring.js         Fetches one free file, checks its sum, and goes on where it stopped
@@ -442,6 +466,9 @@ src/shelf.js         The library of somebody's own files: trays, originals, what
 src/imports.js       What kind of file it is, and the working copy that the page can draw: pictures one after another in one file
 src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
 src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for
+src/animate/         The three ways to animate own characters. convert.js: a scene of own files becomes one that the video AI films, words.js: what happens
+                     in it, in words, steps.js: what the viewer does in it, step by step, looks.js: the pictures that the AI needs, made out of one file,
+                     meetings.js: the small meetings of the Autopilot
 src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
 src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
 src/motion-test.js   The same eight seconds in three ways, side by side
@@ -496,14 +523,15 @@ public/              The page (HTML, CSS, plain JS, no build step)
   record-page.js     The window behind "What worked"
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
-  taste-part.js      "Your taste" in the Autopilot's window
+  taste-part.js      "Your taste" in the Autopilot's window. own-part.js: the three ways, and who may play
   pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, brush.js for painting over a picture, and eye-window.js for marking eyes
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
                      (plan.js: what a scene is, moves.js: where everybody is when, light.js, eyes.js and find-eyes.js: eyes of flat pictures,
                      surroundings.js: how the place goes on beyond the background, you.js: what the viewer does there, ways.js: how they
-                     get there, body.js: their body, check.js: what looks wrong)
+                     get there, body.js: their body, check.js: what looks wrong, meetings.js: the meetings that the Autopilot can put
+                     together, onward.js: how a scene goes on from the one before)
   composer-you.js    The list of what you do in a scene, in the scene builder
   figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
@@ -551,7 +579,7 @@ test/                node:test tests
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
-| POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`, and for `mode: "scenes"` also `{ way, star }`: `manual`, `ai` or `hybrid`, and who plays. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/library` | Characters, vehicles, things and places. PUT `/api/library/:id` changes `{ name, type, tall }`, DELETE puts it aside, `/api/library/aside/:id` brings it back |
@@ -565,9 +593,10 @@ test/                node:test tests
 | POST | `/api/move/motions?name=` | Read a movement out of a reference video. `/api/move/motions/:id` reads (GET), renames or cuts (PUT `{ name, part }`) and deletes one |
 | POST | `/api/move/addon` | `{ id }`: fetch one free file for following a movement, only after somebody pressed the button that names its size |
 | POST | `/api/move/test` | The same eight seconds three times: `{ what }`: `start`, `stop`, `rate` with `{ id, about, stars }`, or `keep` with `{ id }` |
-| GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
+| GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice, star }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |
+| GET / POST | `/api/projects/:id/filmed` | Whether the video AI can film a finished scene of own files, how many clips and minutes that takes, and the ways. POST with `{ way: 'hybrid' or 'ai', madeUp: true }` starts it as a new video |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
 | PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |

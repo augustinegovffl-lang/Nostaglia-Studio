@@ -101,8 +101,8 @@ export function findingsIn(e, { story = null } = {}) {
       const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine') ?? 0 : 0));
       return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
     }
-    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
-    if (e.town || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
+    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    if (e.town || e.own || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
     if (hasTool(tool)) return open(told.length ? told[0].text : 'It was not measured in this video yet.');
     return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
   };
@@ -141,10 +141,12 @@ export function findingsIn(e, { story = null } = {}) {
   const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
-  const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
+  // A scene of somebody's own files has one light from its beginning to its end. What changes there is where the viewer looks.
+  const lit = (s) => !!e.own && s.measured?.moments > 0;
+  const drifts = scenes.filter((s) => s.seen && !s.still && !lit(s) && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
     && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));
-  answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : fine(0.8)) : open('This needs the single scenes of the video.');
+  answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : scenes.every(lit) ? fine(0.95, 'Every scene has one light, which is worked out from its background.') : fine(0.8)) : open('This needs the single scenes of the video.');
 
   // ---------- Words on the screen ----------
   const lines = (e.moments ?? []).flatMap((m) => m.words.filter((w) => w.w > 0.12 && w.letters >= 3 && Math.abs(w.x + w.w / 2 - 0.5) < 0.14).map((w) => ({ ...w, at: m.at })));
@@ -241,8 +243,8 @@ export function findingsIn(e, { story = null } = {}) {
   const { sound } = seen;
   const silent = !sound || sound.loudness === null || sound.loudness < -50;
   const unsaid = scenes.filter((s) => e.unspoken?.includes(s.id));
-  answers.mute = silent ? found([item(null, 'It has no sound.')], 0.99) : unsaid.length ? found(unsaid.map((s) => item(s.from, `Nobody says the words of scene ${s.n}, because the voice did not work.`)), 0.99) : e.speaks && e.words && !speech ? found([item(null, 'Somebody should speak in this video, and no words can be heard.')], 0.85) : fine(0.95);
-  if (silent) answers.mix = open('There is nothing to hear.');
+  answers.mute = silent && e.hushed ? fine(0.99) : silent ? found([item(null, 'It has no sound.')], 0.99) : unsaid.length ? found(unsaid.map((s) => item(s.from, `Nobody says the words of scene ${s.n}, because the voice did not work.`)), 0.99) : e.speaks && e.words && !speech ? found([item(null, 'Somebody should speak in this video, and no words can be heard.')], 0.85) : fine(0.95);
+  if (silent) answers.mix = open(e.hushed ? 'Somebody wants no sound in it.' : 'There is nothing to hear.');
   else {
     const goal = speech || e.speaks || e.speaks === undefined ? LIKE_OTHERS : ONLY_WORLD;
     const mixed = [];
@@ -285,7 +287,7 @@ export function findingsIn(e, { story = null } = {}) {
     answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : end === null ? open(TOO_OFTEN) : story.ending.yes ? fine(end) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], end);
   }
 
-  // ---------- What the 3D scene of the town says about itself ----------
+  // ---------- What a scene that the app draws says about itself ----------
   // It knows better than anything that is guessed from the picture. What was measured in the finished file stays next to it.
   for (const [id, a] of Object.entries(measuredIn(e, item))) answers[id] = ['frozen', 'small'].includes(id) && answers[id].state === 'found' ? { ...answers[id], items: [...answers[id].items, ...a.items] } : a;
 
@@ -316,7 +318,9 @@ export function opening(e, rules = rulesFor(e.mode)) {
   const [shot] = e.shots ?? [];
   // When the first shot shows something else than its first picture. Of a report from before that was measured, only how much moved is known.
   const alive = !shot ? null : shot.news !== undefined ? shot.news : shot.own >= 6 ? Math.min(1, shot.to) : null;
-  const seen = [cut, alive].filter((v) => v !== null);
+  // Of somebody's own scenes the plan says when something begins, also when hardly anything changes in the picture.
+  const planned = e.own ? e.scenes.flatMap((s) => (s.begins ?? []).map((t) => s.from + t)) : [];
+  const seen = [cut, alive, ...planned].filter((v) => v !== null);
   return { word: e.words ? first : null, change: e.shots || e.cutsKnown ? (seen.length ? Math.min(...seen) : e.seen.seconds) : null, limit: rules.first };
 }
 export { plain as wordsOf };

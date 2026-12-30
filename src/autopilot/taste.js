@@ -9,9 +9,9 @@ import path from 'node:path';
 import { kindOf } from '../living.js';
 import { currentPicture } from '../media.js';
 import { looksFor, modeOf, MODES } from '../modes.js';
-import { modeIn } from '../record.js';
+import { kindIn } from '../record.js';
 import * as store from '../storage.js';
-import { LOOKS } from '../storyboard.js';
+import { isComposite, LOOKS } from '../storyboard.js';
 import { whatWorked } from '../story/results.js';
 import { likedTraits, traitsOf } from '../story/traits.js';
 import { FFMPEG } from '../video.js';
@@ -30,6 +30,8 @@ const STRONG = /\b(cr(y|ies|ying)|tears?|wet eyes|sob\w*|weep\w*|terrif\w*|horri
 const plans = (p) => p.scenes.map((s) => s.plan).filter(Boolean);
 const lookOf = (p) => LOOKS[p.options.look] ?? {};
 const MADE = ['film3d', 'clay', 'puppet', 'blend', 'toys', 'cubes', 'town'];
+// Somebody's own files look as they look, so nobody has chosen a look there, also when the video AI films them.
+const ofFiles = (p) => isComposite(p.options) || !!p.put || !!p.animated;
 export const ASPECTS = {
   camera: {
     name: 'Camera work', part: 'The camera', before: ['Real movement instead of a zoom into a still picture.', 'Every scene is filmed, and a zoom into a still picture counts as a mistake.'],
@@ -44,7 +46,7 @@ export const ASPECTS = {
   realism: {
     name: 'Realism', part: 'How real it looks',
     choices: [{ id: 'real', says: 'pictures like real life' }, { id: 'made', says: 'figures like in a 3D film' }, { id: 'drawn', says: 'pictures that are drawn or painted' }],
-    of: (p) => (!LOOKS[p.options.look] ? null : MADE.includes(p.options.look) ? 'made' : lookOf(p).drawn ? 'drawn' : 'real'),
+    of: (p) => (!LOOKS[p.options.look] || ofFiles(p) ? null : MADE.includes(p.options.look) ? 'made' : lookOf(p).drawn ? 'drawn' : 'real'),
   },
   feeling: {
     name: 'Emotional intensity', part: 'The feeling',
@@ -52,14 +54,19 @@ export const ASPECTS = {
       { id: 'quiet', says: 'quiet feelings', wish: 'Keep the feelings quiet. A small sign in a face or a hand is enough.' },
       { id: 'strong', says: 'strong feelings', wish: 'Let the feelings be strong. In at least every third scene a face shows clearly what somebody feels.' },
     ],
-    of(p) { const all = plans(p).filter((s) => s.who?.length && s.feeling); return all.length < 2 ? null : share(all, (s) => STRONG.test(s.feeling)) >= 0.33 ? 'strong' : 'quiet'; },
+    of(p) {
+      // With somebody's own character it is the face that a scene ends with.
+      const faces = p.scenes.map((s) => s.direct?.then).filter((f) => f && f !== 'same');
+      if (faces.length && !ofFiles(p)) return share(faces, (f) => ['joy', 'tears', 'surprised'].includes(f)) >= 0.5 ? 'strong' : 'quiet';
+      const all = plans(p).filter((s) => s.who?.length && s.feeling); return all.length < 2 ? null : share(all, (s) => STRONG.test(s.feeling)) >= 0.33 ? 'strong' : 'quiet';
+    },
   },
   movement: {
     name: 'Animation quality', part: 'The movement', before: ['Nothing that stutters, and nothing that goes weird after a second.', 'Every clip is made smooth, and the report says where a picture jumps, stands still or changes.'],
     choices: [{ id: 'all', says: 'videos in which every scene is filmed' }, { id: 'some', says: 'videos in which some scenes are still pictures' }],
     // The less has to move at once, the less goes wrong in a clip.
     bad: { wish: 'Give every scene one simple movement of one character. Nobody turns around, and no hand lets go of something or takes something new.', says: 'You called the movement bad again and again, so every scene gets one simple movement' },
-    of: (p) => (p.options.movement === 'all' || lookOf(p).stage ? 'all' : 'some'),
+    of: (p) => (isComposite(p.options) ? null : p.options.movement === 'all' || lookOf(p).stage ? 'all' : 'some'),
   },
   voice: { name: 'Voice delivery', part: 'The voice', before: ['No voice that sounds like a robot.', 'The report says so when a voice stays on one note.'], choices: null, of: (p, film) => film.voice?.name ?? null },
   story: { name: 'Storytelling', part: 'The story', before: ['A real plot that catches you at once. It does not have to be funny.', 'No picture is painted before the story was checked for one.'], choices: null, of: () => null }, // counted in more than one way, see src/story/traits.js
@@ -94,7 +101,7 @@ export const ASPECTS = {
     choices: [{ id: 'quick', says: 'quick cuts' }, { id: 'middle', says: 'cuts that are neither quick nor calm' }, { id: 'calm', says: 'calm cuts' }],
     of(p, film) { const n = film.starts?.length ?? p.scenes.length; const each = (film.durationSec ?? 0) / Math.max(1, n); return n < 2 || !each || film.take ? null : each < 2.8 ? 'quick' : each > 4.2 ? 'calm' : 'middle'; },
   },
-  look: { name: 'Overall visual style', part: 'How it looks', before: ['A look that is good has to stay.', 'A look that you liked is taken again for new videos of that kind.'], choices: null, of: (p) => (LOOKS[p.options.look] ? p.options.look : null) },
+  look: { name: 'Overall visual style', part: 'How it looks', before: ['A look that is good has to stay.', 'A look that you liked is taken again for new videos of that kind.'], choices: null, of: (p) => (LOOKS[p.options.look] && !ofFiles(p) ? p.options.look : null) },
 };
 const IDS = Object.keys(ASPECTS);
 const choiceOf = (aspect, id) => ASPECTS[aspect].choices?.find((c) => c.id === id) ?? null;
@@ -106,7 +113,7 @@ const spoken = (p) => [...p.scenes, ...(p.later ?? [])].map((s) => s.narration?.
 // { camera: 'still', …, story: { opening: … } }, without what can't be told. light is measured later, because that takes a second.
 export function likenessOf(project, film) {
   const is = Object.fromEntries(IDS.map((id) => { try { return [id, ASPECTS[id].of(project, film)]; } catch { return [id, null]; } }).filter(([, choice]) => choice));
-  const lines = spoken(project);
+  const lines = kindIn(project) === 'scenes' ? [] : spoken(project); // what I say to somebody is no story that is told
   const story = lines.length ? traitsOf({ mode: project.setup?.base ?? project.mode, lines, seconds: project.later?.length ? 0 : film.durationSec }) : null;
   return { ...is, ...(story && { story }) };
 }
@@ -157,7 +164,7 @@ export const measured = () => Promise.all([...measuring]);
 export function writeLikeness(project, film) {
   const had = one('SELECT id, traits FROM likeness WHERE project = ? AND file = ?', project.id, film.file);
   if (had) return had.id;
-  const id = add('likeness', { at: now(), project: project.id, file: film.file, mode: modeIn(project), title: project.title, traits: likenessOf(project, film) });
+  const id = add('likeness', { at: now(), project: project.id, file: film.file, mode: kindIn(project), title: project.title, traits: likenessOf(project, film) });
   const file = path.join(store.projectDir(project.id), 'exports', path.basename(film.file));
   const work = lightOf(file).then((light) => { const row = light && one('SELECT traits FROM likeness WHERE id = ?', id); if (row) edit('likeness', id, { traits: { ...row.traits, light: light.is } }); }).catch((err) => console.error(err)).finally(() => measuring.delete(work));
   measuring.add(work);
@@ -211,7 +218,7 @@ export function evidence() {
       const project = store.getProject(v.project ?? '');
       const film = project?.exports?.find((f) => f.film && !f.preview);
       if (!film) continue;
-      for (const [aspect, choice] of Object.entries(VARIED[x.variable](v, project, film))) if (choice) list.push({ aspect, mode: x.wants?.mode ?? modeIn(project), choice, liked: v.id === x.mine, weight: PART, from: 'lab', title: x.title, project: project.id });
+      for (const [aspect, choice] of Object.entries(VARIED[x.variable](v, project, film))) if (choice) list.push({ aspect, mode: x.wants?.mode && x.wants.mode !== 'composite' ? x.wants.mode : kindIn(project), choice, liked: v.id === x.mine, weight: PART, from: 'lab', title: x.title, project: project.id });
     }
   }
   return list;
@@ -237,6 +244,7 @@ export function choicesFor(aspect, mode) {
   if (aspect === 'realism') { const there = new Set((base?.looks ?? []).map((look) => ASPECTS.realism.of({ options: { look } }))); return there.size > 1 ? ASPECTS.realism.choices.filter((c) => there.has(c.id)) : []; }
   if (aspect === 'camera' && (base?.options?.firstPerson || mode === 'town')) return [];
   if (['people', 'feeling', 'light', 'movement'].includes(aspect) && mode === 'town') return [];
+  if (['people', 'light', 'pace', 'story'].includes(aspect) && mode === 'scenes') return []; // whoever plays is somebody's own, and the scenes say the rest
   if (aspect === 'movement') return [];
   return ASPECTS[aspect].choices ?? [];
 }

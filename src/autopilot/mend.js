@@ -3,10 +3,13 @@
 //
 //   - a scene that a person kept is never touched
 //   - a scene is made again at most three times. Then it is put aside, and waits for a person (its best version stays on screen)
+//   - a scene of somebody's own files that the video AI did not get right in all its tries gets the clip that is only moved from those files, if
+//     less is wrong with that one, see src/animate/twin.js. Nothing has to be filmed for it
 //   - the version before stays next to every new one, so a person can still take it back
 //   - nothing here ever says "Keep". And what the Autopilot notes is nobody's opinion, so nothing is learned from it as if it were
 //
 // It works the same way on pictures before they are filmed, and on a finished video: see() says what is wrong with every scene right now.
+import { showsTwin, twinOf } from '../animate/twin.js';
 import { CHECKS, SEEN_AS, sureOf } from '../inspect/catalogue.js';
 import { filmIn, inspectionOf, inspectVideo } from '../inspect/index.js';
 import { hintsIn, isForEyes, leftToSee } from '../eyes.js';
@@ -17,6 +20,7 @@ import { beforeOf, canBeWrong, say, stateOf, takeBack, toFix } from '../review.j
 import { fixMinutes } from '../runs.js';
 import * as store from '../storage.js';
 import { TRIES } from '../tries.js';
+import { isComposite } from '../storyboard.js';
 import { bringBack, filesNow, madeOf, sameFiles, whyGone } from '../versions.js';
 import { add, change, edit, newId, now } from './db.js';
 
@@ -28,7 +32,8 @@ export const NOT_HERE = {
   mix: 'The app mixes every video in the same way, so making it again would not help.', light: 'The light changes a little in many good clips, so that alone is no reason.',
 };
 const helps = (f) => !NOT_HERE[f.id];
-export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own';
+// A scene of somebody's own files comes out the same every time, so making it again helps nothing. What is wrong with it is where things stand.
+export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own' && !isComposite(project.options);
 
 // ---------- What is wrong with each scene ----------
 // { [scene id]: [{ id, text, since, wants, as, sure, stops }] }. as: what it is noted as, when that is something else than usual
@@ -99,15 +104,18 @@ export function toMend(project, faults, most = TRIES) {
     return note ? [{ scene, faults: mine, note }] : [];
   });
 }
+// The scenes that the video AI could not get right, and that the app can move by itself. done: those for which that was tried already.
+export const toMove = (project, faults, most = TRIES, done = []) => (canMend(project) ? project.scenes.filter((s) => !done.includes(s.id) && faults[s.id]?.some(helps) && triesOf(project, s) >= most && !isTheirs(project, s) && !showsTwin(project, s) && twinOf(project, s)) : []);
 const inShort = (faults) => [...new Set(faults.filter(helps).map((f) => CHECKS[f.id].name.toLowerCase()))].join(', ');
 
 // Works on a video until nothing can be put right any more. see: one of the two above. most: how often one scene may be made again,
 // together with every time before. first: what see() said last, when somebody has just looked. aside: whether a scene that used up its tries
-// waits for a person, or goes on as it is, because something else is still to come.
+// waits for a person, or goes on as it is, because something else is still to come. twins: whether a clip that is only moved from somebody's own files
+// may take the place of one that the video AI did not get right.
 // Gives what see() says about the scenes that stay, with { rounds, stuck: the numbers of the scenes that are put aside, first }.
 //
 // Where it is gets saved after every step, see hands.keep in engine.js, so it goes on in the right place after a crash.
-export async function mend(projectId, hands, { see, most = TRIES, first = null, job = null, aside = true }) {
+export async function mend(projectId, hands, { see, most = TRIES, first = null, job = null, aside = true, twins = aside }) {
   const look = () => store.getProject(projectId) ?? (() => { throw fail('This video is not there any more.', 404); })();
   const save = (work) => { const p = look(); work(p); store.saveProject(p); };
   const free = !hands.may('voice');
@@ -123,9 +131,11 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
       const theirs = numbers({ free });
       const waits = my.rounds ? [] : numbers().filter((n) => !theirs.includes(n));
       if (waits.length) hands.note(`You noted something about the voice in ${waits.length === 1 ? 'scene' : 'scenes'} ${waits.join(', ')}. Saying it again takes credits of your voice plan, so that waits for you in the review.`);
-      if (!todo.length && !theirs.length) break;
+      // When every try was in vain, the scenes that can be moved without the video AI are.
+      const moves = twins && !todo.length && !theirs.length ? toMove(project, my.seen.faults, most, my.moved) : [];
+      if (!todo.length && !theirs.length && !moves.length) break;
       const at = Date.now();
-      const rows = todo.map(({ scene, faults }) => ({ row: newId(), scene: scene.id, n: project.scenes.indexOf(scene) + 1, was: faults, try: triesOf(project, scene) + 1 }));
+      const rows = [...todo, ...moves.map((scene) => ({ scene, faults: my.seen.faults[scene.id] }))].map(({ scene, faults }) => ({ row: newId(), scene: scene.id, n: project.scenes.indexOf(scene) + 1, was: faults, try: triesOf(project, scene) + 1 }));
       save((p) => {
         for (const { scene: { id }, note: { film, ...note } } of todo) {
           const scene = p.scenes.find((s) => s.id === id);
@@ -137,14 +147,22 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
         }
       });
       for (const r of rows) add('repairs', { id: r.row, at: now(), job, project: projectId, scene: r.scene, n: r.n, mode: modeIn(project), what: inShort(r.was), try: r.try, outcome: 'working', before: { ...filesNow(project, project.scenes[r.n - 1]), faults: r.was } });
-      const minutes = fixMinutes(look());
-      const reasons = [...rows.map((r) => `scene ${r.n} (${inShort(r.was)})`), ...theirs.map((n) => `scene ${n} (what you noted)`)];
-      hands.note(`Made again now: ${reasons.join(', ')}.${minutes ? ` That takes about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}, and costs nothing.` : ''}`);
-      keep({ doing: { rows, at, made: false }, rounds: my.rounds + 1 });
+      if (moves.length) {
+        const [which, is] = rows.length === 1 ? [`scene ${rows[0].n}`, 'it is'] : [`scenes ${rows.map((r) => r.n).join(', ')}`, 'they are'];
+        hands.note(`The video AI did not get ${which} right in ${most} tries. So I look whether ${is} better when your files are only moved, without AI.`);
+      } else {
+        const minutes = fixMinutes(look());
+        const reasons = [...rows.map((r) => `scene ${r.n} (${inShort(r.was)})`), ...theirs.map((n) => `scene ${n} (what you noted)`)];
+        hands.note(`Made again now: ${reasons.join(', ')}.${minutes ? ` That takes about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}, and costs nothing.` : ''}`);
+      }
+      keep({ doing: { rows, at, made: false, ...(moves.length && { own: true }) }, moved: [...(my.moved ?? []), ...moves.map((s) => s.id)], rounds: my.rounds + 1 });
     }
     const { rows, at } = my.doing;
     if (!my.doing.made) {
-      if (toFix(look(), { free }).length) await hands.run(projectId, { kind: 'fix' });
+      if (my.doing.own) {
+        save((p) => { for (const r of rows) { const scene = p.scenes.find((s) => s.id === r.scene); if (scene && twinOf(p, scene) && !showsTwin(p, scene)) say(p, scene, { state: 'files', by: 'autopilot' }); } });
+        await hands.run(projectId, { kind: 'video' });
+      } else if (toFix(look(), { free }).length) await hands.run(projectId, { kind: 'fix' });
       keep({ doing: { ...my.doing, made: true } });
     }
     const seen = await see(my.seen);

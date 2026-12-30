@@ -15,9 +15,9 @@ const [what, times = Infinity] = how.split(':');
 const ask = async (path, body, type = 'application/json') => (await fetch(`${address.origin}${path}${path.includes('?') ? '&' : '?'}drawer=${key}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': type }, body })).json();
 
 const MANY = 24;
-function pictures({ width, height }) {
-  const file = (n) => path.join(folder, `drawn-${width}x${height}-${n}.jpg`);
-  if (!fs.existsSync(file(MANY))) spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${width}x${height}:r=${MANY}[a];color=0xf4a261:s=${width / 2}x${height / 2}:r=${MANY}[b];[a][b]overlay=x='(W-w)*n/${MANY}':y=H/4`, '-frames:v', String(MANY), '-q:v', '6', path.join(folder, `drawn-${width}x${height}-%d.jpg`)]);
+function pictures({ width, height, png }) {
+  const file = (n) => path.join(folder, `drawn-${width}x${height}-${n}.${png ? 'png' : 'jpg'}`);
+  if (!fs.existsSync(file(MANY))) spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${width}x${height}:r=${MANY}[a];color=0xf4a261:s=${width / 2}x${height / 2}:r=${MANY}[b];[a][b]overlay=x='(W-w)*n/${MANY}':y=H/4`, '-frames:v', String(MANY), ...(png ? [] : ['-q:v', '6']), file('%d')]);
   return Array.from({ length: MANY }, (_, i) => fs.readFileSync(file(i + 1)));
 }
 
@@ -32,8 +32,8 @@ if (what !== 'silent') {
       if (what === 'stuck') await new Promise(() => {});
       const all = pictures(job);
       for (let from = 0; from < job.frames; from += 8) {
-        const some = Array.from({ length: Math.min(8, job.frames - from) }, (_, i) => all[(from + i) % MANY]);
-        await ask(`/api/draw/${job.id}/frames?page=alone&from=${from}&count=${some.length}`, Buffer.concat(some), 'image/jpeg');
+        const some = Array.from({ length: Math.min(8, job.frames - from) }, (_, i) => all[((job.first ?? 0) + from + i) % MANY]);
+        await ask(`/api/draw/${job.id}/frames?page=alone&from=${from}&count=${some.length}`, Buffer.concat(some), job.png ? 'image/png' : 'image/jpeg');
         if (what === 'falls' && nth <= Number(times)) process.exit(3);
       }
     }

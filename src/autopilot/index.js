@@ -24,6 +24,7 @@ import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
 import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
+import { describePlayers, describeWays, isPut, whyNotOwn } from './own.js';
 import { sentBack, TEAM } from './team.js';
 
 // ---------- What it does next when nobody asked for anything ----------
@@ -64,14 +65,17 @@ const usually = (kind) => {
   for (const { step, seconds } of all('SELECT step, seconds FROM usage WHERE step LIKE ? ORDER BY id DESC LIMIT 200', `${kind}/%`)) (took[step.slice(kind.length + 1)] ??= []).push(seconds);
   return Object.fromEntries(Object.entries(took).map(([step, list]) => { const last = list.slice(0, 10); return [step, last.reduce((n, s) => n + s, 0) / last.length]; }));
 };
+// What the steps are called when somebody's own files are put together, because nothing is written or painted then.
+const PUT = { story: 'Put the scenes together', 'story-ok': 'Your OK for the scenes', pictures: 'Draw the first pictures', film: 'Make the film' };
 const HEAVY = ['story', 'pictures', 'film', 'make']; // without a number for these there is no honest guess
 export function describeJob(job) {
   const rows = new Map(all('SELECT * FROM steps WHERE job = ?', job.id).map((s) => [s.name, s]));
   const copilot = settings().mode === 'copilot';
+  const put = job.kind === 'video' && isPut(job.wants ?? {});
   const steps = engine.stepsOf(job.kind).filter(({ id, asks }) => {
     const gave = rows.get(id)?.gave;
     return !gave?.left && !(asks && (gave ? gave.by !== 'person' : !copilot && job.step !== id));
-  }).map(({ id, name, asks }) => ({ id, name, asks, state: job.state === 'asking' && job.step === id ? 'asking' : rows.get(id)?.state ?? 'waiting', tries: rows.get(id)?.tries ?? 0 }));
+  }).map(({ id, name, asks }) => ({ id, name: (put && PUT[id]) || name, asks, state: job.state === 'asking' && job.step === id ? 'asking' : rows.get(id)?.state ?? 'waiting', tries: rows.get(id)?.tries ?? 0 }));
   const at = steps.findIndex((s) => s.id === job.step);
   // What is left: the usual time of every step that is not done, without what the one that is running has used already.
   let left = null;
@@ -97,16 +101,19 @@ function asksOf(job) {
   const gave = (name) => one('SELECT gave FROM steps WHERE job = ? AND name = ?', job.id, name)?.gave ?? {};
   const project = job.project && store.getProject(job.project);
   const asks = { step: job.step, text: job.note };
+  const put = isPut(job.wants ?? {}) && (job.wants.way ?? 'manual');
   if (job.step === 'idea-ok') {
     const { idea, ideas = [], why } = gave('ideas');
     const five = ideas.slice(0, 5);
-    return { ...asks, idea, why, ideas: five.map(({ text }) => text), finished: five.filter((i) => i.finished).map(({ text }) => text) };
+    return { ...asks, idea, why, ideas: five.map(({ text }) => text), finished: five.filter((i) => i.finished).map(({ text }) => text), put };
   }
   if (!project) return asks;
-  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project) };
+  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project), put };
   if (job.step === 'pictures-ok') {
-    const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: hintsIn(p).map((h) => h.text) }; });
-    return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none
+    // Of files that are only moved there is nothing painted, so a picture of every scene was drawn for this question.
+    const stills = new Map((gave('pictures').stills ?? []).map((s) => [s.scene, s]));
+    const pictures = project.scenes.map((s, i) => { const p = stills.get(s.id) ?? currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: hintsIn(p).map((h) => h.text) }; });
+    return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [], put }; // the town has none
   }
   return asks;
 }
@@ -127,7 +134,7 @@ function needs(jobs) {
     if (!project) continue;
     const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
     if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
-    else if (j.kind === 'video' && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
+    else if (['video', 'filmed'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
   }
   return needed;
 }
@@ -161,7 +168,7 @@ export async function describeAutopilot() {
     can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
     done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
-    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id) })),
+    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), ...(CAN_MAKE[id].own && { own: true }) })), own: { ways: describeWays().map((w) => ({ ...w, why: whyNotOwn({ ...now, way: w.id, star: null }) })), players: describePlayers(now) },
     budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: planVoice(), onlyHere: claude.onlyHere },
   };
 }
@@ -192,7 +199,7 @@ export function beforeAndAfter(most = 12) {
   return all("SELECT * FROM repairs WHERE outcome IN ('fixed', 'better') ORDER BY at DESC LIMIT 60").flatMap((r) => {
     const project = store.getProject(r.project);
     const [before, after] = project ? [side(r.project, r.before), side(r.project, r.after)] : [];
-    return before && after ? [{ id: r.id, at: r.at, project: r.project, title: project.title, n: r.n, what: r.what, why: r.why, outcome: r.outcome, try: r.try, before, after }] : [];
+    return before && after ? [{ id: r.id, at: r.at, project: r.project, title: project.title, n: r.n, what: r.what, why: r.why, outcome: r.outcome, try: r.try, ...(r.step === 'files' && { files: true }), before, after }] : [];
   }).slice(0, most);
 }
 

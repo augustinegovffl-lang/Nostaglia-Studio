@@ -60,8 +60,11 @@ function cleanThing(t) {
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
+    by: id(t.by?.who) && t.by.who !== t.id ? { who: t.by.who, hand: one(t.by.hand, ['right', 'left'], 'right') } : undefined, // somebody has it in their hand
   });
 }
+// Nobody is there any more who has it, so it stands on the ground.
+export const letGo = ({ by, ...t }) => ({ ...t, keys: t.keys.map(({ above, ...k }) => k) });
 // What the viewer does in the scene, one thing after the other, and how they come into it, see you.js. start: where they stand in the beginning, and
 // where they look, when a scene goes on from the one before, and has: what is in their hands then.
 function cleanYou(y) {
@@ -102,7 +105,7 @@ export function cleanScene(s) {
     light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1) },
     camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined),
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
-    things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own),
+    things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
     // touches the ground (foot), both in parts of the whole background. far: only when somebody has said it, otherwise its foot does.
     front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),

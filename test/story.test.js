@@ -68,6 +68,7 @@ test('every kind of video has its own opening', () => {
   assert.match(asked[0], /takes the place of "In this town, naps are illegal\.", and right behind it comes "My uncle lost his bed\."/);
   assert.doesNotMatch(openingPrompt({ mode: 'town', lines: lines.slice(0, 1) }).user, /undefined|behind it|After it/);
   assert.match(openingPrompt({ mode: 'gaming', lines }).user, /Never a narrator/);
+  for (const mode of ['scenes', 'composite']) assert.match(openingPrompt({ mode, lines }).user, /Never a narrator/, 'scenes of own files are talked in, too');
 });
 
 test('a new opening has to be better than the one that is there', () => {

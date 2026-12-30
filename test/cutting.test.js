@@ -194,6 +194,15 @@ test('one film: words, soft changes, a held picture and even sound', { timeout: 
   assert.ok(made.cuts[3].voiceAt > 0.8 && await loudnessOf(early) < -24);
 });
 
+// FFmpeg writes a very small number as 1.73611e-05. Read as 1.7, a film that stands still seems to move whenever a single dot of it becomes a little lighter.
+test('a film that stands still is noticed, also when one dot in it flickers', async () => {
+  const [w, h, many] = [180, 320, 72];
+  const pictures = Buffer.alloc(((w * h * 3) / 2) * many, 128);
+  for (let i = 0; i < many; i += 1) { const from = i * ((w * h * 3) / 2); pictures.fill(90, from, from + w * h); if (i % 8 > 3) pictures[from + w * 100 + 60] = 91; }
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${w}x${h}`, '-r', '24', '-i', '-', '-c:v', 'libx264', '-qp', '0', at('dot.mp4')], { input: pictures });
+  assert.deepEqual((await measure(at('dot.mp4'))).frozen, [{ from: 0, to: 3 }]);
+});
+
 // Cut out by whole pixels, a slow move is one pixel now and two then, and that looks as if the film was stuttering.
 // One soft light, whose middle can be found to a fraction of a pixel, and how far it goes from each picture to the next, to the right and
 // down. rate: how many pictures a second come out of the filters.
@@ -245,14 +254,6 @@ test('a film has as many pictures a second as its clips', { timeout: 240000 }, a
   near(much.moves / same.moves, 1, 0.1);
 });
 
-test('a picture that all but stands still is one that stands still', async () => {
-  // One dot of 57,600 blinks by a single shade. FFmpeg writes such a small difference as 1.7e-05.
-  ff('-f', 'lavfi', '-i', "color=gray:s=180x320:r=24:d=1.5,format=yuv420p,geq=lum='120+eq(X\\,90)*eq(Y\\,160)*mod(N\\,2)':cb=128:cr=128", '-c:v', 'libx264', '-qp', '0', '-preset', 'ultrafast', at('hardly.mp4'));
-  const seen = await measure(at('hardly.mp4'));
-  assert.ok(seen.moves < 0.001, `${seen.moves}`);
-  assert.deepEqual(seen.frozen, [{ from: 0, to: 1.5 }]);
-});
-
 // Two sharp clicks in a wind that is hardly heard, as in the clips of the video model.
 const clicking = () => {
   clip('wind.mp4', '0x607080', 3, 0.02);
@@ -286,6 +287,23 @@ test('the sound of the clips is never made louder, only quieter', { timeout: 240
   clicking();
   assert.ok((await measure(at('clicks.mp4'))).sound.peak > -3);
   assert.ok((await film('clicks')).peak < -10);
+});
+
+// Scenes of the scene editor and of own files are joined in another way than planned stories. The voice there was 3 to 7 dB quieter than in other videos.
+test('somebody who talks in a scene is as loud as in other videos, and only a narrator who whispers stays quiet', { timeout: 240000 }, async () => {
+  clip('breeze.mp4', '0x607080', 2, 0.1);
+  ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-6dB', '-ar', '44100', '-ac', '1', at('says.wav'));
+  const film = async (whispers) => {
+    const target = at('talks.mp4');
+    const voices = [{ file: at('says.wav'), seconds: 1.2 }, null];
+    await joinFilm({ shots: [0, 1].map(() => ({ clip: at('breeze.mp4'), seconds: 2, narration: '' })), narrator: { voices, place: () => ({ at: [0.4, null], last: 2 }), whispers }, captions: false, fades: false, workDir: at('join'), target });
+    return measure(target, { cuts: [2] });
+  };
+  const loud = await film(false);
+  near(loud.sound.loudness, -14, 1.5);
+  assert.ok(loud.sound.peak < 0);
+  assert.deepEqual(filmProblems(loud, { speaks: false }).map((p) => p.what).filter((w) => w === 'loud'), []);
+  assert.ok((await film(true)).sound.loudness < loud.sound.loudness - 5);
 });
 
 test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 240000 }, async () => {

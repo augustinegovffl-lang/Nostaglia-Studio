@@ -1,10 +1,12 @@
 // What the pages of the Autopilot, the AI Lab and the report of a video ask the server for. Every one of these gives something that can be
 // sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
+import { WAYS } from '../animate/index.js';
 import { TEST_SECONDS } from '../beginning.js';
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canPerform } from '../elevenlabs.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
+import { needProfile } from '../library.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
 import { describeTest, startTest, stopTest, testInShort, testRuns } from '../mactest/index.js';
 import { reportText } from '../mactest/report.js';
@@ -18,11 +20,13 @@ import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
+import { describeFilmed, startFilmed } from './filmed.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { letter } from './letter.js';
 import { canMend, faultsOf, toMend } from './mend.js';
+import { describePlayers, isPut, OWN, whyNotThis } from './own.js';
 import { deleteSpare, describeRoom } from './room.js';
 import { catchUp, countVideo, describeTaste, state } from './taste.js';
 import { describeTeam } from './team.js';
@@ -46,12 +50,14 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'emergency' && m === 'POST') { if (testRuns()) stopTest(); await stopEverything(); return everything(); }
   // One video right now, from somebody's own idea or without one. This works in every mode.
   if (a === 'jobs' && !b && m === 'POST') {
-    const { mode, idea, wish, free, voice } = await read();
+    const { mode, idea, wish, free, voice, way, star } = await read();
     if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
-    const lacks = await whyNotHere(mode, { wants: { free: free === true } });
-    if (lacks) throw fail(lacks, 409);
     const own = text(idea, 600);
-    addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${MODES[mode].name}`, wants: { mode, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
+    // With somebody's own characters: who plays, and how they are brought to life.
+    const who = mode === OWN ? { way: Object.hasOwn(WAYS, way) ? way : settings().way, ...(star && { star: needProfile(String(star)).id }) } : {};
+    const lacks = await whyNotHere(mode, { wants: { free: free === true, ...who } }) ?? (isPut({ mode, ...who }) ? whyNotThis({ ...who, idea: own, who: settings().who }) : null);
+    if (lacks) throw fail(lacks, 409);
+    addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${nameOf(mode)}`, wants: { mode, ...who, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
     return everything();
   }
   if (a === 'jobs' && b && m === 'PUT') {
@@ -78,6 +84,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
   // A suggestion that somebody wants for every new video of this kind. Nothing else in its settings is touched.
   if (a === 'advice' && m === 'PUT') {
     const { mode, change } = await read();
+    if (mode === OWN && Object.hasOwn(WAYS, change?.way)) { changeSettings({ way: change.way }); return describeLearned(); }
     const now = listModes().modes.find((x) => x.id === mode)?.settings;
     if (!now || !change || typeof change !== 'object') throw fail('This suggestion can\'t be used here.');
     saveUsual(mode, { setup: now.setup, options: { ...now.options, ...change } });
@@ -113,13 +120,13 @@ export async function autopilotRoute(m, [a, b], query, read) {
 // What stands after /api/lab.
 export async function labRoute(m, [a, b], query, read) {
   if (!a && m === 'GET') {
-    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), looks: CAN_MAKE[id].own ? [] : (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })), ...(CAN_MAKE[id].own && { own: true }) })), own: { players: describePlayers(settings()).filter((p) => !p.why.hybrid).map(({ id, name }) => ({ id, name })), madeUp: settings().madeUp }, voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
   }
   if (a === 'variables' && m === 'GET') {
     const base = query.get('base') && store.getProject(query.get('base'));
     const mode = query.get('mode');
     if (!base && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
-    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '', many: number(query.get('many'), 2, MOST) ?? MOST }) };
+    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, star: query.get('star') || null, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '', many: number(query.get('many'), 2, MOST) ?? MOST }) };
   }
   if (!a && m === 'POST') {
     const body = await read();
@@ -128,6 +135,7 @@ export async function labRoute(m, [a, b], query, read) {
     const wants = {
       mode: String(body.mode ?? ''), variable: String(body.variable ?? ''), base, idea: idea || undefined, many: number(body.many, 2, MOST) ?? MOST, niche: text(body.niche, 160), audience: text(body.audience, 160), feeling: text(body.feeling, 160),
       wish: text(body.wish, 400), tries: number(body.tries, 1, 3), minutes: number(body.minutes, 10, 720), free: body.paid !== true, voice: body.voice === true, cast: body.cast && store.getProject(String(body.cast)) ? String(body.cast) : undefined,
+      madeUp: body.madeUp === true, star: body.star ? needProfile(String(body.star)).id : undefined, // for somebody's own characters
       options: Object.fromEntries(Object.entries({ look: body.look, quality: body.quality }).filter(([, v]) => typeof v === 'string' && v)),
     };
     // With the same idea or the same video every experiment would be the same one.
@@ -148,7 +156,7 @@ export async function labRoute(m, [a, b], query, read) {
 }
 
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
-export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole'];
+export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed'];
 const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
 // Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
 function restBy(project) {
@@ -163,7 +171,7 @@ function describeFor(project, file = null) {
   const job = jobFor(project.id);
   const steps = job ? Object.fromEntries(all('SELECT name, state FROM steps WHERE job = ?', job.id).map((s) => [s.name, s.state])) : null;
   return {
-    can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
+    can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole', 'filmed'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
     mend: row && project.from !== 'lab' ? toMend(project, faultsOf(row)).length : 0,
     asked: partsAsked(), later: project.later?.length ?? 0, long: settings().long, speaks: restBy(project),
   };
@@ -199,6 +207,9 @@ export async function projectRoute(m, project, what, query, read) {
     addJob({ kind: 'whole', title, project: id, wants: voice === true ? { voice } : voice === false ? { free: true } : {} });
     return describeFor(store.getProject(id));
   }
+  // A finished scene of somebody's own files, filmed by the video AI as a video of its own.
+  if (what === 'filmed' && m === 'GET') return describeFilmed(project);
+  if (what === 'filmed' && m === 'POST') return { job: await startFilmed(project, await read()) };
   if (what === 'feedback' && m === 'PUT') {
     const { file, liked, rating, words, parts } = await read();
     const fresh = store.getProject(id);

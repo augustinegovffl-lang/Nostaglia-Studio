@@ -14,6 +14,7 @@
 import { MISTAKES } from '../public/review-words.js';
 import { isDrawnHere } from './assets.js';
 import { risksOf } from './production/animation.js';
+import { currentPicture } from './media.js';
 import { consistency, inspect } from './production/index.js';
 import { isStage } from './storyboard.js';
 import { TRIES } from './tries.js';
@@ -70,10 +71,14 @@ function badPlan(project, scene, mistakes, from) {
   return risk ? `This movement is hard for a video model, because ${risk}.` : null;
 }
 
+// Whether a scene begins with a picture that somebody gave, or that was drawn out of their own files. Nothing paints over that one by itself, so what is
+// wrong counts as the fault of the clip, unless a person says that it was wrong from its first moment on, or writes what should be different.
+const isGiven = (project, scene) => !!project.media?.[scene.id] && currentPicture(project, scene)?.own === true;
+
 // said: what somebody noted, see src/review.js. from: 'start' when the scene is wrong from its first moment on, 'later' when it begins
 // right. tried: the steps that were made again for this already. edited: what somebody changed themselves since then.
 // Gives { step, why }, for a sheet with the id of the character or place. keeps: the picture is right, so only what moves is planned again.
-export function causeOf(project, scene, { mistakes = [], note = '', from = null, tried = [], edited = null }) {
+export function causeOf(project, scene, { mistakes = [], note = '', from = null, tried = [], edited = null, by = null }) {
   const seen = mistakes.filter((id) => ['picture', 'clip'].includes(MISTAKES[id].again));
   if (!seen.length && !isAboutPicture(note, mistakes.length > 0)) {
     if (mistakes.some((id) => MISTAKES[id].again === 'voice')) return { step: 'voice', why: 'Only the voice is wrong.' };
@@ -87,7 +92,11 @@ export function causeOf(project, scene, { mistakes = [], note = '', from = null,
   const sheet = badSheet(project, scene, mistakes);
   const plan = badPlan(project, scene, mistakes, from);
   const keeps = moves && from !== 'start' ? { keeps: true } : null;
-  const likely = [
+  const likely = (by === 'autopilot' || (from !== 'start' && seen.length)) && isGiven(project, scene) ? [
+    plan && { step: 'words', why: plan, keeps: true },
+    { step: 'clip', why: 'The picture that it begins with is given, so it went wrong while it moved.' },
+    { step: 'words', why: 'The words for the movement are made clearer, and the picture that it begins with stays.', keeps: true },
+  ].filter(Boolean) : [
     from !== 'later' && sheet && { step: 'sheet', ...sheet },
     plan && { step: 'words', why: plan, ...keeps },
     from === 'later' ? { step: 'clip', why: 'It begins right and goes wrong while it moves.' }

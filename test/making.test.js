@@ -260,7 +260,7 @@ test('every second video is a story that is finished already, in the look that i
   const [first, second] = finishedIdeas('pov').map((i) => i.text);
   const other = 'My uncle hid a goose in the bathtub.';
   assert.deepEqual([[], [first], [first, other], [first, first, second, other]].map((known) => finishedTurn('pov', known)), [true, false, true, false]);
-  assert.deepEqual([finishedIdeas('pov', [first])[0].text, Object.keys(OWN_IDEAS).every((mode) => finishedIdeas(mode).length >= 5)], [second, true]);
+  assert.deepEqual([finishedIdeas('pov', [first])[0].text, Object.keys(OWN_IDEAS).filter((mode) => finishedIdeas(mode).length < 5)], [second, ['scenes']], 'only for somebody\'s own characters nobody can have written a story before');
   const upTo = async (step, wants) => {
     tools.asked();
     const id = addJob({ kind: 'video', title: 'New', wants: { mode: 'cinematic', ...wants } });

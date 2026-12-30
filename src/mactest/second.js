@@ -64,9 +64,11 @@ export async function open(check = () => {}, more = {}) {
 }
 export const lastWords = (most = 600) => { try { return fs.readFileSync(path.join(testDir(), 'app.log'), 'utf8').trim().split('\n').slice(-6).join(' | ').slice(-most) || 'nothing'; } catch { return 'nothing'; } };
 
+// body: what is sent as JSON, or the bytes of a file.
 export async function call(method, url, body) {
   const { app } = await doors();
-  const res = await fetch(`http://127.0.0.1:${app}${url}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const file = body instanceof Uint8Array;
+  const res = await fetch(`http://127.0.0.1:${app}${url}`, { method, headers: { 'content-type': file ? 'application/octet-stream' : 'application/json' }, body: file ? body : body && JSON.stringify(body), signal: AbortSignal.timeout(60000) });
   const said = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(said.error || `The second copy answered with ${res.status}.`), { status: res.status });
   return said;
