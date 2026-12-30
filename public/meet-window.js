@@ -1,7 +1,8 @@
 // The window for a meeting at the roadside: who is met, their vehicle, and what the viewer brings, each chosen from the own library. One button then does all
 // the rest: it takes the backgrounds away, finds the wheels, puts them into the seat and stands them in the opening picture. All three files stay as they
 // are, and when one is missing its place stays empty. See src/composite/meeting.js.
-import { putAboard, wheelsIn } from './aboard-window.js';
+import { joinAnew, putAboard, wheelsIn } from './aboard-window.js';
+import { touchedUp } from './composite/aboard.js';
 import { el } from './dom.js';
 import { choicesOf, firstOf, usable } from './library-choices.js';
 import { bringFiles, cutItOut, dropOn, hasBackground } from './shelf-page.js';
@@ -52,6 +53,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
     if (hasBackground(now())) throw new Error(`${profile.name} still has the background. Paint over what belongs to it, then try once more.`);
     return { profile, asset: now() };
   }
+  const fileOf = ({ profile, asset }) => ({ profile, asset: profile.assets.find((a) => a.id === asset) });
   async function make() {
     const say = (text) => { busy = text; const line = dialog.querySelector('.meet-says'); if (line) line.textContent = text; };
     wrong = null;
@@ -70,9 +72,12 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
         say(`Taking ${who.name} out of the picture`);
         const rider = await ready(who);
         say(`Putting ${who.name} into the seat`);
-        // The same two may sit there already, the way somebody has put them.
+        // The same two may sit there already, the way somebody has put them. There they stay, also when one of them was touched up since.
         const had = usable(car.profile).findLast((a) => a.joined?.who.asset === rider.asset.id && a.joined.in.asset === car.asset.id);
-        if (had) car = { ...car, asset: had }; else { const { profile, asset } = await putAboard(api, { vehicle: car, rider }); car = { profile, asset: profile.assets.find((a) => a.id === asset) }; }
+        car = fileOf(await putAboard(api, { vehicle: car, rider, place: had?.joined, before: had }));
+      } else if (touchedUp(library, car.asset).length) {
+        say(`Putting ${vehicle.name} together once more, with what you have touched up`);
+        car = fileOf(await joinAnew(api, car.asset));
       }
       let can = null;
       if (fuel) { say(`Taking ${fuel.name} out of its picture`); can = await ready(fuel); }

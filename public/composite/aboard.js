@@ -10,12 +10,14 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const round = (v) => Math.round(v * 1e5) / 1e5;
 const middle = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 
-// What is saved with the picture that comes out. who and in: { profile, asset }, the two files of the library. high: how tall the picture is, in heights of
-// the picture of the vehicle, so that this stays as large as it was when somebody is seated anew.
+// What is saved with the picture that comes out. who and in: { profile, asset, file }, the two files of the library, and in file the name of the picture that was
+// taken from each, see "Touched up later". high: how tall the picture is, in heights of the picture of the vehicle, so that this stays as large as it was when
+// somebody is seated anew.
 export function cleanJoined(j) {
   if (!j || typeof j !== 'object') return null;
   const number = (v, least, most, usual) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? round(clamp(Number(v), least, most)) : usual);
-  const file = (f) => (/^[\w-]{1,40}$/.test(f?.profile ?? '') && /^[\w-]{1,40}$/.test(f?.asset ?? '') ? { profile: f.profile, asset: f.asset } : null);
+  const named = (name) => typeof name === 'string' && /^\w[\w.-]{0,160}$/.test(name) && { file: name };
+  const file = (f) => (/^[\w-]{1,40}$/.test(f?.profile ?? '') && /^[\w-]{1,40}$/.test(f?.asset ?? '') ? { profile: f.profile, asset: f.asset, ...named(f.file) } : null);
   const [who, into] = [file(j.who), file(j.in)];
   if (!who || !into) return null;
   const high = number(j.high, 0.05, 20, null);
@@ -26,6 +28,40 @@ function placeFrom(j, number) {
     x: number(j.x, -4, 8, 0.5), y: number(j.y, -4, 4, 0.3), size: number(j.size, 0.02, 8, 0.6), cut: number(j.cut, -4, 4, 1), ...(number(j.tilt, -90, 90, 0) && { tilt: number(j.tilt, -90, 90, 0) }),
     ...(j.turn === true && { turn: true }), ...(j.front === true && { front: true }),
   };
+}
+
+// ---------- Touched up later ----------
+// Somebody may correct the cut-out of one of the two after they were put together. The picture of both is a file of its own, so it doesn't change by that. That
+// is why it knows which picture of each file it was made of.
+//   both: the picture of both, with joined and addedAt.   part: 'who' or 'in'.   asset: that one of the two files, as the library has it now.
+export const shownOf = (asset) => asset.shown ?? asset.original?.[0]?.file;
+// The picture of a file that is in it, or null when nobody knows that any more. Older ones don't say it. But the name of a cut says when it was made, see
+// src/cut-out.js, and one that was made later can't be in it, so it was the step before.
+export function pictureIn(both, part, asset) {
+  const { file } = both.joined[part];
+  if (file) return file;
+  const later = (name) => /^cut-[0-9a-z]{8}/.test(name ?? '') && parseInt(name.slice(4, 12), 36) > Date.parse(both.addedAt);
+  const steps = [...(asset.cuts ?? []).map((c) => c?.file ?? asset.upright ?? asset.original?.[0]?.file), shownOf(asset)];
+  return steps.findLast((name) => !later(name)) ?? null;
+}
+// Whether the library has another picture of one of them now. One that has its background again doesn't count: nobody wants that in a seat.
+const isTouchedUp = (both, part, asset) => !!asset.alpha && pictureIn(both, part, asset) !== shownOf(asset);
+// The two files behind a picture of both: { who, in }, each { profile, asset }, or null when one of them is gone. library: all profiles with their files.
+export function twoIn(library, { joined }) {
+  const [who, into] = ['who', 'in'].map((part) => { const profile = library.find((p) => p.id === joined?.[part].profile); return { profile, asset: profile?.assets?.find((a) => a.id === joined[part].asset) }; });
+  return who.asset && into.asset ? { who, in: into } : null;
+}
+// Which of the two were touched up since then: ['who'], ['in'], both of them or none.
+export function touchedUp(library, both) {
+  const two = twoIn(library, both);
+  return two ? ['who', 'in'].filter((part) => isTouchedUp(both, part, two[part].asset)) : [];
+}
+// The picture of both that can be taken as it is: put together out of the same two files in the same place, and none of them was touched up since. all: the files
+// of the vehicle.   now: as in joined.   first: the id of the one to take when there are several, otherwise it is the newest.
+export function readyAboard(library, all, now, first = null) {
+  const how = (j) => { const { high, who, in: into, ...place } = cleanJoined(j) ?? {}; return JSON.stringify([who?.profile, who?.asset, into?.profile, into?.asset, place]); };
+  const same = all.filter((a) => a.joined && how(a.joined) === how(now) && !touchedUp(library, a).length);
+  return same.find((a) => a.id === first) ?? same.at(-1) ?? null;
 }
 
 // ---------- Where the seat is ----------
