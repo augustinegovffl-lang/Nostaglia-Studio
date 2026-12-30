@@ -98,7 +98,7 @@ const listed = (parts) => (parts.length < 2 ? parts[0] : `${parts.slice(0, -1).j
 
 // ---------- What the viewer does ----------
 // Since when the door of the viewer's own car is open, and when they stand beside it: [opens, stands]. Null when they don't sit in one in the beginning.
-function leaves(plan) {
+export function leaves(plan) {
   const { car } = plan.you ?? {};
   if (!isYou(plan) || !car || car.out) return null;
   return car.leaves ? [car.leaves.at + OPENS * car.leaves.seconds, car.leaves.at + car.leaves.seconds] : [Infinity, Infinity];

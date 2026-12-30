@@ -73,6 +73,9 @@ export const COUNTED = {
 // The same for one single picture instead of three moments of a clip, which is how a scene is looked at before it is filmed. It finds about
 // as much, and it is wrong more often.
 export const COUNTED_ONE = { who: { found: 20, bad: 22, wrong: 4, good: 24 }, gone: { found: 12, bad: 17, wrong: 1, good: 36 } };
+// In a clip that begins with a picture of somebody, living beings are compared with that picture instead of a plan (like, see whoIsNew in src/eyes.js).
+// null: nobody has counted yet how often that is right with the real Gemma, so nothing is claimed about it.
+export const COUNTED_LIKE = { who: null, gone: null };
 // What Gemma says about a story after hearing only its words, counted with scripts/count_judge.mjs on finished stories that were damaged on
 // purpose: with a dull first line, without their end, or with their lines in another order. null: nobody has counted it yet, so it is an
 // impression and is shown as one.
@@ -83,7 +86,12 @@ export const JUDGED = { hook: null, story: null, ending: null, feeling: null };
 // Claude (46 pairs, 7 of them without a choice). idea: ones that came with the app next to dull ones of Gemma. No person has judged these yet.
 export const CHOSE = { opening: { right: 27, of: 30 }, story: { right: 35, of: 39 }, idea: { right: 12, of: 12 } };
 // by: what a tool measured it with, a name in COUNTED of src/sight/index.js. Then its own numbers count and not those of Gemma.
-export const countedFor = (id, { one = false, by = null } = {}) => { if (by) return TOOLS_COUNTED[by] ?? null; const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
+export function countedFor(id, { one = false, by = null, like = false } = {}) {
+  if (by) return TOOLS_COUNTED[by] ?? null;
+  const name = ['twice', 'stranger'].includes(id) ? 'who' : id;
+  if (like && Object.hasOwn(COUNTED_LIKE, name)) return COUNTED_LIKE[name];
+  return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null);
+}
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.
 export function sureOf(id, state, how) {

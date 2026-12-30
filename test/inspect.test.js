@@ -9,6 +9,7 @@ import { ffmpeg } from './fake-ai.js';
 
 const dir = sandbox();
 process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
+const { clipProblems, measure, tonesOf } = await import('../src/checks.js');
 const { CHECKS, choiceCounts, countedFor, JUDGED, judgedSure, sureOf } = await import('../src/inspect/catalogue.js');
 const { findingsIn, nextToEachOther, opening } = await import('../src/inspect/findings.js');
 const { lookAtFile } = await import('../src/inspect/gather.js');
@@ -102,6 +103,25 @@ test('faults in the picture and the sound are found, with the moment and the sce
   const walks = { ...drift, own: true, scenes: drift.scenes.map((s) => ({ ...s, measured: { moments: 30, found: [], doubles: [] } })) };
   assert.equal(stateOf(walks).light, 'fine');
   assert.equal(stateOf({ ...walks, scenes: walks.scenes.map((s) => ({ ...s, measured: null })) }).light, 'found', 'a clip from before was not measured');
+  // The app knows how much lighter the clip of the video AI gets, because the viewer turns towards the sun in the scene that it was made from.
+  const lighter = (turns) => { const v = video(); Object.assign(v.scenes[1], { turns, seen: { drift: { light: 40, colour: 12 }, starts: { light: 90, u: 128, v: 128 }, ends: { light: 130, u: 121, v: 138 } } }); return stateOf(v).light; };
+  assert.deepEqual([lighter(undefined), lighter({ light: 35, u: -8, v: 10 }), lighter({ light: 5, u: 0, v: 0 })], ['found', 'fine', 'found']);
+});
+
+test('the light of a clip may change as much as in the scene that it was made from', async () => {
+  const seen = (light, u = 0, v = 0) => ({ seconds: 3, moves: 2, dark: [], frozen: [], jumps: [], flashes: [], drift: { light, colour: Math.hypot(u, v) }, starts: { light: 90, u: 128, v: 128 }, ends: { light: 90 + light, u: 128 + u, v: 128 + v } });
+  const wrong = (turns, ...all) => all.map((s) => clipProblems(s, { seconds: 3, turns }).map((p) => p.what).join());
+  assert.deepEqual(wrong(null, seen(30), seen(-30), seen(0, 6), seen(20, 3, 3)), ['colours', 'colours', 'colours', '']);
+  // Towards the sun it gets lighter and warmer. Less of it is fine as well, but not the other way round, and not twice as much.
+  const sun = { light: 30, u: -8, v: 10 };
+  assert.deepEqual(wrong(sun, seen(30, -8, 10), seen(50, -8, 10), seen(0), seen(15, -4, 5)), ['', '', '', '']);
+  assert.deepEqual(wrong(sun, seen(60, -8, 10), seen(-30), seen(30, 8, -10), seen(30, -16, 20)), Array(4).fill('colours'));
+  // The numbers of the two pictures of a scene and those of a clip are the same ones.
+  const [red, blue, clip] = ['red.png', 'blue.png', 'clip.mp4'].map((name) => path.join(dir, name));
+  for (const [file, colour] of [[red, '0xb05040'], [blue, '0x405090']]) ffmpeg('-f', 'lavfi', '-i', `color=c=${colour}:s=336x624`, '-frames:v', '1', file);
+  ffmpeg('-loop', '1', '-t', '1.5', '-i', red, '-loop', '1', '-t', '1.5', '-i', blue, '-filter_complex', '[0:v][1:v]concat=n=2:v=1,scale=out_color_matrix=bt709:out_range=tv,fps=24,format=yuv420p', '-colorspace', 'bt709', clip);
+  const [a, b, { starts, ends }] = [await tonesOf(red), await tonesOf(blue), await measure(clip)];
+  for (const key of ['light', 'u', 'v']) assert.ok(Math.abs(a[key] - starts[key]) < 2 && Math.abs(b[key] - ends[key]) < 2, `${key}: ${JSON.stringify([a, starts, b, ends])}`);
 });
 
 test('words on the screen and the voice are measured where they are', () => {

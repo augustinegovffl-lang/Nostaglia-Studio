@@ -19,12 +19,14 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { cutIn, letTheAi, shorten } = await import('../src/animate/convert.js');
 const { whyNotByAi } = await import('../src/animate/index.js');
+const { whoIsIn } = await import('../src/animate/knows.js');
 const { inWords } = await import('../src/animate/words.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { sceneClipPrompt, sceneWriterPrompt } = await import('../src/direct.js');
-const { inspectionOf } = await import('../src/inspect/index.js');
+const { expectedIn, knownOf } = await import('../src/expected.js');
+const { describeInspection, inspectionOf } = await import('../src/inspect/index.js');
 const { describeExperiment, startExperiment, variablesFor } = await import('../src/lab/index.js');
 const { applyChange, choicesFor, differences } = await import('../src/lab/variables.js');
 const { isStill } = await import('../src/media.js');
@@ -182,6 +184,36 @@ test('getting out of the own car is told by the hand and the door, and a clip th
   assert.doesNotMatch(words(sits('right', [{ what: 'walk', to: 't0' }], { out: true }), 0, 4).join(' '), /car/);
 });
 
+test('for every part of a clip the app knows who can be seen in it', () => {
+  const seen = (things, { from, to, ...more } = {}) => whoIsIn({ kit: YOURS }, scene(things, { view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 5, ...more }), { from, to }).map((w) => `${w.name} ${w.seen}`);
+  const stays = { asset: 'wren', keys: [at(0, 0, 4)] };
+  assert.deepEqual(seen([stays, { asset: 'can', tall: 0.36, keys: [at(0, 0.9, 2.6)] }]), ['Wren 22222222222', 'Petrol can 22222222222']);
+  // Whoever comes, goes, is far away, too close, or was never there.
+  const [comes] = seen([{ asset: 'wren', keys: [at(0, -6, 4), at(5, 0, 4)] }]);
+  assert.match(comes, /^Wren 0+1*2+$/);
+  const [part] = seen([{ asset: 'wren', keys: [at(0, -6, 4), at(5, 0, 4)] }], { from: 4, to: 5 });
+  assert.equal(part, 'Wren 22222222222', 'only the seconds that this clip shows');
+  assert.match(seen([{ asset: 'wren', keys: [at(0, 0, 4), at(4, 5, 4)] }])[0], /^Wren 2+1*0+$/);
+  assert.match(seen([{ asset: 'wren', keys: [at(0, 0, 30)] }])[0], /^Wren 1{11}$/, 'so small that nobody can say for sure');
+  assert.match(seen([{ asset: 'wren', keys: [at(0, 0, 0.7)] }])[0], /^Wren 1{11}$/, 'only a part of them is in the picture');
+  assert.match(seen([{ ...stays, from: 2.5 }])[0], /^Wren 0{4,5}1?2+$/);
+  assert.deepEqual(seen([{ asset: 'wren', keys: [at(0, 9, 4)] }]), []);
+  // Somebody stands right in front of somebody else, and a van hides both.
+  const two = [stays, { asset: 'wren', tall: 1.7, keys: [at(0, 0.05, 2.5)] }];
+  assert.deepEqual(seen(two), ['Wren 11111111111', 'Wren 22222222222']);
+  assert.deepEqual(seen([stays, { asset: 'betsy', tall: 1.8, keys: [at(0, 0, 3)] }])[0], 'Wren 11111111111');
+  assert.deepEqual(seen([stays], { front: [{ asset: 'x', box: [0, 0.5, 1, 0.5], y: 0.9, file: 'fence.png' }] }).length, 1);
+  // The hand takes the can away, and what the viewer does with it is in there as well.
+  const gives = does([{ what: 'take', thing: 't0' }, { what: 'give', thing: 't0', to: 't2' }], BRINGS);
+  const mine = Object.fromEntries(whoIsIn({ kit: YOURS }, gives).map((w) => [w.name, w.seen]));
+  assert.match(mine['Petrol can'], /^2.*[01]$/, 'it is gone in the end');
+  assert.ok(mine.Wren.includes('2') && mine.Betsy.includes('2'));
+  // Out of the window of the own car, and while the door is in the way.
+  const out = does([{ what: 'out' }], [{ asset: 'wren', tall: 1.7, keys: [at(0, 0.2, 5)] }], { you: { does: [{ id: 'a1', what: 'out' }], car: { side: 'right' }, wait: 1.5 }, seconds: 8 });
+  const [{ seen: through }] = whoIsIn({ kit: YOURS }, out);
+  assert.ok(through[0] === '2' && !through.slice(3, 8).includes('2'), through);
+});
+
 test('the choices that only a picture can answer are never given to the writer, and no sentence is taken for them', () => {
   const { system } = sceneWriterPrompt({ idea: 'x', count: 2, seconds: 5 });
   assert.doesNotMatch(system, /same \(|told \(|over \(|seat \(|out \(|as in the picture|only what I describe/i);
@@ -283,6 +315,22 @@ test('one scene in three ways: the same first picture, the same length, and only
   assert.ok([b, c].every((p) => p.scenes.every((s) => !isStill(p, s))), 'nobody in it is real, so nothing is only zoomed');
   assert.ok(b.scenes[0].motion === '' && b.scenes[0].direct.body === 'closer' && b.scenes[0].direct.who === moss.profile);
   assert.deepEqual(b.uses.map((u) => [u.name, u.pictures.length]), [['Moss', 2], ['Post', 1]], 'two pictures of him are drawn out of his 3D file, to compare with');
+  // Of every clip the app knows who has to be there, so the video AI can't bring somebody in or lose somebody without being noticed.
+  for (const p of [b, c]) {
+    const known = p.scenes.map((s) => knownOf(p, s));
+    assert.deepEqual(known.map((k) => k.who.map((w) => `${w.type} ${w.name} ${w.seen}`)), Array(2).fill(['character Moss 22222222222', 'prop Post 22222222222']));
+    assert.ok(known.every((k) => fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', k.first)) && Math.abs(k.turns.light) < 25), JSON.stringify(known.map((k) => k.turns)));
+    const [first, second] = p.scenes.map((s) => expectedIn(p, s));
+    assert.deepEqual([first.people.map((x) => x.name), first.things, first.like.most, first.like.began, first.like.stay], [['Moss'], ['your Post'], 1, 1, [['Moss'], ['Moss'], ['Moss']]]);
+    assert.notEqual(first.like.first, second.like.first, 'each clip is compared with the picture that it should begin with');
+  }
+  // Gemma has seen that picture and three moments of each clip, and nobody is there twice.
+  const looks = tools.looked().flatMap((job) => job.looks);
+  assert.ok(looks.filter((l) => / first$/.test(l.id) && /whole-\w+-[01]\.png$/.test(l.pictures[0]) && l.asks.map((x) => x.id).join() === 'living,thing 0').length >= 4, looks.map((l) => l.id).join(', '));
+  assert.ok(rows.slice(1).every((v) => ['twice', 'stranger', 'gone'].every((f) => inspectionOf(v.inspection).report.findings[f].state === 'fine')));
+  // How often this comparison is right was never counted with the real Gemma, so the report claims nothing about it.
+  const shown = describeInspection(inspectionOf(rows[1].inspection)).groups.flatMap((g) => g.all).find((f) => f.id === 'twice');
+  assert.deepEqual([shown.like, shown.counted], [true, null]);
   const long = await Promise.all([a, b, c].map(async (p) => (await probe(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'exports', p.exports[0].file))).seconds));
   assert.ok(Math.max(...long) - Math.min(...long) < 0.25, `as long as each other: ${long}`);
   // Each has a report of its own, by the same rules.
@@ -294,4 +342,16 @@ test('one scene in three ways: the same first picture, the same length, and only
   const hidden = describeExperiment(id);
   assert.deepEqual([hidden.state, hidden.told, hidden.picked], ['done', false, null]);
   assert.ok(hidden.versions.every((v) => v.url));
+  // The page sends a video back whenever somebody changes something in it. What has nothing to do with who is there changes nothing.
+  const { body: page } = await call('GET', `/api/projects/${b.id}`);
+  const saved = async (change) => {
+    const scenes = structuredClone(page.scenes);
+    change(scenes[0]);
+    const { status, body } = await call('PUT', `/api/projects/${b.id}`, { ...page, scenes });
+    assert.equal(status, 200, JSON.stringify(body).slice(0, 200));
+    const p = getProject(b.id);
+    return p.scenes.map((s) => !!knownOf(p, s));
+  };
+  assert.deepEqual(await saved((s) => { s.title = 'Hello'; s.direct.then = 'smiles'; }), [true, true]);
+  assert.deepEqual(await saved((s) => { s.direct.body = 'turns'; }), [false, false], 'he may turn away and leave now, and nobody knows it');
 });

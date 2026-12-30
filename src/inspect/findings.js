@@ -9,7 +9,7 @@
 //   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
 //   wants   what a person would press for it in the review, see public/review-words.js
 import { inMegabytes } from '../bring.js';
-import { flickers } from '../checks.js';
+import { flickers, runsAway } from '../checks.js';
 import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
 import { readNumbers } from '../sight/index.js';
@@ -88,20 +88,21 @@ export function findingsIn(e, { story = null } = {}) {
   const inScenes = (id) => {
     const { tool = null, what = null, only = null, most = 1 } = MEASURED[id] ?? {};
     const byGemma = CHECKS[id].by === 'eyes';
+    const like = byGemma && looked.some((s) => s.eyes.like); // compared with the picture that a clip began with, see countedFor
     const items = scenes.flatMap((s) => hintsIn(s).filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from + Math.min(h.at ?? 0, s.to - s.from), 100), scene: s.id, n: s.n, ...since(s, h), ...(h.by && { by: h.by }) })));
     const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => r.what === what)) : [];
     const known = told.filter((r) => r.state !== 'unsure');
     const of = byGemma && looked.length && looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
     if (items.length) {
       // Of two that found something, the one that was right more often in the tests says how sure it is.
-      const best = items.map((i) => ({ by: i.by ?? null, sure: sureOf(id, 'found', { by: i.by ?? null }) ?? 0.7 })).sort((x, y) => y.sure - x.sure)[0];
-      return { ...found(items, best.sure), ...(best.by && { by: 'ruler', counted: best.by }), ...(of && { how: of }) };
+      const best = items.map((i) => ({ by: i.by ?? null, sure: sureOf(id, 'found', { by: i.by ?? null, like }) ?? 0.7 })).sort((x, y) => y.sure - x.sure)[0];
+      return { ...found(items, best.sure), ...(best.by ? { by: 'ruler', counted: best.by } : like && { like }), ...(of && { how: of }) };
     }
     if (known.length) {
-      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine') ?? 0 : 0));
+      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine', { like }) ?? 0 : 0));
       return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
     }
-    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    if (byGemma) return looked.length ? { ...fine(sureOf(id, 'fine', { like }) ?? 0.6, of), ...(like && { like }) } : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
     if (e.town || e.own || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
     if (hasTool(tool)) return open(told.length ? told[0].text : 'It was not measured in this video yet.');
     return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
@@ -143,7 +144,7 @@ export function findingsIn(e, { story = null } = {}) {
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
   // A scene of somebody's own files has one light from its beginning to its end. What changes there is where the viewer looks.
   const lit = (s) => !!e.own && s.measured?.moments > 0;
-  const drifts = scenes.filter((s) => s.seen && !s.still && !lit(s) && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
+  const drifts = scenes.filter((s) => s.seen?.drift && !s.still && !lit(s) && runsAway(s.seen, s.turns)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
     && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));
   answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : scenes.every(lit) ? fine(0.95, 'Every scene has one light, which is worked out from its background.') : fine(0.8)) : open('This needs the single scenes of the video.');

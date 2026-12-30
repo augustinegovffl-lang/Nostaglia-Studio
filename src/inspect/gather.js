@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measure } from '../checks.js';
+import { knownOf } from '../expected.js';
 import { output, quiet } from '../film.js';
 import { narratorPython } from '../local.js';
 import { currentClip, currentPicture, currentSpeech, hasWords, isStill } from '../media.js';
@@ -76,6 +77,8 @@ export function plannedFor(project, film) {
       return {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
         file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, sight: shown?.sight ?? null, ...(shown !== picture && (picture?.eyes || picture?.sight) && { began: { hints: [], ...picture.eyes, sight: picture.sight ?? null } }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
+        // How the light changes in it because the camera looks somewhere else, see src/animate/knows.js.
+        ...(clip && { turns: knownOf(project, s)?.turns }),
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
         ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project) }),
       };
