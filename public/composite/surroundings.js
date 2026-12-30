@@ -732,7 +732,7 @@ export const AROUND_FRAGMENT = `
     vec2 u = g / r;
     bool outside = az < edge.x || az > edge.y;
     Seen s;
-    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = outside ? 1. : 0.; s.over = 0.; s.far = 0.; s.copy_ = 0.;
+    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = max(edge.x - az, az - edge.y); s.over = 0.; s.far = 0.; s.copy_ = 0.;
     if (outside) { elsewhere(az, s.a, s.much, s.hills, s.share); s.ahead = r * cos(az > 0. ? edge.y : edge.x); }
     // Nothing of the picture itself is seen where it begins further ahead. There, what is at its lower edge goes on straight: a path in the middle runs on
     // between the feet of the viewer, and behind them. The same where the picture ends before the horizon.
@@ -848,7 +848,7 @@ ${NEARER}${WIND}
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
       float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
-      if (many > 0) much = leafNearer(much, 1. - max(s.beyond, s.bare), vec3(g.x, 0., -g.y));
+      if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), vec3(g.x, 0., -g.y));
       g -= blown(g, much, light);
       light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
     } else if (wind.x > 0.) look = drifted(ray);
@@ -872,7 +872,7 @@ ${NEARER}${WIND}
         at = from + look * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
       }
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
-      float goneOn = max(clamp(s.beyond * (below ? 1. : 14.), 0., 1.), max(s.bare, clamp(s.over * 14., 0., 1.)));
+      float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
     }
