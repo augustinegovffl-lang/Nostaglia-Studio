@@ -3,6 +3,7 @@
 // exactly what they said yes to. Where they don't, that one scene gets the time, and is shown to them once more.
 //
 // This is asked for, and never just done: the voice that fits such a film uses credits of their own ElevenLabs plan. A free one never steps in here without a word.
+import { noteFor } from '../composite/how-said.js';
 import { canPerform, elevenStatus, seanHere } from '../elevenlabs.js';
 import { currentSpeech, hasWords, sayOf } from '../media.js';
 import { spokenOnly } from '../narration.js';
@@ -19,7 +20,8 @@ const wordsIn = (project) => project.scenes.filter(hasWords).map((s) => `${s.id}
 const isLeftOut = (project) => !project.options.voice && !!project.unsaid && project.unsaid === wordsIn(project);
 
 // Everything that is said in the film, for the page, or null when there are no words in it.
-//   lines    [{ scene, n, text, how, url, own, again }], in the order of the scenes. how: how it should sound, when somebody wrote that. url: the voice, or null as
+//   lines    [{ scene, n, text, how, url, own, again }], in the order of the scenes. how: how it should sound, as somebody wrote it, or as the story asks for as
+//            long as nobody has said it. url: the voice, or null as
 //            long as nobody has said it. own: it is a recording of theirs. again: how many credits it takes to say this one once more, without what somebody writes
 //            about how it should sound
 //   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words
@@ -35,13 +37,14 @@ export function linesOf(project) {
   const isOpen = (s) => !ownOf(project, s) && (!currentSpeech(project, s) || (plan && !!spare)); // spare: a free voice has only stepped in
   const open = isLeftOut(project) ? [] : spoken.filter(isOpen);
   const numberOf = (s) => project.scenes.indexOf(s) + 1;
+  const noted = (s) => (plan && open.includes(s) ? { ...s, say: noteFor(project, s) } : s); // what the voice is going to be told
   return {
     lines: spoken.map((s) => {
       const [own, said] = [ownOf(project, s), currentSpeech(project, s)];
-      return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(s), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
+      return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
     }),
     open: open.map(numberOf), by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
-    credits: plan ? inTens(lettersOf(spoken.filter((s) => !ownOf(project, s)), open)) : 0, left: plan ? status.credits?.left ?? null : null,
+    credits: plan ? inTens(lettersOf(spoken.filter((s) => !ownOf(project, s)).map(noted), open.map(noted))) : 0, left: plan ? status.credits?.left ?? null : null,
     why: plan && !canPerform() ? whyNot(status) : null, offline: status.onlyHere, other: plan && status.ready && !options.voice && !seanHere() && !isChosen(kindOf(project)),
   };
 }

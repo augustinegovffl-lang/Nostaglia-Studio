@@ -10,7 +10,7 @@ import { drawClip } from './draw.js';
 import { handingOver } from './ends.js';
 import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
-import { sayLines, tidyLines } from './takes.js';
+import { asked, sayLines, tidyLines } from './takes.js';
 import { inTodaysWords, movedItself, movesInTheEdit, ranAway } from './production/camera.js';
 import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
@@ -20,6 +20,7 @@ import { compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, 
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
+import { giveNotes } from './composite/how-said.js';
 import { giveTime } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
@@ -1021,6 +1022,8 @@ const howToAct = (project, run) => {
 async function giveTones(run, project) {
   const { options, scenes, toned } = project;
   const voice = voiceNow(project);
+  // In a film that somebody has a direction for, the moment of its story says how, see composite/how-said.js.
+  if (project.direction && isEleven(voice)) return change(run, (p) => giveNotes(p, p.scenes.filter((s) => needsSpeech(p, s) && !mediaOf(p, s.id).recording)));
   const made = scenes.some((s) => mediaOf(project, s.id).speech || mediaOf(project, s.id).clips.length);
   // What this voice has said already stays as it is, also in a version that was brought back.
   const spoken = isEleven(voice) ? project.voiceCredits && (toned === undefined || made) : made;
@@ -1048,7 +1051,7 @@ async function actLines(run, project) {
     fs.mkdirSync(dir, { recursive: true });
     const started = Date.now();
     const { credits, said } = await sayLines(lines, { ...howToAct(project, run), workDir: dir });
-    if (said.length) writeDown(project, { kind: 'voice', by: nameOf(project.options.voice), prompt: said.map((l) => `${l.say ? `[${l.say}] ` : ''}${l.text}`).join('\n'), credits, seconds: (Date.now() - started) / 1000 });
+    if (said.length) writeDown(project, { kind: 'voice', by: nameOf(project.options.voice), prompt: said.map(asked).join('\n'), credits, seconds: (Date.now() - started) / 1000 });
     tidyLines(dir, new Set(lines.map((l) => l.key)));
     return change(run, (p) => {
       if (credits) p.voiceCredits = (p.voiceCredits || 0) + credits;

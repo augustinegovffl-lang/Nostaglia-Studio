@@ -31,7 +31,15 @@ function inOrder({ text, pieces = [] }) {
     return all;
   }, []);
 }
-const direction = (say) => (say ? `[${say.replace(/[[\]]/g, '')}] ` : '');
+// What the voice gets for a line: the note about how to say it, right before the words. In "gentle, then warm" the second half is for what comes after the first
+// sentence, because a note counts for the words that follow it.
+const FIRST = /^(.*?[^.…\s](?:[!?]+|\.)["'”’)]*)\s+(\S.*)$/s; // three dots are no end of a sentence
+export function asked({ say = '', text }) {
+  const note = (how) => `[${how.replace(/[[\]]/g, '').trim()}] `;
+  const [, now, later] = /^(.+?),? (?:and )?then (.+)$/is.exec(say) ?? [];
+  const [, first, rest] = (later && FIRST.exec(text)) || [];
+  return rest ? `${note(now)}${first} ${note(later)}${rest}` : say ? note(say) + text : text;
+}
 
 // lines: all lines of the video in order, [{ text, say, pieces, file, notes }], with pieces from delivery.js. Saves the sound of every
 // line that is missing in its file, and { seconds, words, rest, db, pace } in its notes. voice: { id, name }. pace: words a second it
@@ -51,7 +59,7 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
   const letters = take.replace(/mp3$/, 'json');
   if (units.length) {
     // The take is kept until it is cut, so when only the cutting goes wrong it isn't paid for twice.
-    if (!isKept({ file: take, notes: letters })) await perform(units.map((u) => direction(u.say) + u.text).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively, notes: letters });
+    if (!isKept({ file: take, notes: letters })) await perform(units.map(asked).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively, notes: letters });
     const made = JSON.parse(fs.readFileSync(letters, 'utf8'));
     credits = made.credits ?? 0; // also for one that was asked for before, and is only cut now
     const texts = units.map((u) => u.text);
