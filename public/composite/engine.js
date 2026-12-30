@@ -10,7 +10,8 @@ import { eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
-import { clamp, cropOf, eyesAt, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { eyesOf, isSomebody, isYou, leansAt, takenAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -68,12 +69,16 @@ const CARD_VERTEX = `
   uniform vec3 spot; // where it touches the ground
   uniform vec2 size, pivot; // metres of the whole picture, and which point of the picture touches the ground
   uniform float lean, flip, above, away, wide, deep;
+  uniform float yaw; // how far it is turned towards somebody at its side, around the point hold of the world
+  uniform mat3 tip; // and tipped for somebody who looks down at it
+  uniform vec3 hold;
   uniform vec2 falls; // where the shadow goes for each metre of height: to the right and towards the viewer
   uniform int use;
   varying vec4 seenAt;
   varying vec2 at; // in the picture
   varying float high; // metres above the ground
   varying vec2 on; // metres on the ground, beside the spot
+  vec3 around(vec3 w) { vec2 d = w.xz - hold.xz; float c = cos(yaw), s = sin(yaw); return vec3(hold.x + c * d.x + s * d.y, w.y, hold.z - s * d.x + c * d.y); }
   void main() {
     vec2 p = position.xy; // 0 to 1, from the top left
     vec3 w;
@@ -81,7 +86,7 @@ const CARD_VERTEX = `
       on = vec2(mix(-wide, wide, p.x), mix(-deep, deep, p.y));
       at = pivot;
       high = 0.;
-      w = spot + vec3(on.x, 0., on.y);
+      w = around(spot + vec3(on.x, 0., on.y));
     } else {
       vec2 q = vec2((p.x - pivot.x) * size.x * flip, (pivot.y - p.y) * size.y);
       float c = cos(lean), s = sin(lean);
@@ -89,8 +94,9 @@ const CARD_VERTEX = `
       at = p;
       high = q.y + above;
       on = vec2(q.x, 0.);
-      if (use == ${SHADE}) w = spot + vec3(q.x + falls.x * high, 0., falls.y * high);
-      else w = spot + vec3(q.x, use == ${MIRROR} ? -high : high, 0.);
+      w = around(spot + vec3(q.x, use == ${SHADE} ? 0. : use == ${MIRROR} ? -high : high, 0.));
+      if (use == ${SHADE}) w += vec3(falls.x * high, 0., falls.y * high);
+      if (use == ${CARD}) w = hold + tip * (w - hold);
     }
     seenAt = base * vec4(w, 1.);
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
@@ -461,7 +467,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   function cardOf(thing) {
     if (cards.has(thing.id)) return cards.get(thing.id);
     const own = {
-      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() },
+      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() },
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
       wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) },
       eyes: { value: null }, eyeSize: { value: V2(0, 1) }, ...Object.fromEntries(['eyeSpot', 'eyeBox', 'eyeIris', 'eyeLid'].map((k) => [k, { value: Array.from({ length: MOST_EYES }, () => V4(0, 0, 0, 0)) }])), eyeMore: { value: Array.from({ length: MOST_EYES }, () => V3()) },
@@ -533,8 +539,14 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (models.length && !figures) figures = figuresIn({ renderer, scene, shared });
     for (const thing of models) await figures.bring(thing, next.assets[thing.asset]);
     figures?.keepOnly(new Set(models.map((t) => t.id)));
+    // The viewer's own body, when they are in the scene themselves. It is as tall as the eyes were high when the background was seen.
+    if (isYou(next)) {
+      figures ??= figuresIn({ renderer, scene, shared });
+      if (figures.body?.tall !== next.you.tall) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
+    } else figures?.wear(null);
     // Edges of 3D shapes are drawn four times as fine. Flat pictures have their soft edge already.
-    if (one.samples !== (models.length ? 4 : 0)) { one.dispose(); one = target(models.length ? 4 : 0); }
+    const fine = models.length || isYou(next) ? 4 : 0;
+    if (one.samples !== fine) { one.dispose(); one = target(fine); }
     plan = next;
   }
   // A plan in which only numbers have changed.
@@ -575,7 +587,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // Where it is in the picture, [x, y, w, h] from 0 to 1. For the light that is where it would be in the background as it was painted, and with eyes
   // where it is seen now.
   function boxOf(thing, t, eyes = null) {
-    const where = thingAt(thing, t);
+    const where = whereOf(plan, thing, t);
     const had = loaded.get(thing.asset);
     const aspect = width / height;
     const { view } = plan;
@@ -595,7 +607,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   // The same for the frame around it: a 3D figure is as large as it is in the pose that was drawn last.
   function frameOf(thing, t) {
-    const eyes = eyesAt(plan.camera, t, plan.seconds);
+    const eyes = eyesOf(plan, t);
     const points = loaded.get(thing.asset)?.model ? figures?.outline(thing.id) : null;
     if (!points?.length) return boxOf(thing, t, eyes);
     const seen = points.map(({ x, y, z }) => toPictureFrom(plan.view, eyes, { side: x, above: y, far: -z }, width / height));
@@ -617,7 +629,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld(true);
     base.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const e = eyesAt(plan.camera, t, plan.seconds);
+    const e = eyesOf(plan, t);
     if (Object.values(e).some(Boolean)) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
@@ -626,8 +638,11 @@ export async function createComposition(canvas, { width, height, clear = false }
     ground.visible = backdrop.visible = only !== 'things';
     show(back, backAt(t));
 
+    // The viewer's own body first: what a hand holds is where the hand is.
+    const self = isYou(plan) && figures?.body ? youOf(plan).body(t) : null;
+    if (self) figures.body.set(self, youOf(plan).you);
     const sun = sunOf(light);
-    const rank = [...plan.things.map((x) => ({ id: x.id, far: thingAt(x, t).far })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far }))].sort((a, b) => b.far - a.far);
+    const rank = [...plan.things.map((x) => ({ id: x.id, far: whereNow(x, t).far - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z }))].sort((a, b) => b.far - a.far);
     const orderOf = (id) => rank.findIndex((x) => x.id === id);
     for (const [id, p] of pieces) {
       p.mesh.visible = only !== 'place' && only !== 'things';
@@ -638,7 +653,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const thing of plan.things) {
       const had = loaded.get(thing.asset);
       if (!had) continue;
-      const where = thingAt(thing, t);
+      const where = whereNow(thing, t);
       const order = orderOf(thing.id);
       const shines = lightAt(back.facts.light, view, boxOf(thing, t), { much: thing.look?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (thing.look?.bright ?? 0), warm: (light.warm ?? 0) + (thing.look?.warm ?? 0) });
       if (had.model) { solid.push({ thing, where, order, shines }); continue; }
@@ -654,6 +669,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.lean.value = -((thing.lean ?? 0) + swayAt(thing, t)) * RAD;
       u.flip.value = thing.turn ? -1 : 1;
       u.above.value = where.above;
+      tipping(u, t, isSomebody(plan.assets[thing.asset]) ? { ...where, who: true } : where, e, view, self?.walk);
       u.tall.value = where.tall;
       u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep);
       const wide = Math.max(pivot[0], 1 - pivot[0]) * size[0] + 0.12 * where.tall;
@@ -690,7 +706,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     if (!figures) return;
     figures.lightFrom(JSON.stringify([back.facts.key, view, light.much]), back.facts.light, view, light.much ?? 0.65);
-    figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    const mine = self && { state: self, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
+    figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
@@ -706,6 +723,31 @@ export async function createComposition(canvas, { width, height, clear = false }
       ground.visible = backdrop.visible = only !== 'things';
       puddle.material.uniforms.from.value = glass.texture;
     });
+  }
+  // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand.
+  function whereNow(thing, t) {
+    const where = whereOf(plan, thing, t);
+    const held = where.held && figures?.body?.now?.t === t ? figures.body.held(thing.id) : null;
+    if (!held) return where;
+    const { hold } = held;
+    const now = { ...where, side: held.at.x - hold.grip.side, above: held.at.y - hold.grip.above, far: -held.at.z, grip: held.at, hold };
+    if (hold.facing === undefined) return now;
+    // A 3D thing turns with the hand, and back only when nobody has it any more.
+    const own = hold.stood.facing ?? facingAt(thing, t);
+    return { ...now, facing: own + (hold.facing - youOf(plan).body(t).walk.turn / RAD - own) * takenAt(hold, t)[0] };
+  }
+  // Somebody at the side turns to a viewer who walks around, and what is small leans back for one who looks down at it, see you.js: on the ground around
+  // the spot where it stands, and in the hand around what the hand holds.
+  function tipping(u, t, where, e, { eye }, walk) {
+    u.tip.value.identity();
+    u.yaw.value = 0;
+    u.hold.value.copy(u.spot.value);
+    if (!walk) return;
+    const { turn, lean } = leansAt(where, t, [e.x, eye + e.y, -e.z], walk);
+    if (!turn && !lean) return;
+    u.hold.value.copy(where.grip ?? V3(where.side, where.above, -where.far));
+    u.yaw.value = -turn;
+    if (lean) u.tip.value.setFromMatrix4(new THREE.Matrix4().makeRotationAxis(V3(Math.cos(turn), 0, Math.sin(turn)), -lean));
   }
   // A card that hangs or stands loosely may sway a little as a whole. That is all a single flat picture can do by itself.
   function swayAt(thing, t) { const s = thing.sway; return s ? s.much * (0.7 * Math.sin((t * 2 * Math.PI) / s.every) + 0.3 * Math.sin((t * 2 * Math.PI) / (s.every * 0.43) + 1)) : 0; }
@@ -771,7 +813,7 @@ export async function createComposition(canvas, { width, height, clear = false }
 
   // The thing at a point of the picture, the nearest one first. x, y: from 0 to 1.
   function pick(x, y, t) {
-    const found = plan.things.map((thing) => ({ thing, where: thingAt(thing, t), box: frameOf(thing, t) })).filter(({ where, box: [bx, by, bw, bh] }) => where.seen > 0 && x >= bx && y >= by && x <= bx + bw && y <= by + bh)
+    const found = plan.things.map((thing) => ({ thing, where: whereOf(plan, thing, t), box: frameOf(thing, t) })).filter(({ where, box: [bx, by, bw, bh] }) => where.seen > 0 && x >= bx && y >= by && x <= bx + bw && y <= by + bh)
       .sort((a, b) => a.where.far - b.where.far);
     const hit = found.find(({ thing, box: [bx, by, bw, bh] }) => {
       const { alpha } = loaded.get(thing.asset) ?? {};
@@ -806,9 +848,10 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   return {
     canvas, lay, set, ready, draw, pick, resize, close,
+    get body() { return figures?.body ?? null; }, // the viewer's own, when they are in the scene themselves
     boxOf: (id, t) => { const thing = plan?.things.find((x) => x.id === id); return thing && loaded.has(thing.asset) ? frameOf(thing, t) : null; },
-    groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesAt(plan.camera, t, plan.seconds), x, y, width / height),
-    footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesAt(plan.camera, t, plan.seconds), { ...thingAt(thing, t), above: 0 }, width / height); },
+    groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, width / height),
+    footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, width / height); },
     figureOf: (id) => figures?.of(id) ?? null, // a 3D figure itself, with what it can do in info
     guess: (view) => guessLight(back.facts.light, view),
     get horizon() { return back.facts?.horizon ?? null; },

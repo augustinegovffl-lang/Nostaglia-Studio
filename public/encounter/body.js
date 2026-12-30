@@ -2,6 +2,7 @@
 // It is a real body in the world. It has a place on the ground, it throws a shadow, and an arm that isn't in the picture is still there.
 import * as THREE from 'three';
 import { Hand, HANDS, mixPose } from './hand.js';
+import { BODY as MEASURES, postureOf } from './posture.js';
 import { clamp, drift, ease, mix } from './walk.js';
 
 const RAD = Math.PI / 180;
@@ -310,11 +311,12 @@ const UPPER = 0.292;
 const FORE = 0.262;
 const THIGH = 0.452;
 const SHIN = 0.446;
-export const BODY = { tall: 1.76, eye: 1.645, shoulder: 1.425, hip: 0.945, arm: UPPER + FORE };
+export const BODY = { ...MEASURES, arm: UPPER + FORE };
 const FIST = [-0.034, -0.083, -0.002]; // the middle of what a closed right hand holds, from its wrist, in the hand's own space
 
 export class Viewer {
-  constructor(scene, { sleeve = '#4d4f38', jeans = '#46587a', shoes, tone, tall = BODY.tall, brisk = 0.5 } = {}) {
+  // plain: without the drawn seams, for cloth out of a picture, which has its own.
+  constructor(scene, { sleeve = '#4d4f38', jeans = '#46587a', shoes, tone, tall = BODY.tall, brisk = 0.5, plain = false } = {}) {
     this.size = tall / BODY.tall;
     this.brisk = brisk;
     this.object = new THREE.Group();
@@ -333,7 +335,7 @@ export class Viewer {
           return [(r + cuff) * 1.04, (r + cuff) * 0.96];
         },
         folds: (u) => (u > 0.94 ? 0.0008 : 0.0035 + 0.007 * around(u, 0.53, 0.12) + 0.006 * around(u, 0.86, 0.09)),
-        seam: (u, a) => (Math.abs(u - 0.944) < 0.004 || Math.abs(u - 0.992) < 0.003 ? 0.62 : Math.abs(a - 4.2) < 0.05 ? 0.8 : 1),
+        seam: plain ? null : (u, a) => (Math.abs(u - 0.944) < 0.004 || Math.abs(u - 0.992) < 0.003 ? 0.62 : Math.abs(a - 4.2) < 0.05 ? 0.8 : 1),
       });
     this.arms = { right: arm(3), left: arm(8) };
     const leg = (seed) =>
@@ -350,7 +352,7 @@ export class Viewer {
         },
         folds: (u) => (u > 0.985 ? 0.001 : 0.003 + 0.007 * around(u, 0.53, 0.07) + 0.0095 * around(u, 0.93, 0.07) + 0.005 * around(u, 0.05, 0.08)),
         // worn lighter over the thigh and the knee, a darker seam down the side
-        seam: (u, a) => (1 + 0.42 * Math.max(0, Math.sin(a + Math.PI)) * (around(u, 0.3, 0.17) * 0.8 + around(u, 0.54, 0.07))) * (Math.abs(((a + 0.05) % Math.PI) - 0.05) < 0.045 ? 0.7 : 1),
+        seam: plain ? null : (u, a) => (1 + 0.42 * Math.max(0, Math.sin(a + Math.PI)) * (around(u, 0.3, 0.17) * 0.8 + around(u, 0.54, 0.07))) * (Math.abs(((a + 0.05) % Math.PI) - 0.05) < 0.045 ? 0.7 : 1),
       });
     this.legs = { right: leg(5), left: leg(11) };
     this.shoes = { right: shoe(true, shoes), left: shoe(false, shoes) };
@@ -416,10 +418,8 @@ export class Viewer {
     const front = V(sin, 0, -cos);
     // The hips follow the ground slowly, not every stone.
     const land = (ground(walk.x, walk.z) * 2 + ground(walk.x + front.x * 0.4, walk.z + front.z * 0.4) + ground(walk.x - front.x * 0.4, walk.z - front.z * 0.4)) / 4;
-    const middle = V(walk.x, land + walk.bob - crouch * 0.42 * s, walk.z).addScaledVector(side, walk.sway).addScaledVector(front, (walk.settle || 0) * 0.55);
-    const down = clamp(-look.pitch - 0.25, 0, 1.2);
-    const bow = (2.5 + 2.2 * clamp(walk.speed / 1.3) + down * 5 + crouch * 34 + lean + (walk.settle || 0) * 90) * RAD; // looking down bends the back a little
-    const trunk = new THREE.Matrix4().makeBasis(side, V(0, 1, 0), front.clone().negate()).setPosition(middle);
+    const { middle, bow, eye, yaw, pitch, roll } = postureOf({ walk, look, crouch, lean, land, size: s });
+    const trunk = new THREE.Matrix4().makeBasis(side, V(0, 1, 0), front.clone().negate()).setPosition(...middle);
     const body = trunk
       .clone()
       .multiply(new THREE.Matrix4().makeTranslation(0, BODY.hip * s, 0))
@@ -428,13 +428,8 @@ export class Viewer {
       .multiply(new THREE.Matrix4().makeRotationZ(-walk.roll * 1.6))
       .multiply(new THREE.Matrix4().makeTranslation(0, -BODY.hip * s, 0));
     this.trunk.matrix.copy(body).scale(V(s, s, s));
-    // The head sits on the neck and turns around it, so looking down also moves the eyes forward and down.
-    const neck = V(0, 1.5 * s, -0.012 * s).applyMatrix4(body);
-    const yaw = look.yaw + walk.yaw;
-    const pitch = look.pitch + walk.nod;
-    const head = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * 0.72, -yaw, 0, 'YXZ'));
-    this.eye = V(0, 0.145 * s, -0.092 * s).applyMatrix4(head).add(neck);
-    this.gaze = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, -yaw, walk.roll, 'YXZ'));
+    this.eye = V(...eye);
+    this.gaze = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, -yaw, roll, 'YXZ'));
 
     for (const name of ['right', 'left']) {
       const out = name === 'right' ? 1 : -1;
