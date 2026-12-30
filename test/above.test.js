@@ -106,6 +106,7 @@ test('grass and earth are told apart by the colours of the first painting, also 
   near(sum / meadow.points ** 2, 0, 0.02); assert.ok(much / meadow.points ** 2 > 0.12, `only ${much / meadow.points ** 2}`);
 });
 test('who looks ahead has no ground from above', () => { assert.equal(cut({ ...MEADOW, pitch: -20 }, true), null); });
+test('a painting that is only there for its own spot gives no ground to the others', () => { assert.equal(cut({ ...MEADOW, above: false }, true), null); });
 test('a kind of ground gets the square of its own colour, or none', () => {
   const [grass, earth] = [{ hue: -0.2 }, { hue: -1.25 }];
   assert.equal(squareFor([0.016, 0.014, 0.004], [null, earth, grass]), grass);
