@@ -185,6 +185,16 @@ test('what is left of a crash is ended when the app is opened again, and nothing
   other.kill();
 });
 
+test('a lock that was left when the Mac went out in the middle of a drawing holds nothing up', async () => {
+  await browsers('draws');
+  await wait(1700); // the folder of the one before is gone by then
+  const own = path.join(process.env.NOSTALGIA_DATA_DIR, 'drawer', 'draws');
+  fs.mkdirSync(own, { recursive: true });
+  fs.symlinkSync('this-mac-on-another-network-4711', path.join(own, 'SingletonLock')); // it leads nowhere, as in Chrome
+  await film();
+  assert.deepEqual([all(), known().draws.ok], [['draws'], true], 'it was opened once, and drew');
+});
+
 test('nobody else can speak for it, and the script for Safari\'s engine can be read', async () => {
   const said = await (await fetch(`${base}/api/draw/hello?drawer=wrong`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chip: 'x' }) })).json();
   assert.equal(said.open, false);
