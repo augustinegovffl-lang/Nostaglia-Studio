@@ -112,10 +112,10 @@ test('A scene that the video AI doesn\'t follow stays as the app has drawn it, a
   assert.ok(events.some((e) => /didn't follow scene 2 in 3 tries/.test(e.text)));
   assert.deepEqual(filmRows(project(), scene(2).id), []);
 
-  // Somebody moves something in the first scene. It needs their yes again, and nothing that was filmed of it fits any more.
+  // Somebody moves something in the first scene. Nothing that was filmed of it fits any more, and all of it begins with their yes to the opening picture.
   const { scenes } = project();
   scenes[0].composite.things[1].keys[0].side += 0.1;
   await ok('PUT', `/api/projects/${id}`, { scenes });
   const now = await pilot();
-  assert.deepEqual([now.film.scenes[0].state, now.film.next.does, now.film.films.scenes[0].state], ['changed', 'make', null]);
+  assert.deepEqual([now.film.scenes[0].state, now.film.films.scenes[0].state, now.film.next, now.film.why], ['changed', null, null, 'First it needs your yes to the opening picture.']);
 });
