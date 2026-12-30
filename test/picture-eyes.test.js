@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { alike, anyEye, drawEyes, sideEye, truthOf } from './eye-shapes.js';
+import { alike, anyEye, drawEyes, sideEye, smallEye, truthOf } from './eye-shapes.js';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
@@ -50,17 +50,24 @@ test('one click on the pupil is enough: eyes of all sorts are found, with their 
   assert.ok(wrong.length <= 2, `wrong: ${wrong}`);
 });
 
+// The opening is mostly the same, and the iris is where it should be and about as large.
+const isRight = (eye, pixels, truth, much) => !!eye && alike(eye, pixels, truth) > much && Math.hypot(eye.x * pixels.width - truth.x, eye.y * pixels.height - truth.y) < 0.45 * truth.r
+  && Math.abs(((eye.rx + eye.ry) * pixels.height) / (truth.r + truth.tall) - 1) < 0.35;
 test('in a face seen from the side the iris lies in a corner, and one click on it is enough there too', () => {
-  const wrong = [];
-  const some = Array.from({ length: 16 }, (_, i) => 2001 + i);
-  for (const n of some) {
+  const wrong = Array.from({ length: 16 }, (_, i) => 2001 + i).filter((n) => {
     const { scene, truth, click } = sideEye(n);
     const pixels = drawEyes(scene);
-    const eye = clickOn(pixels, ...click);
-    const right = eye && alike(eye, pixels, truth) > 0.8 && Math.hypot(eye.x * pixels.width - truth.x, eye.y * pixels.height - truth.y) < 0.45 * truth.r && Math.abs(((eye.rx + eye.ry) * pixels.height) / (truth.r + truth.tall) - 1) < 0.35;
-    if (!right) wrong.push(n);
-  }
-  assert.ok(wrong.length <= 3, `wrong: ${wrong}`);
+    return !isRight(clickOn(pixels, ...click), pixels, truth, 0.8);
+  });
+  assert.ok(wrong.length <= 2, `wrong: ${wrong}`);
+});
+
+test('in the picture of a whole body such an eye is only some points wide, and it is found as well', () => {
+  const wrong = (list) => list.filter(([n, a]) => { const { pixels, truth, click } = smallEye(n, a); return !isRight(clickOn(pixels, ...click), pixels, truth, 0.75); }).map(([n]) => n);
+  const some = wrong(Array.from({ length: 12 }, (_, i) => [2001 + i, [13.5, 11, 17, 22][i % 4]]));
+  assert.ok(some.length <= 2, `wrong: ${some}`);
+  // A dark pupil in a blue or a grey iris, right beside the outline: the iris is meant, and not the pupil in it. Around a third one no white was found at first.
+  assert.deepEqual(wrong([[186, 17], [167, 22], [5, 11], [126, 17]]), []);
 });
 
 test('sleepy eyes: the lid cuts the iris, and the line goes on behind it', () => {
