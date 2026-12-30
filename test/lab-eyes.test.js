@@ -147,15 +147,20 @@ test('How fast a vehicle drives away along the road, in real seconds, and the qu
 });
 
 test('What would look the same in every version is not offered', () => {
-  // Whoever goes to pick something up has a pace of their own there, whatever stands in the list.
+  // The way to what somebody picks up is walked slower and faster too.
   const film = filmOf({ does: [{ what: 'take', thing: 't1' }, { what: 'wait', seconds: 1 }] });
   assert.ok(youOf(film).walks.length, 'they go there');
   const all = versionsOf('steps', film);
+  assert.equal(all.length, 3);
   for (const { p, label } of all.slice(1)) assert.notDeepEqual(youOf(p), youOf(film), label);
-  if (all.length < 2) assert.equal(whyNotVary('steps', film), 'It would look the same in every version here.');
-  const same = structuredClone(film);
-  same.scenes[0].composite.you.does[0].glance = false; // it stands in the list, but on such a short way they never look down anyway
-  assert.deepEqual(differences(film, same), []);
+  const ahead = (from) => { const p = structuredClone(from); p.scenes[0].composite.you.does[0].glance = false; return p; };
+  assert.deepEqual(differences(film, ahead(film)), ['the movement']);
+  // On a short way they never look down anyway, so nothing changes, although it stands in the list.
+  const short = structuredClone(film);
+  short.scenes[0].composite.things[0].keys[0].far = 2;
+  assert.ok(youOf(short).walks.length, 'they go there as well');
+  assert.deepEqual(differences(short, ahead(short)), []);
+  assert.equal(whyNotVary('gaze', short), 'The way is so short that you look at where you go all the time.');
 });
 
 test('How much of the light of the place lies on everybody, and what can\'t be compared', () => {
