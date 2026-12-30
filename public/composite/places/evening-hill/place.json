@@ -24,7 +24,8 @@
     {"file": "nearer-fill.webp", "x": -1.25, "y": 0, "z": 8.9, "yaw": -20, "pitch": -48, "fov": 84, "width": 1232, "height": 2156, "above": false},
     {"file": "nearer-back.webp", "x": 1.8, "y": 0, "z": 4.8, "yaw": -18, "pitch": -45, "fov": 84, "width": 1232, "height": 2156, "above": false},
     {"file": "nearer-glance.webp", "x": -0.84, "y": 0, "z": 6.39, "yaw": 2, "pitch": -46, "fov": 84, "width": 1024, "height": 1792, "above": false},
-    {"file": "nearer-verge.webp", "x": -0.78, "y": 0, "z": 6.35, "yaw": 42, "pitch": -42, "fov": 84, "width": 1024, "height": 1792, "above": false}
+    {"file": "nearer-verge.webp", "x": -0.78, "y": 0, "z": 6.35, "yaw": 42, "pitch": -42, "fov": 84, "width": 1024, "height": 1792, "above": false},
+    {"file": "nearer-rise.webp", "x": 2.02, "y": 0, "z": 4.84, "yaw": 24, "pitch": -38, "fov": 80, "width": 1232, "height": 2156, "above": false}
   ],
   "stands": [
     {"file": "hedge.webp", "side": 5.51, "far": 8.45, "low": -0.48, "wide": 3.13, "tall": 4.07}
