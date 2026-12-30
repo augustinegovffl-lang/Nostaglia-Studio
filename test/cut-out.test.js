@@ -146,6 +146,33 @@ test('a drawing on plain grey: the gap goes by itself, and small white places su
   }
 });
 
+// A can on white with a white label, and a handle: a bar on two posts with a gap below it. wide: how wide the handle is, in parts of the can.
+const canAt = (wide) => (x, y) => {
+  const [cx, half] = [180, 80];
+  const bar = half * wide;
+  const body = Math.abs(x - cx) < half && y > 150 && y < 420;
+  const handle = Math.abs(x - cx) < bar && y > 70 && y < 151 && !(Math.abs(x - cx) < bar - 18 && y > 90);
+  const label = Math.abs(x - cx) < 45 && y > 230 && y < 330;
+  return (body || handle) && !label ? [170, 30, 34] : [255, 255, 255];
+};
+test('the gap under a handle goes by itself, a white label stays, and nobody loses an eye by that', { skip }, async () => {
+  const plain = (at) => { const out = Buffer.alloc(W * H * 3); for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) out.set(at(x + 0.5, y + 0.5), (y * W + x) * 3); return out; };
+  const solid = (pixels, x, y) => pixels[(y * W + x) * 4 + 3];
+  const file = save('can.png', [plain(canAt(0.6))]);
+  const can = await cut(await bring(file, 'prop'));
+  let pixels = await shown(can.asset);
+  assert.deepEqual([solid(pixels, 180, 120), solid(pixels, 180, 280), solid(pixels, 180, 80), solid(pixels, 120, 400)], [0, 255, 255, 255], 'the gap, the label, the handle and the can');
+  assert.equal(can.asset.cut.holes.length, 1, 'the label is named, in case it is a gap after all');
+  // The same picture could be somebody with a white eye up there. That is never taken away without being asked.
+  const figure = await cut(await bring(file));
+  assert.equal(solid(await shown(figure.asset), 180, 120), 255);
+  assert.equal(figure.asset.cut.holes.length, 2);
+  // A white field that goes on as wide as the can is no handle for sure, so it stays, and is named.
+  const jar = await cut(await bring(save('jar.png', [plain(canAt(1))]), 'prop'));
+  assert.equal(solid(await shown(jar.asset), 180, 120), 255);
+  assert.equal(jar.asset.cut.holes.length, 2);
+});
+
 test('every step can be taken back, and the whole picture can come back', { skip }, async () => {
   const one = await bring(save('steps.png', [drawn(WHITE)]));
   const first = (await cut(one)).asset;
