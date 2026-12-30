@@ -21,8 +21,22 @@ export function canIn(file, n, { width, height }) {
   return { x: sx / many / width, y: sy / many / height, many };
 }
 
-// comfy: the stand-in for ComfyUI, see fake-ai.js. Gives { noPython, asked, addonFile, pretend, choose }. asked: what the video AI was shown. comfy.astray: how
-// often in a row it films something else entirely.
+// How bright a picture of a clip is on average, in red, green and blue.
+export function lightOf(file, n) {
+  const raw = spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-i', file, '-vf', `select='eq(n\\,${n})',scale=flags=accurate_rnd+full_chroma_int,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 28 }).stdout;
+  const sum = [0, 0, 0];
+  for (let i = 0; i < raw.length; i += 1) sum[i % 3] += raw[i];
+  return sum.map((v) => v / (raw.length / 3));
+}
+// How far the colours of a film are from each other, of 255, when somebody goes by what it says about them, and when somebody takes every film for one in the
+// older system, as the library did until its version 16 with which the video AI reads what it is shown.
+export function readTwice(file) {
+  const [says, older] = ['', 'in_color_matrix=bt601:'].map((as) => spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-i', file, '-vf', `scale=36:64:${as}flags=area+accurate_rnd+full_chroma_int,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 }).stdout);
+  return says.reduce((most, v, i) => Math.max(most, Math.abs(v - older[i])), 0);
+}
+
+// comfy: the stand-in for ComfyUI, see fake-ai.js. Gives { noPython, asked, addonFile, pretend, choose }. asked: what the video AI was shown, and in twice how
+// far apart its colours are, see above. comfy.astray: how often in a row it films something else entirely.
 export async function filming(comfy) {
   const { ADDONS, addonFile } = await import('../src/encounter/addons.js');
   const { dataDir, writeJson } = await import('../src/storage.js');
@@ -34,7 +48,7 @@ export async function filming(comfy) {
   comfy.film = (inputs, target) => {
     const plan = JSON.parse(inputs.plan);
     const [w, h] = [inputs.width, inputs.height];
-    asked.push({ ...plan, prompt: inputs.prompt, frames: inputs.num_frames, width: w, height: h });
+    asked.push({ ...plan, prompt: inputs.prompt, frames: inputs.num_frames, width: w, height: h, twice: readTwice(plan.guides[0][0]) });
     if (comfy.astray) { comfy.astray -= 1; ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${w}x${h}:r=24`, '-frames:v', String(inputs.num_frames), '-pix_fmt', 'yuv420p', target); return true; }
     const bright = ['r', 'g', 'b'].map((c) => `${c}='min(val*1.12,255)'`).join(':');
     const [wide, high] = [w, h].map((x) => Math.round(x * FAR.grows));

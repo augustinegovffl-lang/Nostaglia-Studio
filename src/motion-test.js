@@ -9,7 +9,7 @@
 // their originals. Afterwards every film is measured like the reference, so nobody has to guess what was followed.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLLOWS, lay, needLaying, UNDER } from './animate/laid.js';
+import { cutOf, FOLLOWS, lay, needLaying, UNDER } from './animate/laid.js';
 import { measure, clipProblems } from './checks.js';
 import { canFollow, clipGraph, CLIP_SIZES, followGraph, framesFor, uploadImage } from './comfy.js';
 import { ADDONS, addonFile, bringAddon, hasAddon, megabytes } from './encounter/addons.js';
@@ -230,7 +230,6 @@ async function guides(tell, check, project) {
     for (const [id, v] of Object.entries(t.versions)) if (VERSIONS[id].guide && !v.film) t.versions[id] = { tries: (v.tries ?? 1) + 1 }; // begun along another drawing
   });
 }
-const pieceOf = async (source, target, { from, to }, { width, height }) => execute(FFMPEG(), [...quiet, '-i', source, '-vf', `select='between(n\\,${from}\\,${to})',setpts=N/${FPS}/TB,scale=${width}:${height}:${EXACT}:in_color_matrix=bt709:out_color_matrix=bt709,format=yuv420p`, '-r', String(FPS), '-an', ...await videoCodec('master'), ...COLOUR_TAGS, target], { timeoutMs: 600000 });
 
 // tools: { generate, follows, check, step(words), patience } out of runs.js, which knows how the AI engine is started and stopped.
 // only: one version once more. bring: whether somebody said yes to fetching what is missing, by its size, on the page.
@@ -288,7 +287,7 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
         await fitPicture(at(over ? g.first : start.file), first, size);
         if (v.guide) {
           const [cut, end] = [temp('guide.mp4'), temp('end.mkv')];
-          await pieceOf(at(g[v.guide]), cut, piece, size);
+          await cutOf(at(g[v.guide]), cut, piece, size);
           if (before) await execute(FFMPEG(), [...quiet, '-i', at(before), '-vf', `select='gte(n\\,${97 - piece.carry})',setpts=N/${FPS}/TB`, '-r', String(FPS), '-an', '-c:v', 'ffv1', end]);
           await follows();
           const frames = piece.to - piece.from + 1;

@@ -77,6 +77,7 @@ test('The video AI is shown the place without the files of the person, and they 
   const inside = (b) => !!b && b[0] < 1 && b[1] < 1 && b[2] > 0 && b[3] > 0;
   assert.deepEqual([cart.at[0], can.at[0], last].map(inside), [true, false, true], 'the vehicle is seen first, and the can at the end');
   for (const { prompt } of asked) assert.doesNotMatch(prompt, /betsy|\bcart\b|\bcan\b|\bgas\b|vehicle|driver|nobody/i);
+  assert.ok(asked.every((x) => x.twice <= 2), `whoever reads the drawing, its colours are right: ${asked.map((x) => x.twice)}`);
   const drawn = pointsOf(await stillAt(project, (FRAMES - 1) / 24, path.join(dir, 'end.png'), { ...SIZE }));
   const is = canIn(drawn, last);
   assert.ok(is.many > 60, `the can in the drawing: ${is.many}`);

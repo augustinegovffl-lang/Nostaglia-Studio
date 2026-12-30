@@ -68,3 +68,36 @@ test('A file goes along with the film, and stays as it is while there is nothing
     if (n) assert.ok(Math.hypot(one.x - seen[n - 1].x, one.y - seen[n - 1].y) < 1.6, `picture ${n}: it jumps`);
   }
 });
+
+test('The film gets the light and the colours of the drawing up to the line between sky and ground, and its lines stay its own', { skip: noPython }, () => {
+  const LINE = 130; // the sky is above it
+  const place = (x, y) => (y < LINE ? [225, 90 + 0.2 * y, 60] : [1, 0.82, 0.4].map((v) => v * (18 + 26 * spots(x / 23, y / 17))));
+  // The film's sky is more orange. Its ground is a third darker, and browner from one picture to the next. And it has grass of its own.
+  const grass = (x, y) => (y < LINE ? 1 : 0.6 + 0.8 * spots(x / 1.9 + 90, y / 1.9));
+  const other = (n, y) => (y < LINE ? [1.03, 1.15, 0.85] : [0.8, 0.7 - 0.15 * (n / MANY), 0.75]);
+  const points = (n, x, y) => { const o = other(n, y); const g = grass(x, y); return place(x, y).map((v, c) => v * o[c] * g); };
+  const guide = film('drawn.mp4', (n, x, y) => [...place(x, y), 255], FINE);
+  const made = film('other.mp4', (n, x, y) => [...points(n, x, y), 255], FINE);
+  const layer = film('nothing.mov', () => [0, 0, 0, 0], ['-c:v', 'qtrle', '-pix_fmt', 'argb']);
+  const target = path.join(dir, 'coloured.mp4');
+  const job = { film: made, guide, lead: 0, base: made, pace: 24, layer, things: [], width: W, height: H, fps: 24, codec: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '4', '-pix_fmt', 'yuv420p'], target, ffmpeg: FFMPEG };
+  const done = spawnSync('python3', [LAY], { input: JSON.stringify(job), encoding: 'utf8' });
+  assert.equal(done.status, 0, done.stderr.slice(-600));
+  const said = JSON.parse(done.stdout.trim().split('\n').pop());
+  assert.ok(said.light[0] > said.light[1] && said.light[1] < 0.85, `what it says about the light: ${said.light}`);
+
+  const raw = (file) => spawnSync(FFMPEG, ['-v', 'error', '-i', file, '-vf', 'scale=flags=accurate_rnd+full_chroma_int,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 28 }).stdout;
+  const [drawn, before, now] = [guide, made, target].map(raw);
+  const mean = (all, n, x0, y0, c, wide = 27, high = 10) => { let sum = 0; for (let y = y0; y < y0 + high; y += 1) for (let x = x0; x < x0 + wide; x += 1) sum += all[((n * H + y) * W + x) * 3 + c]; return sum / (wide * high); };
+  const apart = (all, n) => { let most = 0; for (let y = 0; y + 10 <= H; y += 10) for (let x = 0; x + 27 <= W; x += 27) for (const c of [0, 1, 2]) most = Math.max(most, Math.abs(mean(all, n, x, y, c) - mean(drawn, n, x, y, c))); return most; };
+  // Right at the line a few points are of both, so a little more is allowed than the 2 of 255 that it is everywhere else.
+  for (const n of [0, 20, MANY - 1]) assert.ok(apart(now, n) < 6 && apart(before, n) > 10, `picture ${n}: ${apart(now, n).toFixed(1)} of 255 apart somewhere, and ${apart(before, n).toFixed(1)} before`);
+  // Its own grass is still there: how each point differs from those around it.
+  let [ab, aa, bb] = [0, 0, 0];
+  for (let y = LINE + 20; y < H - 4; y += 2) for (let x = 4; x < W - 4; x += 2) {
+    const own = (all) => all[((20 * H + y) * W + x) * 3] - mean(all, 20, x - 3, y - 3, 0, 7, 7);
+    const [a, b] = [own(before), own(now)];
+    ab += a * b; aa += a * a; bb += b * b;
+  }
+  assert.ok(ab / Math.sqrt(aa * bb) > 0.9 && bb > aa, `${ab / Math.sqrt(aa * bb)}, ${bb / aa}`);
+});
