@@ -768,7 +768,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     figures.lightFrom(JSON.stringify([back.facts.key, view, light.much]), back.facts.light, view, light.much ?? 0.65);
     const mine = self && { state: self, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine });
-    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);

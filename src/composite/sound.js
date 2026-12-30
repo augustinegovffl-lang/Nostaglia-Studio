@@ -69,7 +69,7 @@ async function ofFilm(file, { from, speed, loop }, seconds) {
 // voice: { file, at } what the viewer says in it. last: how long the last scene stays, when its words need longer than it.
 // Gives { file, seconds } or null when there is nothing to hear.
 export async function layScenes(project, scenes, target, { voice = null, last = 0 } = {}) {
-  const [loops, hits, ready] = [[], [], []];
+  const [loops, hits, ready, inside] = [[], [], [], []];
   let begins = 0;
   for (const scene of scenes) {
     const seconds = Math.max(scene.composite.seconds, scene === scenes.at(-1) ? last : 0);
@@ -81,13 +81,14 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
     }
     for (const h of s.hits) hits.push({ ...h, at: begins + h.at });
     for (const m of s.moving) ready.push({ sides: await goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) }), at: begins + m.from, gain: m.gain });
+    inside.push(...(s.inside ?? [[0, 1]]).map(([t, much]) => [begins + t, much]));
     if (s.film) ready.push({ sides: await ofFilm(path.join(kitDir(projectDir(project.id), s.film.asset), s.film.file), s.film, seconds), at: begins, gain: s.film.gain });
     begins += seconds;
   }
-  if (voice) ready.push({ sides: around(await decode(voice.file), { me: true }), at: voice.at, gain: 3 });
+  if (voice) ready.push({ sides: around(await decode(voice.file), { me: true }), at: voice.at, gain: 3, near: true });
   if (!loops.length && !hits.length && !ready.length) return null;
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  await layRecordings({ seconds: begins, loops, hits, ready, target });
+  await layRecordings({ seconds: begins, loops, hits, ready, ...(inside.some(([, much]) => much < 1) && { inside }), target });
   return { file: target, seconds: begins };
 }
 // Puts it under a clip. The pictures stay exactly as they are.

@@ -5,7 +5,8 @@
 // bad: from 0 to 1.
 import { clamp, highAt, seenAt, toPicture, toPictureFrom } from './moves.js';
 import { widthOf } from './plan.js';
-import { eyesOf, isYou, whereOf } from './you.js';
+import { cornersOf } from './seat.js';
+import { carAt, eyesOf, isYou, whereOf } from './you.js';
 
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
@@ -38,6 +39,8 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
     const t = i * EVERY;
     const here = plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => ({ thing: x, asset: plan.assets[x.asset], ...whereOf(plan, x, t) }));
     const eyes = eyesOf(plan, t);
+    const car = mine && carAt(plan, t);
+    if (car && !car.near && cornersOf(car).some((p) => { const { x, y, away } = toPictureFrom(plan.view, eyes, p, aspect); return away > 0.3 && x > 0.02 && x < 0.98 && y > 0.02 && y < 0.98; })) note('own car', 'your own car', t, 0.35, 'Your own car would be in the picture here. It is only made to be seen from its seat and from right beside it, so from here it is left out.');
     let moves = plan.background.kind === 'film' || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
     for (const a of here) {
       const { thing, asset } = a;

@@ -9,8 +9,9 @@ import { AROUND_FRAGMENT } from './surroundings.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RAD = Math.PI / 180;
-const clamp = THREE.MathUtils.clamp;
+const { clamp, lerp: mix } = THREE.MathUtils;
 const bright = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const COLOURED = 0.45; // how much of the colour of the light counts in the car. The eyes get used to it, and what is thrown back by an edge has all of it
 
 let file = null;
 export const readCar = async (url = '/composite/car/car.bin') => (file ??= (async () => {
@@ -66,7 +67,8 @@ export const THROUGH = `
 const FRAGMENT = `
   uniform vec3 cSide[6]; // the light from the right, the left, above, below, behind and ahead, in the space of the car
   uniform mat3 cTurnIn;
-  uniform float cGrainy, cEyes, cSun; // how strong its small pattern is, how much more is seen in the dark by eyes that are used to it, and how much the sun counts
+  uniform float cGrainy, cEyes; // how strong its small pattern is, and how much more is seen in the dark by eyes that are used to it
+  uniform vec3 cSun; // how much the sun counts, in the colour that it has there
   uniform sampler2D cPattern;
   uniform vec4 cClose[14]; // parts of the viewer that are close to it, as balls: where, and how large
   varying vec3 cMore, cLess, cIn;
@@ -94,7 +96,9 @@ const LIGHT = `
     irradiance += PI * cUsed * cAlone * (cMore.x * cSide[0] + cLess.x * cSide[1] + cMore.y * cSide[2] + cLess.y * cSide[3] + cMore.z * cSide[4] + cLess.z * cSide[5]);
     float cOpen_ = clamp(cGot * 1.6, 0., 1.);
     #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-      radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * cThrough(cIn, cr, material.roughness) * mix(.35 + .65 * cOpen_, 1., .5) * mix(1., cAlone, .7) * sqrt(cUsed);
+      vec3 cBack = getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
+      cBack = mix(cBack, vec3(dot(cBack, vec3(.2126, .7152, .0722))), smoothstep(.25, .55, material.roughness) * ${(1 - COLOURED).toFixed(2)});
+      radiance += cBack * cThrough(cIn, cr, material.roughness) * mix(.35 + .65 * cOpen_, 1., .5) * mix(1., cAlone, .7) * sqrt(cUsed);
       #ifdef USE_CLEARCOAT
         clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness) * cThrough(cIn, cTurnIn * cWorld(reflect(-geometryViewDir, geometryClearcoatNormal)), material.clearcoatRoughness);
       #endif
@@ -164,10 +168,11 @@ function lightAround(renderer, around, colour) {
   flat.frustumCulled = false;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const camera = new THREE.Camera();
-  let [globe, key, sides] = [null, null, null];
+  let [globe, key, sides, sunny] = [null, null, null, [1, 1, 1]];
   return {
     get globe() { return globe?.texture ?? null; },
     get sides() { return sides; },
+    get sunny() { return sunny; }, // the colour of the brightest part of the place, which is where its light comes from
     // from: the spot, in metres. Gives true when something has changed.
     read(now, from) {
       if (now === key) return false;
@@ -181,15 +186,21 @@ function lightAround(renderer, around, colour) {
       renderer.setRenderTarget(before);
       const sum = Array.from({ length: 6 }, () => [0, 0, 0, 0]);
       const all = [0, 0];
+      const colours = [];
       for (let j = 0; j < H; j += 1) for (let i = 0; i < W; i += 1) {
         const [az, up] = [((i + 0.5) / W * 2 - 1) * Math.PI, (((j + 0.5) / H) * 2 - 1) * (Math.PI / 2)];
         const much = Math.cos(up);
         const c = [0, 1, 2].map((k) => (seen[(j * W + i) * 4 + k] / 255) ** 2 * 8);
         all[0] += bright(c) * much; all[1] += much;
+        colours.push([bright(c), much, c]);
         [Math.sin(az) * much, Math.sin(up), -Math.cos(az) * much].forEach((d, axis) => { const s = sum[axis * 2 + (d > 0 ? 0 : 1)]; const w = d * d * much; for (let k = 0; k < 3; k += 1) s[k] += c[k] * w; s[3] += w; });
       }
       uniforms.usual.value = Math.max(1e-4, all[0] / all[1]);
-      sides = sum.map(([r, g, b, w]) => [r, g, b].map((v) => v / w / uniforms.usual.value));
+      sides = sum.map(([r, g, b, w]) => { const c = [r, g, b].map((v) => v / w / uniforms.usual.value); return c.map((v) => mix(bright(c), v, COLOURED)); });
+      const top = [0, 0, 0];
+      let left = all[1] * 0.02;
+      for (const [, much, c] of colours.sort((a, b) => b[0] - a[0])) { if (left <= 0) break; left -= much; for (let k = 0; k < 3; k += 1) top[k] += c[k] * much; }
+      sunny = top.map((v) => 0.15 + 0.85 * (v / Math.max(1e-6, bright(top))));
       const old = globe;
       globe = pmrem.fromScene(world, 0, 0.1, 10, { size: 256 });
       old?.dispose();
@@ -232,7 +243,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   const [HX, LX] = [CAR.hinge[0], CAR.latch];
   const pattern = patternOf();
   const shared = {
-    cDoors: { value: V(1, 0, 0) }, cIntoCar: { value: new THREE.Matrix4() }, cTurnIn: { value: new THREE.Matrix3() }, cSide: { value: Array.from({ length: SIDES }, () => V()) }, cWide: { value: 0 }, cEyes: { value: 1 }, cSun: { value: 1 },
+    cDoors: { value: V(1, 0, 0) }, cIntoCar: { value: new THREE.Matrix4() }, cTurnIn: { value: new THREE.Matrix3() }, cSide: { value: Array.from({ length: SIDES }, () => V()) }, cWide: { value: 0 }, cEyes: { value: 1 }, cSun: { value: V(1, 1, 1) },
     cPane: { value: line(CAR.window) }, cGap: { value: line([[HX + 0.02, -0.735], [-0.16, 0.638], [LX + 0.012, 0.638], [LX + 0.012, -0.735]]) }, cPattern: { value: pattern }, cClose: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) },
     cBall: { value: new THREE.Vector4() }, cGlass: { value: V() }, cAhead: { value: V(1) }, cAcross: { value: V() }, cUp: { value: V() },
   };
@@ -340,7 +351,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     shared.cDoors.value.set(clamp(1 - k, 0, 1), 1 - Math.abs(k - 1), clamp(k - 1, 0, 1));
     shared.cWide.value = clamp(open / 40, 0, 1);
     shared.cEyes.value = eyes;
-    shared.cSun.value = sun;
+    shared.cSun.value.set(...sky.sunny).multiplyScalar(sun);
     sides.forEach((s, i) => shared.cSide.value[i].set(...s));
     shared.cClose.value.forEach((v, i) => (close[i] ? v.set(...close[i]) : v.set(0, 0, 0, 0)));
     const { middle, round, at, normal, wide, high, half } = glass.ball;
@@ -357,6 +368,8 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   }
   return {
     object, door, lever, CAR, shared, air, AIR, set, lightFrom,
+    // Without it only its shadow is there.
+    show(on) { for (const m of made) m.colorWrite = m.depthWrite = on; },
     dispose() {
       object.removeFromParent();
       object.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });

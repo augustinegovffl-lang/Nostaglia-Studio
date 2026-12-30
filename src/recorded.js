@@ -19,6 +19,26 @@ export const dull = (x, channels, hz) => {
   return out;
 };
 
+// The same place, heard from inside of a car: dull and quieter while it is closed, and clear once its door is open. keys: [[t, how much of it gets in,
+// 0 to 1], ...] in seconds.
+const [CLOSED, QUIETER] = [650, -5]; // what gets through a closed door: up to about that many Hz, and that much quieter
+function through(sides, keys) {
+  for (const x of sides) {
+    let [k, a, b] = [0, 0, 0];
+    for (let i = 0; i < x.length; i += 1) {
+      const t = i / RATE;
+      while (k < keys.length - 1 && keys[k + 1][0] <= t) k += 1;
+      const [now, next] = [keys[k], keys[k + 1] ?? keys[k]];
+      const much = next[0] > now[0] ? now[1] + (next[1] - now[1]) * Math.max(0, (t - now[0]) / (next[0] - now[0])) : now[1];
+      const step = 1 - Math.exp((-2 * Math.PI * CLOSED * (20000 / CLOSED) ** much) / RATE);
+      a += (x[i] - a) * step;
+      b += (a - b) * step;
+      const open = smooth((much - 0.85) / 0.15);
+      x[i] = b * db(QUIETER * (1 - much)) * (1 - open) + x[i] * open;
+    }
+  }
+}
+
 // seconds: how long the sound is, to the sample.
 // loops: [{ name, gain, at, to, from, wide, soft }]  a background from second `at` to second `to` of the film, or all the time. from: where in
 //                                                 the recording it begins, so that a clip can go on from the one before. wide: false for
@@ -27,12 +47,14 @@ export const dull = (x, channels, hz) => {
 //                                                 lasts: the seconds after which it has faded out. soft: above how many Hz it gets
 //                                                 quieter and quieter, such as a step on grass
 // ready: [{ sides, at, gain }]                    a sound that is already there for both ears, such as something that drives past
+// inside: how much of all that gets into the car in which the viewer sits, see through. What has `near: true` is in there with them.
 // The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
 // Returns the highest peak in dB.
-export async function layRecordings({ seconds, loops = [], hits = [], ready = [], target, peak = -3 }) {
+export async function layRecordings({ seconds, loops = [], hits = [], ready = [], inside = null, target, peak = -3 }) {
   const all = library();
   const n = Math.round(seconds * RATE);
   const mix = [new Float32Array(n), new Float32Array(n)];
+  const beside = inside ? [new Float32Array(n), new Float32Array(n)] : mix;
   const known = new Map();
   const load = async (name, soft) => {
     if (!all[name]) throw new Error(`There is no recording called "${name}".`);
@@ -54,7 +76,8 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
       for (const c of [0, 1]) mix[c][i] += x[((start + i - begin + c * apart) % long) * channels + (channels > 1 ? c : 0)] * much;
     }
   }
-  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity, soft = null } of hits) {
+  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity, soft = null, near = false } of hits) {
+    const to = near ? beside : mix;
     const { x, channels } = await load(name, soft);
     const long = x.length / channels;
     const begin = at - all[name].hit / pitch;
@@ -68,14 +91,19 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
       const much = (begin < 0 ? smooth(i / (0.03 * RATE)) : 1) * (left < OUT ? smooth(left / OUT) : 1);
       for (const c of [0, 1]) {
         const s = channels > 1 ? c : 0;
-        mix[c][i] += (x[k * channels + s] * (k + 1 - p) + x[(k + 1) * channels + s] * (p - k)) * sides[c] * much;
+        to[c][i] += (x[k * channels + s] * (k + 1 - p) + x[(k + 1) * channels + s] * (p - k)) * sides[c] * much;
       }
     }
   }
-  for (const { sides, at = 0, gain = 0 } of ready) {
+  for (const { sides, at = 0, gain = 0, near = false } of ready) {
+    const to = near ? beside : mix;
     const begin = Math.round(at * RATE);
     const much = db(gain);
-    for (const c of [0, 1]) for (let i = Math.max(0, -begin); i < sides[c].length && begin + i < n; i += 1) mix[c][begin + i] += sides[c][i] * much;
+    for (const c of [0, 1]) for (let i = Math.max(0, -begin); i < sides[c].length && begin + i < n; i += 1) to[c][begin + i] += sides[c][i] * much;
+  }
+  if (inside) {
+    through(mix, inside);
+    for (const c of [0, 1]) for (let i = 0; i < n; i += 1) mix[c][i] += beside[c][i];
   }
   return 20 * Math.log10(writeWav(target, limit(mix, db(peak))) + 1e-9);
 }

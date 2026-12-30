@@ -228,7 +228,7 @@ export function dress(object, own, shared, within = null) {
 // and further out it is the light of the place again.
 const WITHIN = `
   uniform mediump sampler3D cAirMap; // for each point of the grid the light on the six sides of a small cube, one after the other
-  uniform vec3 cAirFrom, cAirTo, cAirSize;
+  uniform vec3 cAirFrom, cAirTo, cAirSize, cSame; // cSame: how bright the car is, compared with how bright somebody is in this place
   uniform mat4 cIntoCar;
   uniform mat3 cTurnIn;
   ${THROUGH}
@@ -246,7 +246,7 @@ const WITHIN_MAIN = `
   {
     vec3 cp = (cIntoCar * vec4(cameraPosition - cWorldOf(vViewPosition), 1.)).xyz;
     float ch = cHere(cp);
-    irradiance += mix(getIBLIrradiance(geometryNormal), PI * cAirAt(cp, cTurnIn * cWorldOf(geometryNormal)), ch);
+    irradiance += mix(getIBLIrradiance(geometryNormal), PI * cSame * cAirAt(cp, cTurnIn * cWorldOf(geometryNormal)), ch);
     #if defined( RE_IndirectSpecular )
       radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * mix(1., cThrough(cp, cTurnIn * cWorldOf(reflect(-geometryViewDir, geometryNormal)), material.roughness), ch);
       #ifdef USE_CLEARCOAT
@@ -313,8 +313,8 @@ export function figuresIn({ renderer, scene, shared }) {
   function wear(body) {
     if (you) { you.body.dispose(); for (const x of you.touch) letGo(x.touch); you = null; }
     if (!body) return;
-    const inside = car && { cAirMap: { value: car.it.air }, cAirFrom: { value: new THREE.Vector3(...car.it.AIR.from) }, cAirTo: { value: new THREE.Vector3(...car.it.AIR.to) }, cAirSize: { value: new THREE.Vector3(...car.it.AIR.size) }, ...Object.fromEntries(['cIntoCar', 'cTurnIn', 'cPane', 'cGap', 'cWide'].map((k) => [k, car.it.shared[k]])) };
-    you = { body, own: ownLight(), touch: [{ touch: null }, { touch: null }], inside: !!inside };
+    const inside = car && { cAirMap: { value: car.it.air }, cAirFrom: { value: new THREE.Vector3(...car.it.AIR.from) }, cAirTo: { value: new THREE.Vector3(...car.it.AIR.to) }, cAirSize: { value: new THREE.Vector3(...car.it.AIR.size) }, cSame: { value: new THREE.Vector3(1, 1, 1) }, ...Object.fromEntries(['cIntoCar', 'cTurnIn', 'cPane', 'cGap', 'cWide'].map((k) => [k, car.it.shared[k]])) };
+    you = { body, own: ownLight(), touch: [{ touch: null }, { touch: null }], inside };
     dress(body.object, you.own, shared, inside);
     root.add(body.object);
   }
@@ -495,22 +495,25 @@ export function figuresIn({ renderer, scene, shared }) {
   }
   // The car at a moment, after everybody else has been placed. now: { at, size, mirrored, open, pull }, see carAt in you.js. Its shadow falls onto the
   // ground and into itself, so the sun has to reach all of it.
-  // sky: says which place it is. shines: how bright it is there for everybody, see lightAt.
-  function drive(now, { plan, sunAt, sky, shines, grain, seed, only }) {
+  // sky: says which place it is. shines: how bright it is there for everybody, see lightAt. down: how far the viewer looks down, in degrees.
+  function drive(now, { plan, sunAt, sky, shines, down = 0, grain, seed, only }) {
     if (!car) return;
     const { it, own } = car;
     it.object.visible = !!now && only !== 'place';
     if (!it.object.visible) return;
     const { light } = plan;
     const contrast = light.shadow ?? 0.5;
+    it.show(now.near !== false);
     it.object.position.set(...now.at);
     it.object.scale.set(now.mirrored ? -now.size : now.size, now.size, now.size);
     it.lightFrom(sky, [now.at[0], now.at[1] + 0.2, now.at[2]], now.mirrored);
     // Only a sun with hard shadows throws a patch of light into it. A soft one is in the light around it already.
-    it.set({ open: now.open, pull: now.pull, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
+    // Against the bright sky the car is almost black, and who looks down into it soon sees more.
+    it.set({ open: now.open, pull: now.pull, eyes: Math.round((0.7 + 0.9 * smooth((down - 10) / 26)) * 50) / 50, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
     // As bright as everybody else, but in the colours that the light really has there.
     const warm = light.warm ?? 0;
     own.cAll.value.set(1 + 0.35 * warm, 1 + 0.03 * warm, 1 - 0.35 * warm).multiplyScalar(0.2126 * shines.all[0] + 0.7152 * shines.all[1] + 0.0722 * shines.all[2]);
+    if (you?.inside) you.inside.cSame.value.copy(own.cAll.value).divide(you.own.cAll.value);
     own.cAir.value.set(...shines.air);
     own.cGrain.value = grain;
     own.cSeed.value = seed;

@@ -1,21 +1,11 @@
 // The viewer's own car, seen from its seat: a door with everything on it, the frame around its window, the side mirror, a seat, and the outside as far as
 // a mirror shows it. An ordinary car that looks like no model in particular.
 //
-// In metres. x: to the back of the car, y: up from the lower edge of the window, z: into the car from the plane of the window. It is the door on the
-// right of the car. The other side is the same one in a mirror.
+// Where everything is measured from is in public/composite/car/measures.js. The other side of the car is this one in a mirror.
+import { CAR } from '../../public/composite/car/measures.js';
 import { and, bar, box, clamp, ease, facingOut, lines, mix, most, or, outline, pipe, sheet, surface, sweep, tube, turned, without } from './shapes.mjs';
 
-export const CAR = {
-  hinge: [-0.74, -0.03], // where the door turns: x and z
-  latch: 0.36,
-  ground: -1.33,
-  sill: -0.742,
-  floor: -0.775,
-  window: [[-0.605, 0], [-0.07, 0.595], [0.3, 0.595], [0.345, 0]],
-  lever: [-0.437, 0.06], // where the handle turns: x and z
-  mirror: { at: [-0.2, 0.01, -0.15], round: 1 }, // round: the radius of its glass, which is a part of a ball
-  eye: [0, 0.31, 0.422],
-};
+export { CAR };
 // Colours in amounts of light, how rough, and how much like metal. grain: how strong its small pattern is.
 export const LOOKS = {
   soft: { colour: [0.022, 0.0215, 0.023], rough: 0.56, metal: 0, grain: 1 },

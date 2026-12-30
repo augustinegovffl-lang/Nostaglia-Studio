@@ -7,6 +7,9 @@ import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
 import { clamp, ease, reachEase } from '../encounter/walk.js';
 import { gripAt } from './you.js';
 
+// A pose out of several: { open: 0.4, grip: 0.6 }.
+const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
+
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const PICTURES = '/composite/you/';
 // What isn't on a picture, in the colours of the pictures.
@@ -100,7 +103,8 @@ export async function makeBody({ tall }) {
     const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])) };
     // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
     viewer.set({ ...more, hands: {} });
-    const jobs = {};
+    // Who sits in the car or gets out of it has the hands on something all the time, see seat.js.
+    const jobs = Object.fromEntries(Object.entries(state.hands ?? {}).filter(([, h]) => h.much > 0).map(([side, h]) => [side, { ...h, pose: posed(h.pose) }]));
     const held = new Map();
     for (const h of holding) {
       const free = viewer.fist(h.hand);
@@ -126,13 +130,15 @@ export async function makeBody({ tall }) {
         if (u < 1) jobs[h.hand] = { at, ...reaching(h, at, w, you.size), fist: true, much: 1 - u, pose: mixPose(HANDS.grip, HANDS.open, h.acts.at(-1).opens ? 1 : ease(u * 5)), close: 1 };
       }
     }
-    for (const side of ['right', 'left']) for (const h of you.hands[side]) if (t >= h.at && t <= h.to) jobs[side] = raised(h, side, state);
+    for (const side of ['right', 'left']) for (const h of you.hands[side]) if (t >= h.at && t <= h.to) jobs[side] = over(jobs[side], raised(h, side, state));
     const seen = viewer.set({ ...more, hands: jobs });
     // An arm that is too short brings the thing closer instead of letting it hang in the air.
     for (const x of held.values()) if (!x.goes) x.at = viewer.fist(x.hand);
     now = { t, seen, held };
     return now;
   }
+  // What a hand does instead of something else that it was doing.
+  const over = (a, b) => (!a ? b : { at: a.at.map((v, i) => v + (b.at[i] - v) * b.much), along: a.along.map((v, i) => v + (b.along[i] - v) * b.much), back: a.back.map((v, i) => v + (b.back[i] - v) * b.much), pose: mixPose(a.pose, HANDS[b.pose] ?? b.pose, clamp(b.much)), much: 1 - (1 - a.much) * (1 - b.much), close: 1 });
   // A greeting, or a hand that is laid onto something.
   function raised(h, side, { t, walk: w, look }) {
     const out = side === 'right' ? 1 : -1;
