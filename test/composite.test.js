@@ -26,6 +26,7 @@ const { guessHorizon, guessLight, readPlace } = await import('../public/composit
 const { eyesAt, facingAt, FAR, goingAt, highAt, phaseAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, farOf, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
 const { TIMES } = await import('../public/composite/you.js');
+const { measure } = await import('../src/checks.js');
 const { narratorPython } = await import('../src/local.js');
 const { decode, RATE } = await import('../src/mix.js');
 // Not a link: a Python in an environment of its own would not find its packages then.
@@ -435,8 +436,13 @@ test('the finished video, and going back to an earlier one', { skip: BROWSER ? f
   const c = structuredClone(first.scenes[0].composite);
   const was = structuredClone(c.things[0].keys);
   c.things[0].keys = [{ t: 0, side: -0.5, far: 5 }];
+  Object.assign(c, { seconds: 3, fade: { out: 2.6 } });
   await call('PUT', `/api/projects/${made.id}`, { part: true, scenes: [{ id: scene, composite: c }] });
   const second = await run();
+  // At its end it gets dark, as it was made, so the app doesn't say that nothing can be seen there.
+  const { dark } = await measure(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', made.id, 'exports', second.exports[0].file));
+  assert.ok(dark.at(-1)?.to > c.seconds - 0.2, JSON.stringify(dark));
+  assert.ok(!second.exports[0].seen.problems.some((p) => p.what === 'dark'), JSON.stringify(second.exports[0].seen.problems));
   assert.equal(second.media[scene].clips.length, 2, 'the first clip is still there');
   assert.ok(second.media[scene].clip !== one.file);
   const back = await call('POST', `/api/projects/${made.id}/composite/back`, { scene, file: one.file });

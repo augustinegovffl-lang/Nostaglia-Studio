@@ -7,6 +7,7 @@ import { findEye } from '../../public/composite/find-eyes.js';
 import { findWheels } from '../../public/composite/find-wheels.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { nextOfStory } from '../../public/composite/stories.js';
+import { inWords } from '../../public/review-words.js';
 import { waysHere } from '../drawer.js';
 import { probe } from '../film.js';
 import { canInspect } from '../inspect/gather.js';
@@ -115,14 +116,17 @@ export async function firstPerson(t) {
     let job = null;
     await t.until(async () => { const now = await live('joined'); goes(now); job = now.job ?? job; return job && !now.job; }, { minutes: 60, what: 'The film was not joined' });
     const project = projectOf(id);
-    file = fileOf(id, project.exports.find((x) => x.film && !x.preview).file, 'exports');
+    const film = project.exports.find((x) => x.film && !x.preview);
+    file = fileOf(id, film.file, 'exports');
     const { seconds, width, height } = await probe(file);
     const { direction } = await second.call('GET', `/api/projects/${id}/direction`);
     const by = (state) => direction.rules.filter((r) => r.state === state);
     // It takes longer than the film of the person should, so that rule has to be broken here, and only that one.
     const wrong = by('found').filter((r) => r.id !== 'long');
     t.fact('film', { seconds, width, height, rules: direction.rules.map((r) => ({ id: r.id, state: r.state, says: r.items.map((x) => x.text).join(' ') || r.how })) });
-    return { ok: !wrong.length, says: `${seconds.toFixed(0)} seconds in ${width}x${height}. ${wrong.length ? wrong.map((r) => `${r.name}: ${r.items.map((x) => x.text).join(' ')}`).join(' ') : `${by('fine').length} of ${direction.rules.length} rules are kept, ${by('open').length} can't be told here, and it says that this film is too long, which is right.`}` };
+    // What was measured in the finished video, such as a picture so dark that nothing can be seen in it. The person finds it below their video.
+    const told = (film.seen?.problems ?? []).map(inWords);
+    return { ok: !wrong.length && !told.length, says: `${seconds.toFixed(0)} seconds in ${width}x${height}. ${told.map((x) => `${x} `).join('')}${wrong.length ? wrong.map((r) => `${r.name}: ${r.items.map((x) => x.text).join(' ')}`).join(' ') : `${by('fine').length} of ${direction.rules.length} rules are kept, ${by('open').length} can't be told here, and it says that this film is too long, which is right.`}` };
   });
   if (file) {
     await t.film('A first-person film with plain figures of our own, made scene by scene. These are not your characters', file);
