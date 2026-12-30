@@ -55,7 +55,7 @@ test('one after the other all scenes of the story are there, each with only what
   for (const [i, plan] of plansOf(project).slice(1).entries()) {
     const done = Math.max(...plan.you.does.map((d) => d.to));
     const over = plan.seconds - done;
-    assert.ok(over >= -0.01 && over <= (turns(plan, done + 0.1) > 4 ? 0.6 : 0.151), `scene ${i + 2} goes on for ${over} seconds`);
+    assert.ok(over >= -0.01 && over <= (turns(plan, done + 0.1) > 4 ? 0.75 : 0.151), `scene ${i + 2} goes on for ${over} seconds`);
   }
   assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
 });
@@ -91,6 +91,26 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
     assert.ok(Math.abs((you.start?.since ?? 0) - ran) < 0.02, `scene ${i + 1} begins after ${you.start?.since} seconds and not after ${ran}`);
     ran += seconds;
   }
+});
+
+test('the viewer turns their head calmly, not half as fast as somebody can, and walks over slowly', () => {
+  // As fast as possible, a quarter of a circle is about 280 degrees in a second. This story is a slow and quiet one, and 160 to 178 looked hurried.
+  const project = whole(opening());
+  for (const [i, plan] of plansOf(project).entries()) {
+    let most = { turn: 0 };
+    for (let t = 0.03; t <= plan.seconds; t += 1 / 30) { const turn = turns(plan, t); if (turn > most.turn) most = { turn, t }; }
+    assert.ok(most.turn < 135, `scene ${i + 1}: ${Math.round(most.turn)} degrees in a second at ${most.t}`);
+  }
+  // They walk over slowly, not much more than a metre in a second, and see their own shoes and hands for about a second on the way.
+  const walk = planOf(project, project.scenes[2].composite);
+  const [from, to] = [1, 2.5].map((t) => eyesOf(walk, t));
+  near(Math.hypot(to.x - from.x, to.z - from.z) / 1.5, 1, 0.1, 'metres in a second');
+  const down = Array.from({ length: Math.floor(walk.seconds * 30) }, (_, i) => eyesOf(walk, i / 30)).filter((e) => e.pitch < -40).length / 30;
+  assert.ok(down > 0.75 && down < 1.4, `they look down for ${down} seconds`);
+  // A video that was begun before has scenes that end a little earlier. There the head is at rest by then as well, and looks where the next scene begins.
+  const [then, now] = [planOf(project, { ...project.scenes[2].composite, seconds: walk.seconds - 0.15 }), walk].map((plan) => ({ turn: turns(plan, plan.seconds), ...eyesOf(plan, plan.seconds) }));
+  assert.ok(then.turn < 8, `it still turns with ${then.turn} degrees in a second`);
+  near(then.pitch, now.pitch, 0.6, 'where they look');
 });
 
 test('the can stands to the right where the viewer stops, and stays in their hand after they have picked it up', () => {
