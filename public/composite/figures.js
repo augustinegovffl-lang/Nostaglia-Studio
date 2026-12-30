@@ -5,6 +5,7 @@
 // much haze lies in between, so a flat character and a 3D one beside each other look as if they stood in the same light.
 import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
+import { lidsIn } from './lids.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
 import { CARRY, takesAt } from './you.js';
 import { BLOWN } from './wind.js';
@@ -338,13 +339,21 @@ export function figuresIn({ renderer, scene, shared }) {
     root.add(car.it.object);
   }
 
+  // The caps of tanks, see lids.js. ids: of the things that have one.
+  let lids = null;
+  function closed(ids) {
+    if (!ids.size) { lids?.close(); lids = null; return; }
+    lids ??= lidsIn({ root, dress: (object, own) => dress(object, own, shared), ownLight });
+    lids.keepOnly(ids);
+  }
+
   // ---------- Light from all around ----------
   let pmrem = null;
   const ball = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: GLOBE, uniforms: { place: shared.place, crop: shared.crop, base: shared.base, up: { value: new THREE.Vector3() }, down: { value: new THREE.Vector3() }, usual: { value: new THREE.Vector3() }, much: { value: 1 } } }));
   const around = new THREE.Scene();
   around.add(ball);
   function lightFrom(key, place, view, much) {
-    if (!(here.size || you || car) || key === globeKey) return;
+    if (!(here.size || you || car || lids) || key === globeKey) return;
     globeKey = key;
     const u = ball.material.uniforms;
     u.up.value.set(...place.part(0, 0, 1, clamp(view.horizon, 0.08, 0.7)));
@@ -422,14 +431,16 @@ export function figuresIn({ renderer, scene, shared }) {
   // ---------- One moment ----------
   const stand = (thing, where, t, plan, eyes) => standing(here.get(thing.id).figure, thing, where, t, plan, eyes, here.get(thing.id));
   // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene. self: { state, shines } of the viewer's own body.
-  function place(list, t, { plan, sunAt, eyes, grain, seed, only, self }) {
+  // caps: [{ id, frame, held, turned, shines, visible }], see lids.js.
+  function place(list, t, { plan, sunAt, eyes, grain, seed, only, self, caps = [] }) {
     const shadows = only !== 'place' && only !== 'bare';
     const { light, view } = plan;
     for (const x of here.values()) { x.figure.object.visible = false; if (x.touch) x.touch.plate.visible = false; }
     receiver.visible = false;
     sun.intensity = 0;
     if (you) { you.body.object.visible = !!self && only !== 'place'; for (const x of you.touch) if (x.touch) x.touch.plate.visible = false; }
-    if (only === 'place' || !(list.length || (you && self))) return;
+    for (const { id, job, ...cap } of caps) lids.set(id, { ...cap, grain, seed, size: plan.you?.size ?? 1 });
+    if (only === 'place' || !(list.length || (you && self) || caps.length)) return;
     // From where the light comes, how strong it is against the light from all around, and what its shadow has to reach.
     const contrast = light.shadow ?? 0.5;
     const area = new THREE.Box3();
@@ -483,6 +494,8 @@ export function figuresIn({ renderer, scene, shared }) {
         x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.25;
       }
     }
+    // A cap throws its shadow on the hand that has it. Far from everybody it only needs its light.
+    if (area.isEmpty()) for (const { frame: { at } } of caps) area.expandByPoint(at.clone().addScalar(0.2)).expandByPoint(at.clone().addScalar(-0.2));
     if (area.isEmpty()) return;
     const middle = area.getCenter(new THREE.Vector3());
     const large = area.getSize(new THREE.Vector3()).length() / 2;
@@ -599,6 +612,7 @@ export function figuresIn({ renderer, scene, shared }) {
   function close() {
     for (const id of [...here.keys()]) drop(id);
     wear(null);
+    lids?.close();
     car?.it.dispose();
     globe?.dispose();
     pmrem?.dispose();
@@ -610,5 +624,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, wear, park, drive, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, park, drive, closed, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0) + (lids ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
 }

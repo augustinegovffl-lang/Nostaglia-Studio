@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { choicesFor, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
 import { checkPlan } from '../public/composite/check.js';
-import { RAD, widthOf } from '../public/composite/moves.js';
+import { pointOf, RAD, toPictureFrom, widthOf } from '../public/composite/moves.js';
+import { tankIn } from '../public/composite/cap.js';
 import { onwardFrom } from '../public/composite/onward.js';
 import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
 import { soundsOf } from '../public/composite/sound.js';
@@ -17,7 +18,7 @@ const eye = (x) => ({ x, y: 0.2, r: 0.03, edge: [] });
 const kit = {
   can: picture('can', 'Plain canister', 'prop', 400, 520), box: picture('box', 'Crate', 'prop', 700, 600), cart: picture('cart', 'Cart', 'vehicle', 900, 450, { wheels: [{}, {}] }),
   ned: picture('ned', 'Paper figure', 'character', 300, 900, { eyes: [eye(0.4), eye(0.6)] }), case: { ...picture('case', 'Case', 'prop', 1217, 1000), kind: 'model', original: [{ file: 'case.glb' }], figure: { clips: [], moves: [], can: {}, size: { x: 0.42, y: 0.345, z: 0.13 } } },
-  hill: picture('hill', 'A hill', 'place', 1080, 1920),
+  van: picture('van', 'Van', 'vehicle', 900, 520, { wheels: [0.8, 0.2].map((x) => ({ x, y: 0.86, r: 0.14 })), eyes: [eye(0.45), eye(0.49)] }), hill: picture('hill', 'A hill', 'place', 1080, 1920),
 };
 const video = { id: 'you-test', kit };
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
@@ -395,4 +396,61 @@ test('the way around things is short, keeps some room, and leaves out tiny corne
   // Between two things that stand close together nobody squeezes through when there is a better way.
   const both = findWay([0, 0], [0, -9], [{ x: -1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }, { x: 1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }]).points;
   assert.ok(both.some(([x]) => Math.abs(x) > 2.3));
+});
+
+// ---------- What is seen of it ----------
+const VAN = { id: 't2', asset: 'van', name: 'Van', tall: 1.9, keys: [{ t: 0, side: -0.05, far: 9.3 }], slope: 8.5 };
+const inPicture = (plan, [x, y, z], t) => toPictureFrom(plan.view, eyesOf(plan, t), { side: x, above: y, far: -z }, 9 / 16);
+const eyeOf = (plan, t) => { const e = eyesOf(plan, t); return [e.x, plan.view.eye + e.y, -e.z]; };
+
+test('the hand that picks something up is in the middle of the picture when it closes, and not right before the eyes', () => {
+  // Something at one's feet, further away, and beside one, after having walked somewhere already.
+  for (const [side, far, start] of [[0.75, 3.1], [2.4, 5], [-1.4, 3], [1.9, 6.2, { side: 0.1, far: 6.1, turn: 0 }], [2.4, 5, { side: -0.8, far: 2.5, turn: 0 }], [-1.2, 4.6, { side: 0.3, far: 6, turn: 40 }]]) {
+    for (const tall of [0.3, 0.42, 0.6]) for (const hand of ['right', 'left']) {
+      const plan = planned([{ what: 'take', thing: 't1', hand }], { things: [{ ...CAN, tall, keys: [{ t: 0, side, far }] }, VAN], ...(start && { start }) });
+      const [hold] = youOf(plan).you.holds;
+      const at = inPicture(plan, hold.spot, hold.from);
+      const what = `${tall} m tall at ${side}, ${far} with the ${hand} hand`;
+      assert.ok(at.x > 0.25 && at.x < 0.75 && at.y > 0.25 && at.y < 0.75, `${what}: ${at.x.toFixed(2)}, ${at.y.toFixed(2)}`);
+      assert.ok(away(eyeOf(plan, hold.from), hold.spot) > 0.34 * plan.you.size, `${what}: the eyes are ${away(eyeOf(plan, hold.from), hold.spot).toFixed(2)} away`);
+      // It stands upright there, as something does that is right before one.
+      const foot = inPicture(plan, [side, 0, -far], hold.from);
+      assert.ok(Math.abs(foot.x - at.x) * (9 / 16) < 0.35 * (foot.y - at.y), `${what}: it lies askew`);
+    }
+  }
+});
+
+test('whoever carries something a longer way looks at it once, and sees the hand and most of it', () => {
+  for (const hand of ['right', 'left']) {
+    const plan = planned([{ what: 'take', thing: 't1', hand }, { what: 'walk', to: 't2' }], { things: [{ ...CAN, tall: 0.42 }, VAN] });
+    const walk = plan.you.does.find((d) => d.what === 'walk' && !d.added);
+    let seen = 0;
+    for (let t = walk.from; t < walk.to; t += 0.05) {
+      const p = drawn(plan, 't1', t);
+      const [handle, foot] = [p.slice(0, 3), p.slice(3)].map((q) => inPicture(plan, q, t));
+      const middle = [0, 1].map((i) => (i ? handle.y + foot.y : handle.x + foot.x) / 2);
+      if (handle.x > 0.05 && handle.x < 0.95 && handle.y < 0.9 && middle[0] > 0 && middle[0] < 1 && middle[1] < 1) seen += 0.05;
+    }
+    assert.ok(seen > 0.6 && seen < 2.2, `with the ${hand} hand it is seen for ${seen.toFixed(2)} s`);
+  }
+});
+
+test('whoever sits in a vehicle is looked at, also from right before it, and what is meant for the vehicle goes into its tank', () => {
+  const plan = planned([{ what: 'take', thing: 't1' }, { what: 'pour', thing: 't1', to: 't2' }, { what: 'look', to: 't2', seconds: 1.5 }, { what: 'put' }, { what: 'look', to: 't2', seconds: 2 }], { things: [CAN, VAN] });
+  assert.deepEqual(plan.you.problems, []);
+  const van = thingIn(plan, 't2');
+  const point = (at, t) => pointOf(van, plan.assets.van, whereOf(plan, van, t), at);
+  for (const look of plan.you.does.filter((d) => d.what === 'look')) {
+    const face = inPicture(plan, point({ x: 0.47, y: 0.2 }, look.to - 0.1), look.to - 0.1);
+    assert.ok(Math.hypot(face.x - 0.5, face.y - 0.5) < 0.14, `their face is at ${face.x.toFixed(2)}, ${face.y.toFixed(2)}`);
+  }
+  // Above the rear wheel, and not at the front.
+  const [hold] = plan.you.holds;
+  const pours = hold.acts.find((a) => a.tilt);
+  const tank = point(tankIn(plan.assets.van), pours.at);
+  assert.ok(Math.abs(pours.to[0] - tank[0]) < 0.45, `it is held at ${pours.to}, and the tank is at ${tank.map((v) => v.toFixed(2))}`);
+  assert.ok(tank[0] < point({ x: 0.3, y: 0.5 }, 0)[0]);
+  // Afterwards it is put down where nothing drives over it.
+  const [side, , far] = spotOf(plan, 't1', plan.seconds);
+  assert.ok(9.3 - far > 0.3, `it stands ${(9.3 - far).toFixed(2)} m before the vehicle, at ${side}`);
 });

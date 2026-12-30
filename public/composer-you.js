@@ -2,6 +2,7 @@
 // next one that makes sense is offered by itself, so one click after the other puts a whole story together. What it means for the picture is worked out
 // in composite/you.js, and here it only gets its words and its buttons.
 import { skillsOf } from './composite/meetings.js';
+import { guessCap } from './composite/cap.js';
 import { PACE } from './composite/drive.js';
 import { clamp, widthOf } from './composite/moves.js';
 import { LONG } from './composite/seat.js';
@@ -158,6 +159,8 @@ export function youPart(ui) {
     edit((d) => {
       if (d.camera.kind !== 'you') ui.look(d, { kind: 'you', much: 1 });
       d.you = { ...d.you, does: withSteps(d.you?.does ?? [], steps, after) };
+      // Nobody fills up a vehicle without opening it first. Whether it has a cap, and where, can be changed in the step.
+      for (const s of steps) if (s.what === 'pour' && !s.spot) { const x = d.things.find((y) => y.id === s.to); const asset = ui.plan().assets[x?.asset]; if (x && x.cap === undefined && asset?.kind === 'picture' && kindOf(asset) === 'vehicle') x.cap = guessCap(asset); }
       const known = new Set(list().map((a) => a.id));
       first = d.you.does.find((a) => !known.has(a.id))?.id;
     });
@@ -198,6 +201,13 @@ export function youPart(ui) {
     const hand = choice('Which hand', [['', 'The one that is free'], ['right', 'Your right hand'], ['left', 'Your left hand']], a.hand ?? '', set('hand', ''));
     const spot = (id, label) => pointPad(assetOf(id), a.spot, (v) => change(a.id, (x) => { x.spot = v; }), label);
     const everybody = () => true;
+    // Where it goes in: below a cap that is opened first, or into any point of it.
+    const tank = (x) => {
+      const [to, asset] = [plan.things.find((y) => y.id === x.to), assetOf(x.to)];
+      const cap = (value) => edit((d) => { const y = d.things.find((z) => z.id === x.to); if (value) y.cap = value; else delete y.cap; });
+      const pad = to?.cap ? pointPad(asset, to.cap, (v) => cap(v ?? guessCap(asset)), 'Click where its cap is. The app lays a small black cap over it there, and your picture stays as it is.') : spot(x.to, 'Click where it goes in, for example where the tank is.');
+      return [asset?.kind === 'picture' ? tick('It has a cap: you take it off first, and put it back afterwards', !!to?.cap, (on) => cap(on ? guessCap(asset) : null)) : null, pad];
+    };
     const parts = {
       walk: () => [
         choice('Where to', [...all.map((x) => [x.id, x.name]), ['spot', 'A spot on the ground']], typeof a.to === 'string' ? a.to : 'spot', (v) => change(a.id, (x) => { x.to = v === 'spot' ? { side: 0, far: 4 } : v; delete x.thing; delete x.near; })),
@@ -209,7 +219,7 @@ export function youPart(ui) {
       look: () => [choice('At what', [['feet', 'Your own feet'], ['ahead', 'Straight ahead'], ...all.map((x) => [x.id, x.name])], a.at ?? a.to ?? '', (v) => change(a.id, (x) => { delete x.thing; if (v === 'feet' || v === 'ahead') { x.at = v; delete x.to; } else { x.to = v; delete x.at; } })), last(1.2)],
       take: () => [some((x) => x.tall < 1.3, 'What', 'thing'), hand, spot(a.thing, 'Click where your hand takes it. The app takes the top of it.')],
       give: () => [some((x) => x.tall < 1.3, 'What', 'thing'), some((x) => x.id !== a.thing, 'To whom', 'to'), tick('It is still seen there afterwards', a.then === 'stays', (on) => change(a.id, (x) => { x.then = on ? 'stays' : undefined; })), spot(a.to, 'Click where it goes, for example where the tank is.')],
-      pour: () => [some((x) => x.tall < 1.3, 'Out of what', 'thing'), some((x) => x.id !== a.thing, 'What you fill up', 'to'), choice('Which side goes down', [['', 'The one on which your hand is'], ['right', 'The right one'], ['left', 'The left one']], a.way ?? '', set('way', '')), last(1.1), spot(a.to, 'Click where it goes in, for example where the tank is.')],
+      pour: () => [some((x) => x.tall < 1.3, 'Out of what', 'thing'), some((x) => x.id !== a.thing, 'What you fill up', 'to'), choice('Which side goes down', [['', 'The one on which your hand is'], ['right', 'The right one'], ['left', 'The left one']], a.way ?? '', set('way', '')), last(1.1), ...tank(a)],
       put: () => [some((x) => x.tall < 1.3, 'What', 'thing')],
       touch: () => [some(everybody, 'On what', 'to'), hand, last(2.4), spot(a.to, 'Click where you lay your hand.')],
       wave: () => [some(everybody, 'To whom', 'to'), hand, last(2.2, 8)],
@@ -244,7 +254,8 @@ export function youPart(ui) {
     return el('div', { class: 'step-list' }, list().flatMap((a, i) => {
       const own = does.filter((x) => x.id === a.id);
       const main = own.find((x) => !x.added);
-      const before = own.filter((x) => x.added).map((x) => ({ take: 'you pick it up', out: 'you get out of your car' })[x.what] ?? 'you walk there');
+      const before = own.filter((x) => x.added && x.what !== 'shut').map((x) => ({ take: 'you pick it up', out: 'you get out of your car', open: 'you take its cap off' })[x.what] ?? 'you walk there');
+      const shuts = own.some((x) => x.what === 'shut') ? '. Afterwards you put the cap back' : '';
       const wrong = problems.find((p) => p.id === a.id);
       return [
         el('div', { class: `step-row${a.id === on ? ' on' : ''}${wrong ? ' wrong' : ''}` }, [
@@ -254,7 +265,7 @@ export function youPart(ui) {
         ]),
         ...(wrong ? [el('p', { class: 'hint step-wrong', textContent: wrong.text })] : []),
         ...(open === a.id ? [details(a, plan)] : []),
-      ].map((node, n) => { if (!n) node.children[1].append(el('strong', { textContent: sentenceOf(a, name) }), ...(before.length ? [el('small', { textContent: `First ${before.join(', then ')}, by yourself` })] : [])); return node; });
+      ].map((node, n) => { if (!n) node.children[1].append(el('strong', { textContent: sentenceOf(a, name) }), ...(before.length ? [el('small', { textContent: `First ${before.join(', then ')}, by yourself${shuts}` })] : [])); return node; });
     }));
   }
 

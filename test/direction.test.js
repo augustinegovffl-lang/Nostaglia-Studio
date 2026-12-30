@@ -30,8 +30,8 @@ function film({ first = {}, second = {}, third = {}, options = {}, direction = {
     things: [thing('t1', 'rover', 'Rover', 0.6, 8, 1.9), thing('t2', 'can', 'Fuel can', 1.6, 4.6, 0.42)], you: { wait: 1, does: [DO('a', 'walk', { to: 't1', near: 3.2 })] }, ...first,
   });
   const next = (from, does, seconds, more = {}) => { const c = onwardFrom(project, from); return cleanScene({ ...c, seconds, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) }); };
-  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1' }), DO('d', 'put', { thing: 't2' })], 14, second);
-  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', seconds: 5 }), DO('i', 'wait', { seconds: 5 })], 15, third);
+  const two = next(one, [DO('b', 'take', { thing: 't2' }), DO('c', 'pour', { thing: 't2', to: 't1' }), DO('d', 'put', { thing: 't2' })], 15.2, second);
+  const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', seconds: 5 }), DO('i', 'wait', { seconds: 5 })], 14, third);
   project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Wait... Pip?', 'Hang on.', ''][i] })));
   return project;
 }

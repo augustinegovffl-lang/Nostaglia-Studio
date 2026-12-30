@@ -180,6 +180,8 @@ function handsIn(plan, name, from, to) {
       say(done ? `The viewer ${out}.` : soon ? `${door} reaches for the handle of the car door.` : `${door} pulls the handle of the car door and pushes the door open. Then the viewer ${out}.`);
     }
     else if (what === 'pour') { if (!done) say(soon ? `${hand} lifts ${is} up to ${where}.` : `${hand} lifts ${is} up to ${where}, tips it so that it runs in, and lowers it again, still in the hand.`); }
+    else if (what === 'open') { if (!done) say(`${hand} ${soon ? 'reaches for' : 'unscrews and takes off'} the fuel cap of ${where}.`); }
+    else if (what === 'shut') { if (!done) say(soon ? `${hand} brings the fuel cap back to ${where}.` : `${hand} screws the fuel cap of ${where} back on.`); }
     else if (!['take', 'put', 'give'].includes(what) || done) continue; // the others do it, or it was done before
     else if (what === 'take') {
       const has = keeperOf(plan, plan.things.find((x) => x.id === thing), begins);

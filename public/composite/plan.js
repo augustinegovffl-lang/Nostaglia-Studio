@@ -3,6 +3,7 @@
 // A scene: { seconds, background, view, light, camera, things, front, sound }, see engine.js for what each of them does, and sound.js for what is
 // heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
 import { alongFilm, facesOf, goAlong, goodSpot, movesItself } from './along.js';
+import { cleanCap } from './cap.js';
 import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
 import { leadOf } from './led.js';
 import { GROUNDS, PLACES } from './sound.js';
@@ -62,6 +63,7 @@ function cleanThing(t) {
     // away. tip: how far its top leans back. shade: its shadow, much, long and soft compared with the others.
     slope: number(t.slope, -40, 40, 0) || undefined, yaw: number(t.yaw, -75, 75, 0) || undefined, tip: number(t.tip, -45, 45, 0) || undefined,
     shade: t.shade && cleanShade(t.shade),
+    cap: cleanCap(t.cap), // the cap of its tank, which the app lays over its picture
     lean: number(t.lean, -180, 180, undefined), sway: t.sway && { much: number(t.sway.much, 0, 30, 1), every: number(t.sway.every, 0.3, 20, 4) },
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),

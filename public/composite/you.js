@@ -9,17 +9,19 @@
 //   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
 //   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
 //   way: where it drives. road: along the road of the place, up to the top of the hill, see drive.js.  still: the viewer doesn't look after it
+// What is filled up and has a cap (thing.cap, see cap.js) is opened first, with the free hand, and closed again afterwards.
 //
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
 // that somebody would simply do (go there, pick it up first). What can't happen is said in plain words, and nothing else gets lost by it. A thing is
 // always in one place only: where it stood, in one hand, or where it was handed to.
-import { clamp, eyesAt, facingAt, focal, mix, RAD, seenAt, thingAt, widthOf } from './moves.js';
+import { clamp, eyesAt, facingAt, focal, mix, pointOf, RAD, seenAt, spotOf, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
 import { evenEase, pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
 import { flippedAt, handFor, hangingAt, turnsOver } from './joints.js';
 import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
 import { ledBody, ledEyes } from './led.js';
 import { driveOf, goneAt, wayFrom } from './drive.js';
+import { BACK, capOn, handOnCap, tankIn, TAKE, TURNS } from './cap.js';
 import { findWay, within } from './ways.js';
 
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -38,8 +40,11 @@ const REACH = 0.86; // metres from the middle of the body to what a hand can tak
 const ARM = 0.535; // from the shoulder to the wrist of an arm that is almost straight, see encounter/body.js
 const OUT = 0.5; // how far in front of the body a hand puts something into something
 const TIPPED = 58; // degrees: so far something is tipped that somebody pours out of
+const SPOUT = { x: 0.95, y: 0.3 }; // where most cans have it, on the side that goes down, in parts of what is seen of the picture. The import finds it, see imports.js
+const ROOM = 0.058; // metres that a fist needs between what it holds and what is behind that
 const OVER = 0.62; // and how far it holds something out to somebody, who reaches for it as far as 0.3 of their height
 const PACE = 1.35; // metres in a second, a calm walk
+const CARRIES = 42; // degrees to the side: there one sees the own hand and what hangs from it
 const CORNERS = 0.6; // so many metres before a corner one begins to turn
 const SMALL = 0.8; // metres: what is not taller is picked up, and one stands right before it
 
@@ -84,7 +89,9 @@ export function leansBack(where, eye, at, taken = 0) {
   const turn = to + shortest(at.turn - to) * taken; // what is in the hand is turned as the body is
   const ahead = (where.side - eye[0]) * Math.sin(turn) + (-where.far - eye[2]) * -Math.cos(turn);
   const down = clamp(Math.atan2(eye[1] - where.above - 0.5 * where.tall, Math.max(ahead, 0.02)) - 0.2, 0, 1.35);
-  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : -(where.faces ?? 0), turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
+  // Whoever walks past it sees that it is flat when it turns along with them all the way. Right before it nobody does, and there it shows them its front.
+  const less = mix(0.4 * gently((away - 0.75) / 1.2), 0.1, taken);
+  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : -(where.faces ?? 0), turn - less * Math.sin(turn), much), lean: down * (0.36 + 0.26 * taken) * much };
 }
 const shortest = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // A flat picture of somebody never shows its edge. Whoever comes to its side sees it turn along, as somebody does who keeps an eye on them, and its own
@@ -109,7 +116,11 @@ export function leansAt(where, t, eye, at) {
   if (!hold) return leansBack(where, eye, at);
   const [up, down] = takenAt(hold, t);
   const between = (a, b, k) => ({ tall: where.tall, who: where.who, ...Object.fromEntries(['side', 'above', 'far'].map((key) => [key, mix(a[key] ?? 0, b[key] ?? 0, k)])) });
-  return leansBack(between(between(hold.stood, where, up), hold.then ?? where, down), eye, at, up * (1 - down));
+  const now = leansBack(between(between(hold.stood, where, up), hold.then ?? where, down), eye, at, up * (1 - down));
+  // Right before what it is emptied into, it stands as that does. Otherwise a part of it would be inside of that.
+  const much = tracked(hold.acts, t, 'along');
+  const faces = much && hold.acts.findLast((a) => a.faces && t >= a.at).faces;
+  return much ? { turn: now.turn + shortest(faces.turn - now.turn) * much, lean: mix(now.lean, faces.lean, much) } : now;
 }
 // A 3D thing hangs from a hand with its long side along the leg. In degrees, as look.facing, and without the turn of the body.
 const hangsAt = (asset, own, turn) => { const { x = 1, z = 1 } = asset?.figure?.size ?? {}; const a = (x >= z ? 90 : 180); return a + 180 * Math.round((own + turn / RAD - a) / 180); };
@@ -126,6 +137,12 @@ export function gripOf(thing, asset, tall) {
   if (asset?.kind === 'model') return { side: 0, above: tall * (tall < 0.16 ? 0.5 : 0.96) };
   return { side: (g.x - foot.x) * metre * aspect * (thing.turn ? -1 : 1), above: (foot.y - g.y) * metre };
 }
+// Where it runs out of a picture that is tipped, from 0 to 1 in the whole of its file. down: 1 when its right side goes down, -1 for the left one.
+export function spoutOf(thing, asset, down) {
+  const right = (down > 0) === !thing?.turn; // of its picture
+  const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
+  return asset?.spouts?.[right ? 'right' : 'left'] ?? { x: bx + (right ? SPOUT.x : 1 - SPOUT.x) * bw, y: by + SPOUT.y * bh };
+}
 // What somebody would pick up with one hand.
 export const isSmall = (asset, tall, facing) => tall < SMALL && widthOf(asset, tall, facing) < 1;
 // Where one looks at somebody or something: into the eyes, when they were marked in the picture.
@@ -133,11 +150,7 @@ function faceOf(thing, asset, where) {
   const { tall } = where;
   if (asset?.eyes?.length && asset.kind !== 'model') {
     const n = asset.eyes.length;
-    const [x, y] = [asset.eyes.reduce((s, e) => s + e.x, 0) / n, asset.eyes.reduce((s, e) => s + e.y, 0) / n];
-    const [bx, by, bw, bh] = asset.box ?? [0, 0, 1, 1];
-    const foot = asset.foot ?? { x: bx + bw / 2, y: by + bh };
-    const metre = tall / Math.max(1e-3, foot.y - by);
-    return [where.side + (x - foot.x) * metre * ((asset.width || 1) / (asset.height || 1)) * (thing.turn ? -1 : 1), (where.ground ?? 0) + where.above + (foot.y - y) * metre, -where.far];
+    return pointOf(thing, asset, where, { x: asset.eyes.reduce((s, e) => s + e.x, 0) / n, y: asset.eyes.reduce((s, e) => s + e.y, 0) / n });
   }
   const person = asset?.figure?.moves?.length || asset?.from?.type === 'character';
   return [where.side, (where.ground ?? 0) + where.above + tall * (person ? 0.86 : tall > 1 ? 0.6 : 0.5), -where.far];
@@ -185,14 +198,17 @@ export function tell(plan) {
   const missing = (id) => !things.has(id) || out.gone?.[id];
   // Which point of something is meant, in the world.
   const pointOn = (id, at, spot, usual) => {
-    const w = wide(id, at);
     const s = spot ?? usual;
-    return [at.side + (s.x - 0.5) * w * (things.get(id).turn ? -1 : 1), at.above + (1 - s.y) * at.tall, -at.far];
+    if (assetOf(id)?.kind !== 'model') return spotOf(things.get(id), assetOf(id), at, s);
+    return [at.side + (s.x - 0.5) * wide(id, at) * (things.get(id).turn ? -1 : 1), at.above + (1 - s.y) * at.tall, -at.far];
   };
+  // What is meant for a vehicle goes into its tank, as long as nobody says another point of it.
+  const tankOf = (id) => (assetOf(id)?.kind === 'model' ? undefined : tankIn(assetOf(id)) ?? undefined);
   const deepOf = (id, at) => (assetOf(id)?.kind === 'model' ? widthOf(assetOf(id), at.tall, (things.get(id).look?.facing ?? 0) + 90) / 2 : 0);
   // Where one stands to deal with it, coming from where one is, and which way one faces there. Right before what is small, and before the nearest part of
   // what is large. The background is only known in front, so one comes from there and looks that way. Whoever is close enough stays.
-  const standFor = (id, at, near, x) => {
+  // aside: for what is small, how far to the right it lies then, in metres.
+  const standFor = (id, at, near, x, aside_ = 0) => {
     const from = state.at;
     const tiny = small(id, at);
     const spots = []; // { stand, arrive, worse }: where one could stand, and what is less good about it, in metres
@@ -205,7 +221,7 @@ export function tell(plan) {
       if (tiny ? away <= keep : away < keep + 0.12 && away > 0.45 * size && Math.abs(beside) < 75 * RAD) return { stand: from, arrive: facing };
       const most = (tiny ? 180 : 30) * RAD;
       const step = (tiny ? 20 : 10) * RAD;
-      for (const a of [clamp(beside, -most, most), ...Array.from({ length: Math.round((2 * most) / step) + 1 }, (_, i) => i * step - most)]) spots.push({ stand: [at.side + Math.sin(a) * keep, -at.far + Math.cos(a) * keep], arrive: -a, worse: 0.9 * Math.max(0, Math.abs(a) - 60 * RAD) });
+      for (const a of [clamp(beside, -most, most), ...Array.from({ length: Math.round((2 * most) / step) + 1 }, (_, i) => i * step - most)]) spots.push({ stand: [at.side + Math.sin(a) * keep - Math.cos(a) * aside_, -at.far + Math.cos(a) * keep + Math.sin(a) * aside_], arrive: -a, worse: 0.9 * Math.max(0, Math.abs(a) - 60 * RAD) });
     } else {
       const [half, deep] = [wide(id, at) / 2, deepOf(id, at)];
       const behind = from[1] < -at.far - deep - 0.8 * size; // whoever has already gone past it stays there
@@ -376,6 +392,92 @@ export function tell(plan) {
     return { from: t, to: t + seconds + turns, long: path.length };
   }
 
+  // Where a hand has to be so that the spout of what it has tipped is at a point. down: 1 when its right side goes down, -1 for the left one. faces: how it
+  // stands then, { turn, lean }.
+  const tippedTo = (point, hold, down, faces) => {
+    const [thing, asset] = [things.get(hold.thing), assetOf(hold.thing)];
+    const { x = 1, y = 1, z = 1 } = asset?.figure?.size ?? {};
+    // From the ground below it to the spout, to the right and up, while it hangs. And then from the grip, and tipped.
+    const [px, py] = hold.flat ? pointOf({ turn: thing.turn }, asset, { side: 0, far: 0, tall: hold.tall }, spoutOf(thing, asset, down)) : [0.42 * down * (Math.max(x, z) / y) * hold.tall, 0.86 * hold.tall];
+    const [sx, sy, a] = [px - hold.grip.side, py - hold.grip.above, down * TIPPED * RAD];
+    const p = leaned({ side: sx * Math.cos(a) + sy * Math.sin(a), above: sy * Math.cos(a) - sx * Math.sin(a) }, faces);
+    return point.map((v, i) => v - p[i]);
+  };
+  // Fills up what has a cap, see cap.js. The viewer stands right before it, as far away as both hands get there. The free one takes the cap off and keeps it,
+  // the other one brings the spout exactly to the opening, and then the cap goes on again.
+  const open = (a, thing, hand) => {
+    const [who, cap] = [nameOf(things.get(a.to)), capOn(things.get(a.to), assetOf(a.to), where(a.to, t + 1))];
+    const free = hand === 'right' ? 'left' : 'right';
+    if (state.hands[free]) return say(a, `Both of your hands are full. One of them has to be free to take the cap of ${who} off.`);
+    if (cap.at[1] < 0.2 || cap.at[1] > 1.85 * size) return say(a, `The cap of ${who} is ${Math.max(0, cap.at[1]).toFixed(1)} metres above the ground. Nobody gets there with their hands.`);
+    const [ox, , oz] = cap.out;
+    const turn = state.facing + shortest(Math.atan2(-ox, oz) - state.facing);
+    const hold = out.holds.findLast((h) => h.thing === thing);
+    const down = { right: 1, left: -1 }[a.way] ?? (hand === 'right' ? 1 : -1);
+    // The can stands as the picture does into which it is emptied, and so far before it that there is room for the hand.
+    const flat = Math.hypot(ox, oz);
+    const faces = hold.flat ? { turn: Math.atan2(cap.right[2], cap.right[0]), lean: Math.asin(clamp(-(cap.up[0] * ox + cap.up[2] * oz) / flat, -1, 1)) } : { turn, lean: 0 };
+    const before_ = Math.max(ROOM * size, hold.flat ? 0 : Math.min(...[0, 90].map((a_) => widthOf(assetOf(thing), hold.tall, a_))) / 2);
+    // Somebody who bends down like this at a spot: where the hand with the can is then, and what is bad about it. The spout is seen right above the opening, and
+    // what runs out of it falls into that. Both hands have to get there, the eyes don't come too close, and they don't look down along the vehicle.
+    const wrists = [0, TURNS].map((turned) => handOnCap(cap, free, { turned }, size).at);
+    const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const like = (bend, [x, z], facing) => {
+      const { body, eye } = postureOf({ walk: { ...still, x, z, turn: facing }, look: { yaw: facing, pitch: -0.7 }, ...bend, size });
+      const way = eye.map((v, k) => v - cap.at[k]);
+      const k = Math.min(0.35, before_ / Math.max(0.1, way.reduce((sum, v, n) => sum + v * cap.out[n], 0)));
+      const to = tippedTo(cap.at.map((v, n) => v + way[n] * k + 0.05 * size * cap.up[n] - 0.014 * size * down * cap.right[n]), hold, down, faces);
+      const short = (h, p) => Math.max(0, apart(p, body([(h === 'right' ? 0.183 : -0.183) * size, (BODY.shoulder - 0.01) * size, 0.006])) - (ARM - 0.012) * size);
+      const over = (v) => Math.max(0, v) ** 2;
+      const steep = Math.atan2(way[1], Math.hypot(way[0], way[2])) / RAD;
+      const bad = 60 * Math.max(...wrists.map((p) => short(free, p)), short(hand, [to[0] + cap.out[0] * 0.04 * size, to[1] + 0.07 * size, to[2] + cap.out[2] * 0.04 * size]))
+        + over((steep - 42) / 14) + over((0.46 * size - apart(eye, to)) / 0.1) + over((0.62 * size - apart(eye, cap.at)) / 0.12) + 0.5 * bend.crouch + Math.abs(bend.lean - 4) / 40;
+      return { to, bad, bend };
+    };
+    if (!a.tried) {
+      const spotAt = (near) => [cap.at[0] + (ox / flat) * near, cap.at[2] + (oz / flat) * near];
+      let best = null;
+      for (const near of a.near ? [a.near] : [0.56, 0.62, 0.68, 0.74, 0.8, 0.86].map((v) => v * size)) for (let crouch = 0; crouch < 1.25; crouch += 0.1) for (const lean of [-16, -8, 0, 8]) {
+        const { bad, bend } = like({ crouch, lean }, spotAt(near), turn);
+        if (!best || bad < best.bad) best = { bad, bend, stand: spotAt(near) };
+      }
+      a.bend = { crouch: round(best.bend.crouch), lean: best.bend.lean };
+      if (Math.hypot(best.stand[0] - state.at[0], best.stand[1] - state.at[1]) > 0.12) { queue.unshift({ what: 'walk', to: a.to, stand: best.stand, arrive: turn, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
+    }
+    if (Math.abs(shortest(turn - state.facing)) > 12 * RAD) t += 0.8 * turnTo(turn, t);
+    const { to, bend } = like(a.bend, state.at, state.facing);
+    const from = t;
+    const lifts = from + TAKE.out - 0.25; // it comes while the other hand goes
+    const tips = lifts + TIMES.lifted;
+    const ends = lifts + TIMES.tipped + (a.seconds ?? 1.1);
+    const back = ends + 0.55;
+    const run = { from: thing, down, at: round(tips + 0.55 * (TIMES.tipped - TIMES.lifted)), to: round(ends + 0.16) };
+    (out.caps ??= []).push({ thing: a.to, hand: free, off: round(from), on: round(back), run, ...Object.fromEntries(Object.entries(cap).map(([key, v]) => [key, v.map((n) => Math.round(n * 1e4) / 1e4)])) });
+    hold.acts.push(
+      { at: round(lifts), over: TIMES.lifted, to: V(to), turn: hand === 'right' ? -90 : 90, easy: 1, along: 1, faces }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED },
+      { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', turn: 0, easy: 0, along: 0 },
+    );
+    // The eyes are on the cap, then between what the other hand brings and the opening, and on the cap again.
+    const eyesOn = (at, aside) => lookAt(at, V(cap.at.map((v, i) => v + 0.05 * cap.up[i] - aside * size * down * cap.right[i])));
+    eyesOn(from - 0.1, 0);
+    eyesOn(lifts + 0.15, 0.12);
+    eyesOn(back - 0.2, 0);
+    out.back.push({ at: round(from + 0.02), ...bend, over: 1.05 }, { at: round(back + BACK.tight), crouch: 0, lean: 0, over: 1.1 });
+    const heard = (at, name, loud, by = a.to) => out.sounds.push({ t: round(at), name, who: by, loud });
+    heard(from + TAKE.loose - 0.02, 'cap-off', 0.4);
+    heard(tips + 0.3, 'nozzle-in', 0.22);
+    out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'pour', run.at, run.to).filter((x) => x.name === 'pour'));
+    heard(ends + 0.12, 'nozzle-out', 0.25);
+    heard(back + BACK.tight - 0.06, 'cap-on', 0.4);
+    const done = back + BACK.free + 0.1;
+    lookAt(done - 0.1, `thing:${a.to}`);
+    note({ ...a, what: 'open', added: true }, from, lifts, { hand: free });
+    note(a, lifts, ends + 0.3 + TIMES.hang, { hand });
+    note({ ...a, what: 'shut', added: true }, back, back + BACK.hangs, { hand: free });
+    t = done;
+    return undefined;
+  };
+
   const DO = {
     walk(a) {
       const to = typeof a.to === 'string' ? a.to : a.thing;
@@ -383,14 +485,16 @@ export function tell(plan) {
       if (a.to?.far === undefined && inHand(to)) return say(a, `You already have ${nameOf(things.get(to))} in your hand.`);
       const goal = a.to?.far !== undefined ? [a.to.side, -a.to.far] : null;
       const at = goal ? null : where(to, t);
-      const { stand, arrive } = goal ? { stand: goal, arrive: null } : standFor(to, at, a.near, a.x ?? (a.spot ? pointOn(to, at, a.spot)[0] : undefined));
+      const { stand, arrive } = goal ? { stand: goal, arrive: null } : a.stand ? a : standFor(to, at, a.near, a.x ?? (a.spot ? pointOn(to, at, a.spot)[0] : undefined), a.aside);
       const went = walk(a, stand, { arrive });
       if (!went) { if (!goal) { watch(t, `thing:${to}`); face(`thing:${to}`); } note(a, t, t + 0.3); t += 0.3; return; }
       if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
-      // On a longer way one looks where one steps, and sees the own feet and hands.
+      // On a longer way one looks where one steps, and sees the own feet and hands. And whoever carries something looks at that.
       if (went.long > 2.2 && a.glance !== false) {
         const at_ = went.from + 0.28 * (went.to - went.from);
-        out.looks.push({ at: round(at_), to: 'path', down: -60, over: 0.65 });
+        const full = ['right', 'left'].find((h) => state.hands[h] && where(state.hands[h], t).tall > 0.2);
+        out.looks.push({ at: round(at_), to: 'path', down: full ? -63 : -60, over: 0.65, ...(full && { turn: (full === 'right' ? 1 : -1) * CARRIES }) });
+        if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + 1.15), shows: 0, over: 0.9 });
         if (goal) ahead(at_ + 1.2, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + 1.2), to: `thing:${to}`, over: 0.8 });
       }
       note(a, went.from, went.to);
@@ -429,15 +533,22 @@ export function tell(plan) {
       if (!hand) return say(a, 'Both of your hands are full. Put something down first.');
       const grip = gripOf(things.get(a.thing), assetOf(a.thing), at.tall);
       const spot = [at.side + grip.side, at.above + grip.above, -at.far];
-      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
+      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true, aside: (hand === 'right' ? 0.025 : -0.025) * size }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
       face(`thing:${a.thing}`);
+      // Bending down one turns to it completely, otherwise the hand takes it at the edge of the picture.
+      const askew = wayOf(`thing:${a.thing}`, t);
+      if (askew !== null && Math.abs(shortest(askew - state.facing)) > 6 * RAD) turnTo(askew, t - 0.1);
       const from = t;
       const grab = from + TIMES.grab;
       lookAt(from - 0.15, `thing:${a.thing}`);
       const body = { x: state.at[0], z: state.at[1], turn: state.facing };
       const flat = assetOf(a.thing)?.kind !== 'model';
-      const handle = (eye) => { const p = leaned(grip, flat ? leansBack(at, eye, body) : { turn: 0, lean: 0 }); return [at.side + p[0], at.above + p[1], -at.far + p[2]]; };
-      out.back.push({ at: round(from + 0.02), ...bendFor(handle, state.at, state.facing, hand, size), over: 1.05 }, { at: round(grab + 0.12), crouch: 0, lean: 0, over: 1.15 });
+      const handle = (eye, above = grip.above) => { const p = leaned({ side: grip.side, above }, flat ? leansBack(at, eye, body) : { turn: 0, lean: 0 }); return [at.side + p[0], at.above + p[1], -at.far + p[2]]; };
+      const bend = bendFor(handle, state.at, state.facing, hand, size);
+      out.back.push({ at: round(from + 0.02), ...bend, over: 1.05 }, { at: round(grab + 0.12), crouch: 0, lean: 0, over: 1.15 });
+      // While one bends down to it, the eyes go to where the hand takes it. From up there it is only seen as a whole, and from close by the hand would be beside the picture.
+      const { eye } = postureOf({ walk: { ...still, x: body.x, z: body.z, turn: body.turn }, look: { yaw: body.turn, pitch: -1.2 }, ...bend, size });
+      lookAt(from + 0.3, V(handle(eye).map((v, i) => mix(v, handle(eye, 0.45 * at.tall)[i], 0.4))), { over: 0.8 });
       out.holds.push({ thing: a.thing, hand, reach: round(from + 0.1), from: round(grab), stood: { ...only(at), ...(at.by && { by: at.by }) }, ...(flat ? { flat } : { facing: round(hangsAt(assetOf(a.thing), at.facing ?? things.get(a.thing).look?.facing ?? 0, state.facing)) }), spot: V(spot), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, ...(turnsAlong(things.get(a.thing), assetOf(a.thing)) && { who: true }), acts: [{ at: round(grab + 0.05), over: TIMES.hang, to: 'hang' }] });
       state.hands[hand] = a.thing;
       if (state.moved[a.thing]?.by) { const { by, since, ...moved } = state.moved[a.thing]; state.moved[a.thing] = moved; } // taken back
@@ -454,16 +565,17 @@ export function tell(plan) {
       if (!hand) return say(a, 'There is nothing in your hand that you could give.');
       if (missing(a.to)) return say(a, 'The one you should give it to is not in the scene any more.');
       const at = where(a.to, t + 1);
+      const spot = a.spot ?? (a.then === 'stays' ? undefined : tankOf(a.to));
       // Somebody with a hand gets it into that hand, at the height at which they would take it. Everything else gets it somewhere at the front.
       const takes = a.then === 'stays' && hasHands(assetOf(a.to));
       const usual = { x: 0.5, y: clamp(1 - (takes ? Math.min((1.12 * size - at.above) / at.tall, 0.68) : (1.02 * size - at.above) / at.tall), 0.08, 0.9) };
       const reach = (takes ? OVER : OUT) * size;
       const near = a.near ?? (takes && assetOf(a.to).kind === 'model' ? reach + 0.3 * at.tall - deepOf(a.to, at) : 0.95 * size);
-      const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.14 * size * (hand === 'right' ? 1 : -1) : undefined;
+      const x = spot ? pointOn(a.to, at, spot)[0] - 0.14 * size * (hand === 'right' ? 1 : -1) : undefined;
       const { stand } = standFor(a.to, at, near, x);
       if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.3) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
-      face(before(a.to, at, hand, 0.14 * size, a.spot, usual));
-      const p = before(a.to, at, hand, 0.14 * size, a.spot, usual);
+      face(before(a.to, at, hand, 0.14 * size, spot, usual));
+      const p = before(a.to, at, hand, 0.14 * size, spot, usual);
       const { to, inside, away } = upTo(p, hand, reach);
       const from = t;
       const given = from + TIMES.given;
@@ -507,14 +619,16 @@ export function tell(plan) {
       if (!hand && thing && !missing(thing) && !a.fetched) { queue.unshift({ what: 'take', thing, id: a.id, added: true }, { ...a, fetched: true }); return undefined; }
       if (!hand) return say(a, 'There is nothing in your hand that you could fill it up with.');
       if (missing(a.to)) return say(a, 'What you should fill up is not in the scene any more.');
+      if (things.get(a.to).cap && assetOf(a.to)?.kind !== 'model') return open(a, thing, hand);
       const at = where(a.to, t + 1);
+      const spot = a.spot ?? tankOf(a.to);
       const usual = { x: 0.5, y: clamp(1 - (1.02 * size - at.above) / at.tall, 0.08, 0.9) };
       const near = a.near ?? 0.8 * size;
-      const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.14 * size * (hand === 'right' ? 1 : -1) : undefined;
+      const x = spot ? pointOn(a.to, at, spot)[0] - 0.14 * size * (hand === 'right' ? 1 : -1) : undefined;
       const { stand } = standFor(a.to, at, near, x);
       if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.3) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
-      face(before(a.to, at, hand, 0.14 * size, a.spot, usual));
-      const p = before(a.to, at, hand, 0.14 * size, a.spot, usual);
+      face(before(a.to, at, hand, 0.14 * size, spot, usual));
+      const p = before(a.to, at, hand, 0.14 * size, spot, usual);
       const hold = out.holds.findLast((h) => h.thing === thing);
       const { to } = upTo(p, hand, OVER * size, 0.1 + (hold.flat ? 0 : Math.min(...[0, 90].map((a_) => widthOf(assetOf(thing), hold.tall, a_))) / 2));
       const from = t;
@@ -537,11 +651,16 @@ export function tell(plan) {
       if (!hand) return say(a, 'There is nothing in your hand that you could put down.');
       const thing = state.hands[hand];
       const hold = out.holds.findLast((h) => h.thing === thing);
+      const side = hand === 'right' ? 1 : -1;
+      // Right before one, a little to the side of the hand. When something stands there, or would drive over it, one turns until there is room.
+      const beside = (turn) => { const [cos, sin] = [Math.cos(turn), Math.sin(turn)]; return [state.at[0] + sin * 0.7 * size + cos * 0.08 * size * side, state.at[1] - cos * 0.7 * size + sin * 0.08 * size * side]; };
+      const room = 0.12 + widthOf(assetOf(thing), hold.tall) / 2;
+      const taken = ([x, z]) => inTheWay(t + 1).some((b) => Math.abs(x - b.x) < b.wide + room && Math.abs(z - b.z) < b.deep + room);
+      const turn = [0, 30, -30, 60, -60, 90, -90, 120].map((v) => state.facing + v * side * RAD).find((v) => !taken(beside(v))) ?? state.facing;
+      if (turn !== state.facing) t += 0.8 * turnTo(turn, t);
       const from = t;
       const laid = from + TIMES.laid;
-      const side = hand === 'right' ? 1 : -1;
-      const [cos, sin] = [Math.cos(state.facing), Math.sin(state.facing)];
-      const spot = [state.at[0] + sin * 0.72 * size + cos * 0.2 * size * side, state.at[1] - cos * 0.72 * size + sin * 0.2 * size * side];
+      const spot = beside(state.facing);
       const to = [spot[0], hold.grip.above, spot[1]];
       const body = { x: state.at[0], z: state.at[1], turn: state.facing };
       const at = { side: round(to[0] - hold.grip.side), above: 0, far: round(-to[2]), tall: hold.tall, ...(hold.facing !== undefined && { facing: round(hold.facing - state.facing / RAD) }) };
@@ -755,7 +874,7 @@ const finder = (plan, size, whereIs) => (to, t, w) => {
   // Whoever stands right in front of something wide looks at the part that is before them, and not along it to its middle.
   const half = widthOf(asset, where.tall, thing.look?.facing) / 2;
   const near = clamp((1.5 * half + 0.8 - Math.hypot(face[0] - w.x, face[2] - w.z)) / (half + 0.3));
-  if (half < 0.6 || near <= 0) return face;
+  if (half < 0.6 || near <= 0 || asset?.eyes?.length) return face; // but whoever sits in it is what one looks at
   const k = near * near * (3 - 2 * near);
   return [mix(face[0], clamp(w.x, where.side - half * 0.9, where.side + half * 0.9), k), mix(face[1], clamp(1.05 * size, where.above, where.above + where.tall), k * 0.7), face[2]];
 };
@@ -791,13 +910,17 @@ function soundsWith(thing, asset, what, t, until) {
 // ---------- Any moment of it ----------
 const tracked = (list, t, key) => { let v = 0; for (const a of list) if (a[key] !== undefined && t >= a.at) v = mix(v, a[key], a.over ? reachEase((t - a.at) / a.over) : 1); return v; };
 // Where a hand that hangs has what it holds, about. The body knows it exactly, see body.js.
-const hanging = (you, hand, w) => { const s = you.size; const out = hand === 'right' ? 1 : -1; const [ahead, side] = [0.1 * s + 0.1 * (out > 0 ? w.armRight : w.armLeft), 0.27 * s * out]; return [w.x + Math.cos(w.turn) * side + Math.sin(w.turn) * ahead, 0.72 * s + w.bob, w.z + Math.sin(w.turn) * side - Math.cos(w.turn) * ahead]; };
+const hanging = (you, hand, w, shown = 0) => { const s = you.size; const out = hand === 'right' ? 1 : -1; const [ahead, side] = [(0.1 + 0.2 * shown) * s + 0.1 * (out > 0 ? w.armRight : w.armLeft), (0.27 + 0.05 * shown) * s * out]; return [w.x + Math.cos(w.turn) * side + Math.sin(w.turn) * ahead, 0.72 * s + w.bob, w.z + Math.sin(w.turn) * side - Math.cos(w.turn) * ahead]; };
 // How far something is tipped in the hand that has it, in degrees, to its right with more than 0. And how far a 3D thing is turned there, as look.facing.
 export const tiltAt = (hold, t) => tracked(hold.acts, t, 'tilt');
 export const turnedAt = (hold, t) => tracked(hold.acts, t, 'turn');
+// How much the hand gives way to the arm, from 0 to 1, so the wrist isn't bent too far, see encounter/body.js.
+export const easedAt = (hold, t) => tracked(hold.acts, t, 'easy');
+// How much it is held to the front while it hangs from the hand, so the one who carries it sees it.
+export const shownAt = (hold, t) => tracked(hold.shows ?? [], t, 'shows');
 // The hold of a thing at a moment, and where its grip is by then. free: the point of the hand that it hangs from, when somebody knows it better.
 export function holdAt(you, id, t) { return you.holds.findLast((h) => h.thing === id && t >= h.from) ?? null; }
-export function gripAt(you, hold, t, w, free = hanging(you, hold.hand, w)) {
+export function gripAt(you, hold, t, w, free = hanging(you, hold.hand, w, shownAt(hold, t))) {
   let p = hold.spot;
   for (const a of hold.acts) {
     if (t < a.at) break;

@@ -165,7 +165,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && plan.you.tall]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive, !!x.cap]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && plan.you.tall]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();

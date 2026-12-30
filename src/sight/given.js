@@ -17,7 +17,7 @@ import * as store from '../storage.js';
 import { FOLLOWED, RATE } from './alike.js';
 
 const PART = 0.55; // how much of a picture has to be within the scene
-const HANDS = new Set(['take', 'give', 'pour', 'put', 'touch', 'wave', 'back', 'out']); // while the viewer does this, a hand of theirs may be in front of it
+const HANDS = new Set(['take', 'give', 'open', 'pour', 'shut', 'put', 'touch', 'wave', 'back', 'out']); // while the viewer does this, a hand of theirs may be in front of it
 const EDGE = 0.08; // seconds around the place where two scenes meet, in which it is not sure which of them is seen
 const short = (corners) => corners.map((p) => p.map((v) => Math.round(v * 1e5) / 1e5));
 

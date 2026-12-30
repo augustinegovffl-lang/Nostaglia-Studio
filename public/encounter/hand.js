@@ -259,6 +259,8 @@ export const HANDS = {
   hook: { index: [30, 82, 46], middle: [32, 86, 48], ring: [36, 84, 46], pinky: [40, 78, 42], thumb: [8, 10, 14, 18], spread: 1 },
   // a finger that turns or presses something, the thumb against it
   pinch: { index: [48, 48, 28], middle: [54, 56, 30], ring: [40, 50, 26], pinky: [34, 44, 24], thumb: [30, 14, 20, 26], spread: 2 },
+  // around the edge of a cap that is as wide as a palm, with the thumb and three fingertips
+  lid: { index: [20, 56, 32], middle: [27, 51, 31], ring: [38, 33, 17], pinky: [41, 33, 17], thumb: [26, 42, 14, -4], spread: 0 },
   // half raised, before a word comes
   asking: { index: [10, 22, 12], middle: [16, 26, 14], ring: [22, 32, 16], pinky: [26, 34, 18], thumb: [0, 14, 8, 8], spread: 5 },
 };
@@ -350,8 +352,105 @@ export class Hand {
     bend('thumb-metacarpal', 'thumb-phalanx-proximal', mid);
     bend('thumb-phalanx-proximal', 'thumb-phalanx-distal', tip);
     bend('thumb-phalanx-distal', 'thumb-tip', 0);
-    this.bones.forEach((b, i) => b.matrix.copy(this.world[i]));
+    this.world.forEach((m, i) => this.bones[i].matrix.copy(m));
   }
+
+  // The hand of the model ends two centimetres behind the wrist. Here its skin goes on into the sleeve and bends on its way there, so nobody sees where the
+  // hand ends when the wrist is bent and the sleeve slides back. The colours are those of the hand right before, as in a mirror.
+  withArm() {
+    const { geometry: g, material } = this.mesh;
+    const [p, uv, index, joint, share] = [g.attributes.position, g.attributes.uv, g.index, g.attributes.skinIndex, g.attributes.skinWeight];
+    const middle = new THREE.Vector3().setFromMatrixPosition(this.centre).negate(); // the wrist, in the space of the model
+    const bone = Object.assign(new THREE.Bone(), { name: 'arm', matrixAutoUpdate: false });
+    this.bones.push(bone);
+    this.arm = bone;
+    this.object.add(bone);
+    const goes = (y) => smooth(0.001, 0.045, y); // how much of the way to the arm a point behind the wrist has gone
+    for (let i = 0; i < p.count; i += 1) {
+      const much = goes(p.getY(i) - middle.y);
+      if (!much) continue;
+      const own = [0, 1, 2, 3].map((k) => [joint.getComponent(i, k), share.getComponent(i, k)]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      const all = own.reduce((sum, [, v]) => sum + v, 0) || 1;
+      [...own.map(([j, v]) => [j, (v / all) * (1 - much)]), [this.bones.length - 1, much]].forEach(([j, v], k) => { joint.setComponent(i, k, j); share.setComponent(i, k, v); });
+    }
+    // The outline of the hand at a height: for every direction how far it is from the middle there, and which point of its picture lies there.
+    const AROUND = 56;
+    const outline = (y) => {
+      const lines = [];
+      for (let i = 0; i < index.count; i += 3) {
+        const corners = [0, 1, 2].map((k) => index.getX(i + k));
+        const cut = [];
+        for (const [a, b] of [[0, 1], [1, 2], [2, 0]].map((e) => e.map((k) => corners[k]))) {
+          const [ya, yb] = [p.getY(a) - middle.y - y, p.getY(b) - middle.y - y];
+          if (ya * yb > 0 || ya === yb) continue;
+          const u = ya / (ya - yb);
+          cut.push([[p.getX(a), p.getX(b)], [p.getZ(a), p.getZ(b)], [uv.getX(a), uv.getX(b)], [uv.getY(a), uv.getY(b)]].map(([v, w], k) => v + (w - v) * u - (k === 0 ? middle.x : k === 1 ? middle.z : 0)));
+        }
+        if (cut.length >= 2) lines.push(cut);
+      }
+      const ends = lines.flat();
+      const at = [0, 1].map((k) => (Math.min(...ends.map((e) => e[k])) + Math.max(...ends.map((e) => e[k]))) / 2);
+      const spots = Array.from({ length: AROUND }, (_, n) => {
+        const [dx, dz] = [Math.cos((n / AROUND) * 2 * Math.PI), Math.sin((n / AROUND) * 2 * Math.PI)];
+        let best = null;
+        for (const [a, b] of lines) {
+          const [ax, az, bx, bz] = [a[0] - at[0], a[1] - at[1], b[0] - at[0], b[1] - at[1]];
+          const under = dx * (bz - az) - dz * (bx - ax);
+          if (Math.abs(under) < 1e-12) continue;
+          const [far, u] = [(ax * bz - az * bx) / under, (ax * dz - az * dx) / under];
+          if (u >= -1e-6 && u <= 1 + 1e-6 && far > (best?.far ?? 0)) best = { far, uv: [a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u] };
+        }
+        return best;
+      });
+      return { at, spots: spots.map((s, n) => s ?? spots.find(Boolean, n)) };
+    };
+    // What the skin looks like at a point of its picture.
+    const { image, flipY } = material.map;
+    const paint = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }).getContext('2d', { willReadFrequently: true });
+    paint.drawImage(image, 0, 0, 256, 256);
+    const { data } = paint.getImageData(0, 0, 256, 256);
+    const colourAt = ([u, v]) => { const i = (Math.min(255, Math.max(0, Math.floor((flipY ? 1 - v : v) * 256))) * 256 + Math.min(255, Math.max(0, Math.floor(u * 256)))) * 4; return new THREE.Color().setRGB(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, THREE.SRGBColorSpace); };
+    const LAST = 0.006; // so far back the hand is still whole
+    const end = outline(LAST);
+    // What of the hand is behind that goes inwards, so its own end doesn't look out of the arm.
+    for (let i = 0; i < p.count; i += 1) {
+      const in_ = 0.2 * smooth(LAST, 0.018, p.getY(i) - middle.y);
+      if (in_) [[0, 'X', middle.x], [1, 'Z', middle.z]].forEach(([k, axis, from]) => { const v = p[`get${axis}`](i) - from; p[`set${axis}`](i, from + v + (end.at[k] - v) * in_); });
+    }
+    const rings = [-0.006, -0.002, 0.002, 0.006, 0.01, 0.015, 0.021, 0.028, 0.036, 0.046, 0.058, 0.072, 0.09, 0.11];
+    const [spots, colours, faces, joints, shares] = [[], [], [], [], []];
+    const colouring = rings.map((y) => outline(Math.max(-0.045, Math.min(LAST, 2 * LAST - y))).spots.map((s) => colourAt(s.uv)));
+    rings.forEach((y, j) => {
+      const u = smooth(LAST, 0.11, y);
+      const inside = [0.95, 0.975, 0.993][j] ?? 1.003;
+      for (let n = 0; n < AROUND; n += 1) {
+        const [c, s] = [Math.cos((n / AROUND) * 2 * Math.PI), Math.sin((n / AROUND) * 2 * Math.PI)];
+        const arm = 1 / Math.hypot(c / 0.026, s / 0.032);
+        const far = (end.spots[n].far * (1 - u) + arm * u) * inside;
+        spots.push(middle.x + end.at[0] * (1 - u) + c * far, middle.y + y, middle.z + end.at[1] * (1 - u) + s * far);
+        // Softly, over the neighbours: a line or a hair of the hand doesn't go on along the arm.
+        const near = [-2, -1, 0, 1, 2].flatMap((dn) => [-1, 0, 1].map((dj) => colouring[Math.min(rings.length - 1, Math.max(0, j + dj))][(n + dn + AROUND) % AROUND]));
+        colours.push(...['r', 'g', 'b'].map((k) => near.reduce((sum, x) => sum + x[k], 0) / near.length));
+        joints.push(this.index.wrist, this.bones.length - 1, 0, 0);
+        shares.push(1 - goes(y), goes(y), 0, 0);
+        if (j) { const [a, b, d, e] = [(j - 1) * AROUND + n, (j - 1) * AROUND + ((n + 1) % AROUND), j * AROUND + n, j * AROUND + ((n + 1) % AROUND)]; faces.push(a, d, b, b, d, e); }
+      }
+    });
+    const skin = new THREE.BufferGeometry();
+    for (const [name, list, size] of [['position', spots, 3], ['color', colours, 3], ['skinWeight', shares, 4]]) skin.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
+    skin.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
+    skin.setIndex(faces);
+    skin.computeVertexNormals();
+    const like = Object.assign(material.clone(), { map: null, bumpMap: null, vertexColors: true });
+    const mesh = Object.assign(new THREE.SkinnedMesh(skin, like), { frustumCulled: false, castShadow: true, receiveShadow: true });
+    this.object.add(mesh);
+    const skeleton = new THREE.Skeleton(this.bones, [...this.joints.map((j) => j.away), this.centre.clone()]);
+    for (const x of [this.mesh, mesh]) x.bind(skeleton, new THREE.Matrix4());
+    this.along([0, 1, 0]);
+    return like;
+  }
+  // Which way the arm goes from the wrist, in the hand's own space.
+  along(way) { this.arm?.matrix.makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...way).normalize())); }
 
   // Where a point of the hand is, in the hand's own space: the middle of the fist, the tip of a finger.
   point(name) {
