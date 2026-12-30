@@ -302,17 +302,18 @@ test('an earlier video comes back with its words, settings and scenes', async ()
   const first = films.at(-1);
   assert.equal(first.gone, null);
   assert.match(films.at(-2).changed.join(' '), /^Scene \d made again$/); // ten of them are kept
-  const now = files(p);
+  const words = () => p.scenes.map((s) => s.visual);
+  const [now, were] = [files(p), words()];
   p = (await call('POST', `/api/projects/${id}/back`, { file: first.file })).body;
   assert.equal(p.exports[0].file, first.file);
   assert.equal(p.exports[0].key, p.filmKey, 'nothing has to be made again');
-  assert.doesNotMatch(p.scenes[2].visual, /exactly one Otto/);
+  assert.notDeepEqual(words(), were);
   assert.notDeepEqual(files(p), now);
   assert.ok(p.review.scenes.every((s) => s.film && there(p, s.clip)));
   // And back to the newest one, with what was kept in it.
   p = (await call('POST', `/api/projects/${id}/back`, { file: films[0].file })).body;
   assert.equal(p.exports[0].file, films[0].file);
-  assert.deepEqual(files(p)[2], now[2]);
+  assert.deepEqual([files(p)[2], words()], [now[2], were]);
   assert.equal(states(p)[2], 'kept');
 });
 
