@@ -9,7 +9,7 @@
 // their originals. Afterwards every film is measured like the reference, so nobody has to guess what was followed.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLLOWS, lay, UNDER } from './animate/laid.js';
+import { FOLLOWS, lay, needLaying, UNDER } from './animate/laid.js';
 import { measure, clipProblems } from './checks.js';
 import { canFollow, clipGraph, CLIP_SIZES, followGraph, framesFor, uploadImage } from './comfy.js';
 import { ADDONS, addonFile, bringAddon, hasAddon, megabytes } from './encounter/addons.js';
@@ -269,6 +269,7 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
   const seed = (n) => SEED + 10 * tries + n;
   const over = v.guide === 'rough' && !!g.files; // whether the files of the person are laid over this one
   let astray = 0; // how often a film of it had nothing to do with the drawing
+  if (over) await needLaying();
   const pieces = v.guide ? PIECES : [{ id: 'part-1', from: 0, to: 96, carry: 0 }, { id: 'part-2', from: 96, to: 192, carry: 1 }];
   const making = [];
   for (const [i, piece] of pieces.entries()) {

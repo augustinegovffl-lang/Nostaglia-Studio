@@ -43,13 +43,13 @@ export async function abilities() {
       },
       {
         id: 'real', name: `${LTX} with the 3D add-on`, role: 'Turns a rough 3D film into a real-looking one', installed: hasAddon('real'), size: megabytes('real'), can: {
-          reference: can('partly', 'As without it.'), identity: can('partly', 'It makes the figure anew out of a rough one. In the gaming film it came out like plastic.'), face: can('partly', 'Only what is in the rough film.'), eyes: can('partly', 'Only what is in the rough film.'), body: can('yes', 'Follows legs and hands of the rough film.'),
+          reference: can('partly', 'As without it.'), identity: can('partly', 'It makes the figure anew out of a rough one. In the gaming film it came out like plastic. So in version C of the test, and in the scenes of a film, your own files are laid over what it makes.'), face: can('partly', 'Only what is in the rough film.'), eyes: can('partly', 'Only what is in the rough film.'), body: can('yes', 'Follows legs and hands of the rough film.'),
           guidance: can('yes', `It is made for this.${need('real')}`), camera: can('yes', 'The camera path is in every picture that it follows.'), place: can('partly', 'Shapes stay in place. Fast looks to the ground became mush in the gaming film.'), ends: can('yes', 'As without it.'), steady: can('partly', 'Good when the movement is slow.'), check: can('no', 'The app looks at the clips instead.'),
         },
       },
       {
         id: 'app', name: 'The app itself', role: 'Measures, checks and joins', installed: canRead(), can: {
-          reference: can('no', 'It makes no pictures.'), identity: can('partly', 'Finds faces that change a lot. Small drifts need your eyes.'), face: can('no', 'It makes no pictures.'), eyes: can('no', 'It makes no pictures.'), body: can('no', 'It makes no pictures.'),
+          reference: can('no', 'It makes no pictures.'), identity: can('partly', 'Your own files stay exactly as they are when it moves them, or lays them over a film. In what a model has painted it finds faces that change a lot. Small drifts need your eyes.'), face: can('no', 'It makes no pictures.'), eyes: can('no', 'It makes no pictures.'), body: can('no', 'It makes no pictures.'),
           guidance: can('yes', 'Reads the camera path, the pace, the pauses and the cuts out of a video. Not hands, bodies or faces.'), camera: can('yes', 'Adds a light sway afterwards, and draws the film that the add-ons follow.'), place: can('partly', 'Evens out the colours between scenes.'), ends: can('yes', 'Carries on from the last picture of the clip before.'),
           steady: can('yes', 'Draws the pictures in between, so slow movement does not jerk.'), check: can('partly', 'Notices jumps, flashes and clips that stand still, films them again, at most three times, and measures how well a movement was followed. Fingers and feelings need your eyes.'),
         },

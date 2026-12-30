@@ -26,6 +26,13 @@ export function boxesOf(plan, id, times) {
     return b ? [b.left, b.top, b.right, b.bottom] : null;
   });
 }
+// Whether the program that measures is there, with all that it takes. It is asked before anything is filmed, and not after half an hour of it.
+export async function needLaying() {
+  await output(narratorPython(), ['-c', 'import cv2, numpy'], '', undefined, { timeoutMs: 120000 }).catch((err) => {
+    console.error(err);
+    throw Object.assign(new Error('The part that measures videos is missing on this Mac, or not complete. Paste the install line once more to add it.'), { status: 409, final: true });
+  });
+}
 // Runs the script that measures and lays over. told: { seen } and { laid } after every picture. child(program): it has to end when somebody stops it.
 export async function lay(job, { child, told = () => {} } = {}) {
   let rest = '';

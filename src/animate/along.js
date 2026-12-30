@@ -27,7 +27,7 @@ import { fingerprint, isComposite } from '../storyboard.js';
 import { TRIES } from '../tries.js';
 import { neededFiles } from '../versions.js';
 import { FFMPEG, run } from '../video.js';
-import { boxesOf, FOLLOWS, lay, OVER, UNDER } from './laid.js';
+import { boxesOf, FOLLOWS, lay, needLaying, OVER, UNDER } from './laid.js';
 import { cameraIn } from './words.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -165,6 +165,7 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
   const scene = structuredClone(project.scenes.find((s) => s.id === sceneId));
   const why = whyNotAlong(project, scene);
   if (why) throw fail(why, 409);
+  await needLaying();
   const way = chosen(project);
   const dir = mediaDir(project.id);
   const at = (file) => path.join(dir, file);

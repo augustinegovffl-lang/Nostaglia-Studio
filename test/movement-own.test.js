@@ -108,4 +108,13 @@ test('A film that doesn\'t follow the drawing is not taken, and one from an olde
   assert.deepEqual([said.failed?.id, asked.length - before, said.versions[2].film, said.versions[2].begun], ['c', 3, null, 0]);
   assert.match(said.failed.says, /didn't follow the drawing in 3 tries/);
   assert.equal(saved().versions.c.tries, 4, 'the next one begins from other seeds');
+
+  // When the program that measures is not complete, that is said before anything is filmed.
+  const python = fs.readFileSync(narratorPython(), 'utf8');
+  fs.writeFileSync(narratorPython(), '#!/bin/sh\nexit 1\n');
+  await ok('POST', '/api/move/test', { what: 'start', id: 'c' });
+  const without = await through();
+  fs.writeFileSync(narratorPython(), python);
+  assert.match(without.failed.says, /Paste the install line once more/);
+  assert.equal(asked.length - before, 3);
 });
