@@ -149,9 +149,10 @@ export const lookOf = (u, where) => (staysSame(u) ? AS_THERE(where, staysFlat(u)
 const WHERE = /\b(?:in front of|next to|on|in|at|beside|near|along|across|by|under|behind|outside|inside|through|over|up|down)\s+((?:(?:a|an|the|some|two|several)\s+)?[^,.;:!?]+?)(?=\s+(?:and|with|while|as|who|that|which|on|in|at|by|beside|near|along|across|behind|under|next|holding|looks?|looking|waiting|waits?|about|until|so|where|to|toward|towards|for|from)\b|[,.;:!?]|\s*$)/giu;
 const NO_PLACE = /\b(HERO|viewer|camera|me|my|his|her|its|their|it|him|them|hands?|arms?|laps?|knees?|hood|bonnet|roof|wheel|seat|door|window|face|head|shoulders?|chest|ground|air|distance|middle|front|side|back|background|foreground|picture|left|right|met(?:re|er)s?|steps?|light|sun|sunset|sky|clouds?|evening|morning|night|moment|feet|foot|close-up)\b/iu;
 export const PLAIN_PLACE = 'A grassy hillside with a dirt track, far away from everything.';
+const SOMEBODY = /\b(he|she|they|him|her|his|hers|them|their|theirs)\b/i; // "He looks sad" would bring somebody into it
 export function emptyPlace(visual, uses = [], nameIn = null) {
   const things = uses.filter((u) => !['place', 'style'].includes(u.type) && u.name);
-  const theirs = (t) => hasHero(t) || t.search(HANDS) >= 0 || CAN.test(t) || BODY.test(t) || anyVehicle(uses).test(t) || (!!nameIn && things.some((u) => nameIn(u.name).test(t)));
+  const theirs = (t) => hasHero(t) || SOMEBODY.test(t) || t.search(HANDS) >= 0 || CAN.test(t) || BODY.test(t) || anyVehicle(uses).test(t) || (!!nameIn && things.some((u) => nameIn(u.name).test(t)));
   const all = sentences(visual);
   const told = all.filter((s) => !theirs(s) && !SKY.test(s)).map((s) => s.trim());
   const bare = (t) => t.replace(/^(a|an|the|some)\s+/i, '').toLowerCase();

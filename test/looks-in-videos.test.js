@@ -157,6 +157,17 @@ test('in a gaming scene the empty place is photographed first, and their drawing
   assert.match(scene.words, /three-dimensional figure/);
 });
 
+test('the empty place is told without anybody in it, also when a sentence only says he or she', async () => {
+  const { emptyPlace, PLAIN_PLACE } = await import('../src/nostalgia.js');
+  const { nameIn } = await import('../src/library.js');
+  const uses = [{ type: 'character', name: 'Fern' }, { type: 'vehicle', name: 'Van' }];
+  const place = (visual) => emptyPlace(visual, uses, nameIn);
+  assert.equal(place('HERO sits on the hood of the Van. He looks sad. A long road winds up the hill.'), 'A long road winds up the hill.');
+  assert.equal(place('Fern waits by a wooden fence. Their coat is wet. Old telephone poles stand along the road.'), 'Old telephone poles stand along the road. A wooden fence.');
+  assert.equal(place('HERO stands beside the Van on a grassy hill and looks at the camera.'), 'A grassy hill.');
+  assert.equal(place('HERO waves. She smiles at me.'), PLAIN_PLACE, 'nothing in it is about the place');
+});
+
 test('what was measured stands beside both pictures before the yes, and stays with it', async () => {
   const id = await planned('film3d', 'Fern stands on a hill.');
   const fern = await bring(id, 'Fern', man);
