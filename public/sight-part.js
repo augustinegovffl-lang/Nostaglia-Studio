@@ -68,7 +68,7 @@ export function sightPart(api, { changed = () => {} } = {}) {
         el('thead', {}, [el('tr', {}, ['', 'Without a tool', 'With a free tool', 'How often it was right', 'What stays open'].map((t) => el('th', { scope: 'col', textContent: t })))]),
         el('tbody', {}, now.rows.map(row)),
       ])]),
-      hint('Counted on December 29, 2026, on another computer: real walks out of films, the scenes of your older videos, and clips that were made wrong on purpose. On new videos it will be a little worse. Whatever a tool says is a hint. Only you decide what stays.'),
+      hint('Counted on December 29 and 30, 2026, on another computer: real walks out of films, the scenes of your older videos, figures drawn for it, and clips that were made wrong on purpose. On new videos it will be a little worse. Whatever a tool says is a hint. Only you decide what stays.'),
     );
   }
   return { node, load: () => ask(), look: async () => { if (now?.bringing && !now.bringing.error) await ask(); } };

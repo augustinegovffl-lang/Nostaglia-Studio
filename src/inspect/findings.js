@@ -139,14 +139,16 @@ export function findingsIn(e, { story = null } = {}) {
   const bright = seen.flashes.filter((at) => !near(meant, at, 0.15) && !near((e.changes ?? []).filter((c) => !sudden.includes(c)), at, 0.4));
   const flashes = e.town ? flickers(bright) : bright;
   answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
-  const jumps = seen.jumps.filter((at) => !near(bright, at, 0.15)).map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
+  // A scene that the app drew out of somebody's own files is one picture from its beginning to its end, with one light. What changes there is where the viewer
+  // looks, and a quick look from a hand up to a face is no cut. Only a film of theirs that is the place may have cuts of its own.
+  const lit = (s) => !!e.own && s.measured?.moments > 0;
+  const isWhole = (at) => { const s = sceneAt(at); return !!s && lit(s) && !s.filmBehind; };
+  const jumps = seen.jumps.filter((at) => !near(bright, at, 0.15) && !isWhole(at)).map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
   // In a film without cuts, or right inside of a scene, a picture that melts into another one is a break that nobody planned.
   // Where nobody knows the planned cuts, a sudden one is taken for one of them.
-  const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
+  const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || isWhole(at) || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
-  // A scene of somebody's own files has one light from its beginning to its end. What changes there is where the viewer looks.
-  const lit = (s) => !!e.own && s.measured?.moments > 0;
   const drifts = scenes.filter((s) => s.seen?.drift && !s.still && !lit(s) && runsAway(s.seen, s.turns)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
     && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));

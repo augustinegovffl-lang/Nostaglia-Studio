@@ -320,13 +320,16 @@ test('names are cut into pieces as the network learned them', { skip: !hasCv }, 
   assert.deepEqual(python(`import things\nw = things.Words(${JSON.stringify(file)})\nprint(json.dumps([w.pieces("a  Red can"), len(w.pieces("can " * 40))]))`), [[1, 3, 4, 8, 2], 16]);
 });
 test('everybody in a picture is told once, by the words that fit them best', { skip: !hasCv }, () => {
-  const [all, told] = python(`
+  const [all, others, told] = python(`
 import things
 names = [b.split(" ", 1)[1] for b in things.BEINGS]
 fits = lambda **much: [much.get(n, 0.01) for n in names]
 places = np.array([[10, 40, 20, 80], [11, 41, 20, 78], [70, 60, 20, 60], [0, 0, 5, 5], [12, 42, 8, 10]], float)
 much = np.array([fits(man=0.3, robot=0.5), fits(man=0.45), fits(cat=0.4, animal=0.38), fits(cat=0.05), fits(person=0.2)])
 who = things.who_is(much, places, (200, 100, 3))
+# The same places, but a hand fits the first two nearly as well as a robot does, and the cat has legs.
+own = np.array([[0.31, 0.1, 0], [0, 0.3, 0], [0, 0, 0.15], [0, 0, 0], [0, 0, 0.01]])
+others = things.who_is(np.concatenate([much, own], 1), places, (200, 100, 3))
 class Finder:
     def find(self, image, names):
         return [(0.6, None) for _ in names]
@@ -334,8 +337,9 @@ class Finder:
         return [0.7 for _ in names], [[0.5, image]]
 things.pictures = lambda ffmpeg, file, at=None: [(0, f"{file} {at}")]
 clips = [{"id": 1, "file": "a", "seconds": 4, "things": ["a can"], "first": "began"}, {"id": 2, "file": "b", "seconds": 4, "things": [], "first": "began"}, {"id": 3, "file": "c", "seconds": 4, "things": ["a can"]}]
-print(json.dumps([who, list(things.look(Finder(), "", clips, [0.25, 0.5], {}))]))`);
+print(json.dumps([who, others, list(things.look(Finder(), "", clips, [0.25, 0.5], {}))]))`);
   assert.deepEqual(all, [[0.5, 0.1, 0.2, 0.2, 0.4, 'robot'], [0.4, 0.7, 0.3, 0.2, 0.3, 'cat'], [0.2, 0.12, 0.21, 0.08, 0.05, 'person']], 'two places that are nearly the same are one');
+  assert.deepEqual(others.map((x) => x[5]), ['cat', 'person'], 'the viewer\'s own hands and knees are nobody else, and whoever has legs is still somebody');
   const seen = (file) => [[[0.5, 'began None']], [[0.5, `${file} 1.0`]], [[0.5, `${file} 2.0`]]];
   assert.deepEqual(told, [[1, { found: [[0.7, 0.7]], beings: seen('a') }], [2, { found: [], beings: seen('b') }], [3, { found: [[0.6, 0.6]] }]]);
 });

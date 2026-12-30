@@ -15,6 +15,10 @@ KNOWS = 0.3  # how well the words for somebody's own thing have to fit somewhere
 # figures that are drawn or built. With these words it was counted, see COUNTED in src/sight/index.js.
 BEINGS = ["a person", "a man", "a woman", "a cat", "an animal", "a cartoon character", "a robot", "a toy figure"]
 LEAST, SAME = 0.1, 0.5  # what fits worse is not told, and of two places that share so much of both, only the better one
+# In a first-person video the viewer's own hands, sleeves and knees are in the picture, and they look a little like somebody. A place that one of these
+# words fits at least half as well as the best of the words above is not somebody else. In 191 pictures hands and knees were at 0.66 or more,
+# and whole figures at 0.34 at most, so it made no difference where between 0.35 and 0.6 the limit is.
+VIEWER, OWN = ["a hand", "a hand holding something", "a person's legs"], 0.5
 PIECES = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d|[^\W\d_]+|\d|[^\s\w]+|_+", re.I)
 
 
@@ -74,22 +78,25 @@ class Things:
 
     def look(self, image, names):
         """The same, only how well, and everybody who is in the picture, see who_is."""
-        much, places = self.fit(image, [*names, *BEINGS])
+        much, places = self.fit(image, [*names, *BEINGS, *VIEWER])
         return [float(v) for v in much[:, :len(names)].max(0)], who_is(much[:, len(names):], places, image.shape)
 
 
 def who_is(much, places, shape):
     """Everybody in a picture, whoever fits best first: [[how well, x, y, w, h, what it is]], where as shares of the picture. Nobody is in it twice because
-    two places or two words fit them."""
+    two places or two words fit them, and the viewer's own hands and legs are not in it. much: how well BEINGS, and after them VIEWER, fit each place."""
     height, width = shape[:2]
-    best, kept = much.max(1), []
+    beings, viewer = much[:, :len(BEINGS)], much[:, len(BEINGS):]
+    best, seen, others = beings.max(1), [], []
     for i in np.argsort(-best):
-        if best[i] < LEAST or len(kept) == 12:
+        if best[i] < LEAST or len(others) == 12:
             break
-        x, y, w, h = places[i]
-        if all(shared((x, y, w, h), k) < SAME for _, k in kept):
-            kept.append((i, (x, y, w, h)))
-    return [[round(float(v), 3) for v in (best[i], x / width, y / height, w / width, h / height)] + [BEINGS[int(much[i].argmax())].split(" ", 1)[1]] for i, (x, y, w, h) in kept]
+        if all(shared(places[i], k) < SAME for k in seen):
+            seen.append(places[i])  # the viewer's own hand takes its place as well, so that nothing else is seen in the same one
+            if viewer[i].max(initial=0) < OWN * best[i]:
+                others.append(i)
+    share = lambda i: (best[i], places[i][0] / width, places[i][1] / height, places[i][2] / width, places[i][3] / height)
+    return [[round(float(v), 3) for v in share(i)] + [BEINGS[int(beings[i].argmax())].split(" ", 1)[1]] for i in others]
 
 
 def shared(a, b):

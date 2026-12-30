@@ -106,6 +106,9 @@ test('faults in the picture and the sound are found, with the moment and the sce
   const walks = { ...drift, own: true, scenes: drift.scenes.map((s) => ({ ...s, measured: { moments: 30, found: [], doubles: [] } })) };
   assert.equal(stateOf(walks).light, 'fine');
   assert.equal(stateOf({ ...walks, scenes: walks.scenes.map((s) => ({ ...s, measured: null })) }).light, 'found', 'a clip from before was not measured');
+  // The viewer looks up from their own hand to a face, quickly. For what measures the finished film that is another picture without a cut.
+  const looksUp = (more) => stateOf({ ...walks, changes: [4.4], ...more }).jump;
+  assert.deepEqual([looksUp(), looksUp({ changes: [4.4], sudden: [4.4], seen: { ...walks.seen, jumps: [4.4] } }), looksUp({ own: false }), looksUp({ scenes: walks.scenes.map((s) => ({ ...s, filmBehind: true })) })], ['fine', 'fine', 'found', 'found'], 'only a film of theirs that is the place may have a cut in it');
   // The app knows how much lighter the clip of the video AI gets, because the viewer turns towards the sun in the scene that it was made from.
   const lighter = (turns) => { const v = video(); Object.assign(v.scenes[1], { turns, seen: { drift: { light: 40, colour: 12 }, starts: { light: 90, u: 128, v: 128 }, ends: { light: 130, u: 121, v: 138 } } }); return stateOf(v).light; };
   assert.deepEqual([lighter(undefined), lighter({ light: 35, u: -8, v: 10 }), lighter({ light: 5, u: 0, v: 0 })], ['found', 'fine', 'found']);

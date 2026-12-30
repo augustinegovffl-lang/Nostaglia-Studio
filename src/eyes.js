@@ -29,8 +29,8 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sc
 const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
 
 // ---------- Who is who ----------
-// What small models put into such a list although nobody asked for it.
-const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|unseen|none|nobody|nothing)\b/i;
+// What small models put into such a list although nobody asked for it. Hands, sleeves and knees are the viewer's own, in a first-person scene.
+const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|arms?|sleeves?|fingers?|legs?|knees?|feet|foot|shoes?|unseen|none|nobody|nothing)\b/i;
 // Somebody on the wall: "man, dark hair, framed portrait".
 const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
 const NAMES = { person: ['person', 'people'], farm: ['farm animal', 'farm animals'], wild: ['wild animal', 'wild animals'], mouse: ['mouse', 'mice'], fish: ['fish', 'fish'], fox: ['fox', 'foxes'] };

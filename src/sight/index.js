@@ -32,7 +32,7 @@ export const COUNTED = {
   thing: { found: 11, bad: 12, wrong: 0, good: 20, what: 'the scenes of two finished videos' },
   feet: { found: 93, bad: 114, wrong: 1, good: 58, what: 'real walks out of films, and the same ones with a slide put in' },
   walk: { found: 17, bad: 18, wrong: 0, good: 23, what: 'real walks that are seen from the side, and the same ones with both legs made to move as one' },
-  who: { found: 24, bad: 25, wrong: 1, good: 47, what: 'pictures of five drawn figures, right ones and wrong ones, and the clips of two finished videos' },
+  who: { found: 24, bad: 25, wrong: 0, good: 69, what: 'pictures of five drawn figures, right ones and wrong ones, the clips of two finished videos, and pictures of the viewer\'s own hands' },
 };
 export const LIMITS = {
   other: 0.75, // how much a face looks like the clean picture, as SFace and as DINOv2, added. Two different people are below
