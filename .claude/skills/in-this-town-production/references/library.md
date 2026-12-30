@@ -114,12 +114,12 @@ Outside `day morning golden dusk night rain snow`. In `snow` the roofs, gardens 
 
 ## Sounds
 
-156 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
+163 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
 
 - Moves of the camera: `whoosh-1..3 whoosh-low whip`
 - Hits: `impact-low thud-1..2 metal-smash car-hit glass-1..3 bonk-1..3 slap rattle-1..2 pop`
 - Water and weather: `splash-1..3 rain-heavy rain-soft thunder wind wind-soft leaves waves water-lap stream drip tap pour toilet fire`
-- Cars, trains and planes: `car-alarm car-horn car-pass bus-pass bus-stop air-brake engine-start engine motorbike tractor train plane siren`
+- Cars, trains and planes: `car-alarm car-horn car-pass car-handle car-door-open car-door-stop bus-pass bus-stop air-brake engine-start engine motorbike tractor train plane siren`
 - Places: `town-morning street birds crickets kids-play playground murmur church-bell fireworks`
 - People: `kids-laugh laugh-kid laugh-man laugh-woman kids-woah crowd-gasp gasp-man gasp-girl crowd-cheer applause claps scream-1..2 sigh sigh-man sigh-woman cough cough-woman breath snore gulp baby huss-1..3`
 - Animals: `dog goose duck rooster cow whinny cat purr cat-hiss pigeon gulls frog`

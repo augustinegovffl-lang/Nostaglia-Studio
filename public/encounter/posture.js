@@ -11,6 +11,7 @@ const plus = (a, b) => a.map((v, i) => v + b[i]);
 
 // walk: from planWalk().at(t). look: { yaw, pitch }. crouch: 0 stands, 1 squats. lean: degrees more to the front. land: how high the ground is.
 // size: how tall somebody is, compared with BODY.
+// walk.tilt: how far the back leans to the right, when it does more than follow the head.
 // middle: the point on the ground below the hips. bow: how far the back is bent. eye: where the eyes are. yaw, pitch, roll: where they look.
 export function postureOf({ walk, look, crouch = 0, lean = 0, land = 0, size: s = 1 }) {
   const [cos, sin] = [Math.cos(walk.turn), Math.sin(walk.turn)];
@@ -20,7 +21,7 @@ export function postureOf({ walk, look, crouch = 0, lean = 0, land = 0, size: s 
   const bow = (2.5 + 2.2 * clamp(walk.speed / 1.3) + down * 5 + crouch * 34 + lean + settle * 90) * RAD; // looking down bends the back a little
   // A point of the upper body, that bends and turns above the hips.
   const body = (p) => {
-    const [x, y, z] = plus(aboutX(-bow, aboutY(-walk.twist, aboutZ(-walk.roll * 1.6, plus(p, [0, -BODY.hip * s, 0])))), [0, BODY.hip * s, 0]);
+    const [x, y, z] = plus(aboutX(-bow, aboutY(-walk.twist, aboutZ(-walk.roll * 1.6 - (walk.tilt || 0), plus(p, [0, -BODY.hip * s, 0])))), [0, BODY.hip * s, 0]);
     return plus(middle, [cos * x - sin * z, y, sin * x + cos * z]);
   };
   // The head sits on the neck and turns around it, so looking down also moves the eyes forward and down.
