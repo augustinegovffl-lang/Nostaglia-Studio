@@ -578,7 +578,7 @@ export function tell(plan) {
       if (!hand) return say(a, 'Both of your hands are full. Put something down first.');
       const grip = gripOf(things.get(a.thing), assetOf(a.thing), at.tall);
       const spot = [at.side + grip.side, at.above + grip.above, -at.far];
-      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true, aside: (hand === 'right' ? 0.025 : -0.025) * size }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
+      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true, aside: (hand === 'right' ? 0.025 : -0.025) * size, glance: a.glance, pace: a.pace }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
       face(`thing:${a.thing}`);
       // Bending down one turns to it completely, otherwise the hand takes it at the edge of the picture.
       const askew = wayOf(`thing:${a.thing}`, t);
@@ -739,7 +739,7 @@ export function tell(plan) {
       const near = a.near ?? 0.52 * size;
       const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.12 * size * side : undefined;
       const { stand } = standFor(a.to, at, near, x);
-      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.25) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance }, { ...a, tried: true }); return undefined; }
+      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.25) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
       const usual = { x: 0.5, y: clamp(1 - (1.15 * size - at.above) / at.tall, 0.05, 0.95) };
       face(before(a.to, at, hand, 0.12 * size, a.spot, usual));
       const p = before(a.to, at, hand, 0.12 * size, a.spot, usual);
