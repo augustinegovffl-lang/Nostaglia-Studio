@@ -4,6 +4,7 @@
 // What is in somebody's hand hangs where the drawn hand is, and that is only known here to a few centimetres.
 import { boxOf } from './eyes.js';
 import { RAD, toPicture, toPictureFrom } from './moves.js';
+import { shownFrom } from './drive.js';
 import { eyesOf, goesAlong, isSomebody, isYou, leansAt, tiltAt, whereOf, youOf } from './you.js';
 
 const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axis through the middle
@@ -30,17 +31,22 @@ export function cornersAt(plan, thing, t, aspect = 9 / 16) {
   const e = eyesOf(plan, t);
   const along = goesAlong(plan);
   const walk = along ? { x: e.x, z: -e.z, turn: e.yaw * RAD } : isYou(plan) ? youOf(plan).body(t)?.walk : null;
-  const spot = [where.side, where.above, -where.far];
+  const ground = where.ground ?? 0; // of the road below it, when it drives
+  const spot = [where.side, ground + where.above, -where.far];
   const { turn, lean } = walk ? leansAt({ ...where, ...(thing.faces && { faces: thing.faces }), ...(isSomebody(asset) && { who: true }) }, t, [e.x, plan.view.eye + e.y, -e.z], walk) : { turn: 0, lean: 0 };
   const hold = where.grip ? [where.grip.x, where.grip.y, where.grip.z] : spot;
+  // It may stand on a slope, and be turned or tipped in depth.
+  const [rise, over] = [Math.sin((where.slope ?? thing.slope ?? 0) * RAD), Math.cos((where.slope ?? thing.slope ?? 0) * RAD)];
+  const round = turn - (where.body ? shownFrom(where, [e.x, plan.view.eye + e.y, -e.z]) : thing.yaw ?? 0) * RAD;
+  const back = (thing.tip ?? 0) * RAD;
   const tilt = where.hold ? tiltAt(where.hold, t) * RAD : 0; // tipped while something is poured out of it
   return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => {
     const [qx, qy] = [(x * wide - left) * flip, up - y * high];
     const [px, py] = [Math.cos(own) * qx - Math.sin(own) * qy, Math.sin(own) * qx + Math.cos(own) * qy];
-    let d = [spot[0] + px - hold[0], spot[1] + py - hold[1], spot[2] - hold[2]];
-    d = [Math.cos(turn) * d[0] - Math.sin(turn) * d[2], d[1], Math.sin(turn) * d[0] + Math.cos(turn) * d[2]];
+    let d = [where.side + over * px - rise * (py + where.above) - hold[0], ground + rise * px + over * (py + where.above) - hold[1], spot[2] - hold[2]];
+    d = [Math.cos(round) * d[0] - Math.sin(round) * d[2], d[1], Math.sin(round) * d[0] + Math.cos(round) * d[2]];
     if (tilt) d = about(d, [-Math.sin(turn), 0, Math.cos(turn)], -tilt);
-    if (lean) d = about(d, [Math.cos(turn), 0, Math.sin(turn)], -lean);
+    if (lean || back) d = about(d, [Math.cos(round), 0, Math.sin(round)], -lean - back);
     const at = { side: hold[0] + d[0], above: hold[1] + d[1], far: -(hold[2] + d[2]) };
     const seen = !walk && !Object.values(e).some(Boolean) ? toPicture(plan.view, at, aspect) : toPictureFrom(plan.view, e, at, aspect);
     return at.far - (e.z ?? 0) < 0.05 && !walk ? null : [seen.x, seen.y];

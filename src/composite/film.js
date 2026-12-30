@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { viewKey } from '../../public/composite/nearer.js';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { cutByMarks } from '../cut-out.js';
 import { drawClip } from '../draw.js';
@@ -62,8 +63,17 @@ export async function bringPlace(project, name) {
   await thumbOf(['-i', file], path.join(dir, 'thumb.png'));
   const { sheet, turned, ...found } = await measurePicture(file);
   const asset = { id, kind: 'picture', name: place.name, original: [{ file: place.picture, name: place.picture, bytes: fs.statSync(file).size }], ...found, thumb: 'thumb.png', place: name, ...(place.painted && { painted: place.painted }) };
+  Object.assign(asset, alongWith(place, dir, id));
   project.kit = { ...project.kit, [id]: asset };
   return { asset, place };
+}
+// What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
+// and the road that runs through it (road, see public/composite/drive.js). It belongs to the view in which the place came.
+function alongWith({ id: name, view, nearer = [], road = null }, dir, asset) {
+  const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
+  const bring = (file) => { fs.copyFileSync(path.join(PLACES, name, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE); return file; };
+  for (const n of nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) bring(file);
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }) };
 }
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;

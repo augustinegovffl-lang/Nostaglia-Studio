@@ -48,9 +48,10 @@ function through(sides, keys) {
 //                                                 quieter and quieter, such as a step on grass
 // ready: [{ sides, at, gain }]                    a sound that is already there for both ears, such as something that drives past
 // inside: how much of all that gets into the car in which the viewer sits, see through. What has `near: true` is in there with them.
+// fades: [{ from, to, comes }]                    everything gets quieter from one second to the other, until nothing is left, or comes out of nothing
 // The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
 // Returns the highest peak in dB.
-export async function layRecordings({ seconds, loops = [], hits = [], ready = [], inside = null, target, peak = -3 }) {
+export async function layRecordings({ seconds, loops = [], hits = [], ready = [], inside = null, fades = [], target, peak = -3 }) {
   const all = library();
   const n = Math.round(seconds * RATE);
   const mix = [new Float32Array(n), new Float32Array(n)];
@@ -104,6 +105,10 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
   if (inside) {
     through(mix, inside);
     for (const c of [0, 1]) for (let i = 0; i < n; i += 1) mix[c][i] += beside[c][i];
+  }
+  for (const { from, to, comes } of fades) for (let i = Math.max(0, Math.round(from * RATE)); i < Math.min(n, to * RATE); i += 1) {
+    const k = smooth((i / RATE - from) / Math.max(1e-3, to - from));
+    for (const x of mix) x[i] *= comes ? k : 1 - k;
   }
   return 20 * Math.log10(writeWav(target, limit(mix, db(peak))) + 1e-9);
 }

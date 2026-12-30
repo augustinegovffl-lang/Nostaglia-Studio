@@ -226,6 +226,14 @@ test('the next scene goes on in the car, or beside it', () => {
   const goes = planOf(video, cleanScene({ ...stays, seconds: 8, you: { ...stays.you, does: [{ id: 'b1', what: 'out' }] } }));
   assert.deepEqual(goes.you.problems, []);
   assert.ok(sitsInCar(planOf(video, stays)) && goes.you.car.leaves);
+  // The look goes on where it was, out of the window as beside the car, so nobody can see that a new scene begins.
+  for (const scene of [sceneOf(STORY), sceneOf([{ what: 'look', to: 't1' }]), sceneOf([{ what: 'look', to: 't2' }], { side: 'left' })]) {
+    const [was, is] = [scene, onwardFrom(video, scene)].map((c) => planOf(video, c));
+    const [e, f] = [eyesOf(was, was.seconds), eyesOf(is, 0)];
+    for (const k of ['x', 'y', 'z']) near(e[k], f[k], 0.012, k);
+    for (const k of ['yaw', 'pitch', 'roll']) near(e[k], f[k], 0.8, k);
+  }
+  assert.equal(onwardFrom(video, { ...sceneOf(STORY), fade: { out: 2 } }).fade, undefined, 'and it does not get dark again');
 });
 
 test('from further away the car is left out, and the check says so', () => {

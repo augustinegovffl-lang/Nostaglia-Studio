@@ -165,7 +165,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url]), isYou(plan) && plan.you.tall]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && plan.you.tall]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();
@@ -986,10 +986,13 @@ export function composerPage(box, hooks) {
         voiceOf(),
       ]),
       fold('sound', 'Sound', soundInShort(), soundParts),
-      fold('time', 'How long it is', seconds(s.seconds), () => (camera.kind === 'you' && s.you?.does.length ? [el('p', { class: 'hint', textContent: 'As long as what you do in it. Under "You" you can add some time before the first thing and after the last one.' })] : [
+      fold('time', 'How long it is', `${seconds(s.seconds)}${s.fade?.out ? ', then dark' : ''}`, () => [...(camera.kind === 'you' && s.you?.does.length ? [el('p', { class: 'hint', textContent: 'As long as what you do in it. Under "You" you can add some time before the first thing and after the last one.' })] : [
         slider('This scene lasts', s.seconds, [1, Math.max(20, Math.min(60, s.seconds + 10)), 0.5], (v, hold) => edit((d) => { d.seconds = v; }, hold), { as: seconds }),
         back?.made ? button(`As long as the background (${seconds(back.seconds)})`, () => { edit((d) => { d.seconds = back.seconds; }); fresh(); }) : null,
-      ].filter(Boolean))),
+      ].filter(Boolean)),
+        slider('At its end it gets dark within', s.fade?.out ?? 0, [0, 6, 0.1], (v, hold) => edit((d) => { d.fade = { ...d.fade, out: v }; }, hold), { as: (v) => (v ? seconds(v) : 'It simply ends') }),
+        slider('At its beginning it comes out of the dark within', s.fade?.in ?? 0, [0, 6, 0.1], (v, hold) => edit((d) => { d.fade = { ...d.fade, in: v }; }, hold), { as: (v) => (v ? seconds(v) : 'It is there at once') }),
+      ]),
       versions(),
     );
   }
