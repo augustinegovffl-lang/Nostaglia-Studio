@@ -386,6 +386,12 @@ test('in a film with a plan, a scene that only goes on from one with a yes isn\'
   assert.deepEqual([asks(1), asks(2)], [true, true], 'nobody has seen the scene before it yet');
   kept(1);
   assert.equal(asks(2), false, 'it begins with the picture on which that one ended, and everybody in it was seen there');
+  // The version of the app that has put it together ended the scene before a little differently.
+  const begins = (start) => (things, scene) => Object.assign(scene.composite.you.start, start);
+  const { yaw = 0, pitch = 0 } = p.scenes[1].composite.you.start;
+  assert.equal(asks(2, begins({ yaw: yaw + 0.2, pitch: pitch - 0.1, used: 0.4 })), false, 'nobody sees that');
+  assert.equal(asks(2, begins({ yaw: yaw + 4 })), true, 'one looks elsewhere all at once');
+  assert.deepEqual([0.01, 0.2].map((by) => asks(2, ([x]) => { x.keys[0].side += by; })), [false, true], 'one centimetre to the side, and twenty');
   assert.equal(asks(2, (things, scene, q) => { delete q.direction; }), true, 'without a plan nobody looks at every scene, so each one is asked about');
   assert.equal(asks(2, (things, scene, q) => { q.review[q.scenes[0].id].state = 'wrong'; }), true, 'the yes to the one before was taken back');
   assert.equal(asks(2, ([x]) => { x.tall *= 1.1; }), true, 'somebody is larger all at once');
