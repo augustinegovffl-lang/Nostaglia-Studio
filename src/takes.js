@@ -87,6 +87,8 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
     fs.rmSync(played, { force: true });
   }
   const cuts = times.length ? cutsOf(sound, times) : [];
+  const spoken = cuts.map((cut) => partOf(sound, cut));
+  const heardOf = calm ? heardWell(spoken) : spoken;
   const [least, most] = REST[calm ? 'calm' : 'quick'];
   for (const { line, parts } of all) {
     const words = [];
@@ -106,7 +108,7 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
         const move = at - cuts[i].from / RATE;
         const mine = heard.filter((w) => w.start >= times[i].start - 0.001 && w.end <= times[i].end + 0.001).map((w) => ({ ...w, start: w.start + move, end: w.end + move }));
         words.push(...matchWords(wordsOf(spokenOnly(p.text)), mine, at, at + long));
-        sounds.push(partOf(sound, cuts[i]));
+        sounds.push(heardOf[i]);
         rest = cuts[i + 1] ? (cuts[i + 1].from - cuts[i].to) / RATE : most;
         at += long;
       }
@@ -127,6 +129,20 @@ export function tidyLines(dir, used) {
   const old = fs.readdirSync(dir).filter((f) => f.endsWith('.wav') && !used.has(f.slice(0, -4)))
     .map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at);
   for (const { f } of old.slice(Math.max(0, KEEP - used.size))) for (const ending of ['.wav', '.json']) fs.rmSync(path.join(dir, f.replace('.wav', ending)), { force: true });
+}
+
+// Somebody who tells a story calmly may say one line almost without a voice, and then the wind and whatever goes on around them is louder. So none is much softer
+// than the usual one. It still sounds like a quiet one, because a voice is another one when it is held back.
+const SOFTEST = 5; // dB
+export function heardWell(lines) {
+  const loud = lines.map(loudOf);
+  const usual = [...loud].sort((a, b) => a - b)[Math.floor(loud.length / 2)];
+  return lines.map((x, i) => {
+    const more = usual - SOFTEST - loud[i];
+    if (!(more > 0)) return x;
+    const gain = Math.min(10 ** (more / 20), 0.85 / x.reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6));
+    return x.map((v) => v * gain);
+  });
 }
 
 // How loud somebody speaks, in dB, without the silences.
