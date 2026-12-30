@@ -558,6 +558,10 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .ask-film .ask-pictures { grid-template-columns: repeat(auto-fill, minmax(90px, 110px)); }
 .ask-film > div > .hint:first-child { margin-top: 0; }
 .pilot-work, .make-one, .pilot-film { padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
+/* The question whether a scene is right is taller than the window, and its buttons stay in sight. */
+#pilot .side-left > .row { position: sticky; bottom: 0; margin: 0.4rem 0 0; padding: 0.6rem 0; background: var(--card); }
+#pilot .side-originals { grid-template-columns: repeat(auto-fill, 118px); }
+#pilot .side-originals img { height: 112px; }
 .film-scenes { list-style: none; margin: 0.6rem 0; padding: 0; }
 .film-scenes li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .film-scenes .hint { margin: 0; }

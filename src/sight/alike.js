@@ -11,6 +11,7 @@ export const LIMITS = {
   fits: 0.55, // how well the pieces of the picture are found again, on average. Somebody else in the same place is below
   firm: 0.2, // how much of it has to be there without any doubt when the rest is not. Then something stands in front of it, or a part is another one
   same: 0.75, // how much of its lines is still there. Below it a part looks different, or something stands in front of it
+  lines: 0.6, // when it fits badly: more of its lines than this are only there when just the colours are others. Of somebody else never more than 0.43
   bent: (size) => 0.006 + 0.6 / size, // how far its parts have moved against each other, of its longest side, which is so many points long here
   far: (size) => (size < 200 ? 0.6 : 0.4) / Math.min(420, size), // how far the worst of them is from where the scene has it: about half a point of what is looked at. The app draws a file as it is, so nothing is further away
   weak: 0.58, // how well the lines of its worst part have to fit, next to those of the rest. Another face on the same body is below. Dark trousers in the evening are just above
@@ -62,11 +63,14 @@ export function wrongIn(n) {
   const part = { what: 'part', value: weak, high: weak < LIMITS.weak ? high : null };
   const other = weak < LIMITS.weak || (n.same !== null && n.same < LIMITS.same);
   if (n.hidden && (other || n.fits < LIMITS.fits)) return { what: 'unsure' };
-  if (n.fits < LIMITS.fits) return n.firm >= LIMITS.firm ? part : { what: 'other', value: n.fits, high: null };
+  const tinted = (n.colours !== null && n.colours > LIMITS.colours) || n.tint > LIMITS.light;
+  const colours = { what: 'colours', value: n.colours, high: null };
+  // In other colours nothing fits well either, but then its lines are still there. Of somebody else they never are.
+  if (n.fits < LIMITS.fits) return n.firm >= LIMITS.firm ? part : tinted && n.same > LIMITS.lines ? colours : { what: 'other', value: n.fits, high: null };
   if (n.far && n.far[0] > LIMITS.far(n.size)) return { what: 'bent', value: n.far[0], high: n.far[1] };
   if (n.bent !== null && n.bent > LIMITS.bent(n.size)) return { what: 'bent', value: n.bent, high: null };
   if (n.should && Math.abs(Math.log(n.wide / n.should)) > LIMITS.wide) return { what: 'wide', value: n.wide / n.should, high: null };
-  if ((n.colours !== null && n.colours > LIMITS.colours) || n.tint > LIMITS.light) return { what: 'colours', value: n.colours, high: null };
+  if (tinted) return colours;
   return other ? part : null;
 }
 // The stretches of time in which something is so, as [from, to] of the moments, when it is so at two of them in a row or the clip has only one.

@@ -7,7 +7,7 @@ import { sideBySide } from './side-by-side.js';
 const MARK = { found: '✗', fine: '✓', open: '○' };
 const SAYS = { kept: 'You said yes', look: 'Made. It waits for your yes', wrong: 'You wrote what is wrong with it', changed: 'Changed since it was made', new: 'Not made yet' };
 const NOW = { working: 'At work on it now', waiting: 'Waits for its turn', asking: 'Waits for you', failed: 'Did not work' };
-const DOES = { make: (n) => `Make scene ${n}`, look: (n) => `Look at scene ${n}`, join: () => 'Join all scenes' };
+const DOES = { make: (n, again) => `Make scene ${n}${again ? ' again' : ''}`, look: (n) => `Look at scene ${n}`, join: () => 'Join all scenes' };
 
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
 const ORDER = ['found', 'open', 'fine'];
@@ -29,7 +29,7 @@ export function filmCard({ make, open, only }) {
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
-    const says = why ?? (whole ? 'Every scene has your yes, and the film is joined.' : waits ? `Change scene ${waits.n} the way you want it, and then press "Go on".`
+    const says = why ?? (whole ? 'Every scene has your yes, and the film is joined.' : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
       : next && goesOn ? 'It takes the next step by itself, and shows you every scene before it goes on.' : !next && kept === scenes.length && !ends ? 'Every scene so far has your yes. The next one has to be put together first.' : '');
     return [
       el('div', { class: 'between' }, [el('h3', { textContent: `Your film: "${title}"` }), button('Open it', () => open(film.project), { class: 'quiet' })]),
@@ -37,7 +37,7 @@ export function filmCard({ make, open, only }) {
         el('span', { class: 'story-n', textContent: s.state === 'kept' ? '✓' : s.n }), el('strong', { textContent: s.name }), hint([state(s), found(s) ? `${many(found(s), 'thing')} to look at` : ''].filter(Boolean).join('. ')),
       ]))),
       says ? el('p', { textContent: says }) : null,
-      next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next.n), () => make(next.scene), { class: bright ? 'primary big' : '' })])
+      next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next.n, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : why || waits ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
       others(now),
     ].filter(Boolean);

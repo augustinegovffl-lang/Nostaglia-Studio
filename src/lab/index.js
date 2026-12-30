@@ -200,7 +200,8 @@ const shared = {
       const copy = copyOf(base, { title: 'What the versions have in common', lab: { experiment: x.id } });
       if (onlyBegins(base, x.variable)) {
         store.saveProject(begins(copy, x.variable));
-        if (isComposite(copy.options)) me.note(`Only the first ${Math.round(secondsOf({ ...copy, exports: [] }))} seconds of "${base.title}" are compared.`);
+        const { scene = 0 } = VARIABLES[x.variable].shows?.(base) ?? {};
+        if (isComposite(copy.options)) me.note(`Only ${scene ? '' : 'the first '}${Math.round(secondsOf({ ...copy, exports: [] }))} seconds of "${base.title}" are compared${scene ? `, from scene ${scene + 1} on` : ''}.`);
         else if (copy.later) me.note(`Only the beginning of "${base.title}" is compared, its first ${copy.scenes.length} scenes.`);
       }
       me.set({ project: copy.id });

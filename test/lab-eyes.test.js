@@ -116,6 +116,7 @@ test('The Lab makes a short test out of a longer film: it begins with the scene 
   const job = await agreed(one('SELECT id FROM jobs WHERE experiment = ?', id).id);
   assert.equal(job.seen.length, 1, 'the scene is shown beside their pictures once, and not again for every version');
   assert.equal(job.state, 'done', job.error ?? job.note);
+  assert.ok((await ok('GET', '/api/autopilot')).events.some((e) => /^Only \d+ seconds of "Wren waits" are compared, from scene 2 on\.$/.test(e.text)));
   const versions = (await ok('GET', `/api/lab/${id}`)).versions.map((v) => ({ ...v, p: getProject(v.project) }));
   assert.deepEqual(versions.map((v) => [v.label, v.p.scenes.map((s) => s.title)]).sort(), [['As it is', ['Up to him']], ['Slower', ['Up to him']]]);
   const long = (label) => versions.find((v) => v.label === label).p.exports.find((x) => x.film).durationSec;
