@@ -23,7 +23,7 @@ export const DIRECTIONS = {
   stranded: {
     name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
-      still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start',
+      still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
       joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
       lines: 'Your lines, each one once', silence: 'Silence between the lines', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
       alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
@@ -131,6 +131,18 @@ function planned(project, direction, rule) {
     if (pours.length && !taken.length && !doesIn(scenes, 'pour').some((d) => has(d.s).length)) items.push(say(pours[0].s, pours[0].from, `You fill up without having picked up the ${can}.`));
     if (items.length || taken.length) answer('can', items, `It stands on the ground until ${taken.length ? once(when(taken[0])) : ''} seconds, and is picked up once.`);
     else open('can', `So far there is one ${can}, and it is not in your hand. The scene in which you pick it up is not there yet.`);
+  }
+
+  // The cap of its tank: off before anything runs out of the can, and on again after that. The app can only lay one over a flat picture, see cap.js.
+  const into = (d) => d.s.scene.composite.you.does.find((x) => x.id === d.id)?.to; // in what doesIn gives, "to" is the second in which it is over
+  const fills = doesIn(scenes, 'pour').filter((d) => thingsOf(d.s, vehicle).some((x) => x.id === into(d)));
+  if (!fills.length) open('cap', vehicle ? `The scene in which you fill up ${what} is not there yet.` : 'The place of the vehicle is still empty.');
+  else if (project.kit?.[vehicle]?.kind !== 'picture') open('cap', `${what} is a 3D file, and there the app can't open a cap. Look whether it seems right without one.`);
+  else {
+    const opened = fills.map((d) => [d, d.s.plan.you.caps?.find((c) => c.thing === into(d) && c.run.at >= d.from && c.run.at <= d.to)]);
+    const items = opened.filter(([, c]) => !c || c.off > c.run.at || c.on < c.run.to).map(([d]) => say(d.s, d.from, `You fill up ${what} without opening its fuel cap. Choose ${what} in the scene, and give it one there under "Its fuel cap".`));
+    const [d, c] = opened[0];
+    answer('cap', items, c && `Your hand takes it off at ${once(d.s.from + c.off)} seconds, before anything runs out of the can, and puts it back at ${once(d.s.from + c.on)}.`);
   }
 
   // Where two scenes meet, everything is where it was.
