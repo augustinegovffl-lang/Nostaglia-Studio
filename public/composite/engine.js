@@ -20,7 +20,7 @@ import { drawAboard, pointsAboard } from './aboard.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
-import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
+import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
 import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
@@ -31,6 +31,7 @@ import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, spoutOf, takenAt, tak
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const LENS = 0.0014; // half of how wide a lens is, in metres: about as wide as the eye opens in the evening
 const V4 = (x = 0, y = 0, z = 1, w = 1) => new THREE.Vector4(x, y, z, w);
 
 // ---------- Shaders ----------
@@ -359,7 +360,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)) };
+  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -602,6 +603,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       own.nearTurn.value[i].set(...turnOf(n));
       own.nearSpot.value[i].set(n.x ?? 0, view.eye + (n.y ?? 0), -(n.z ?? 0));
       own.nearLens.value[i].set(...lensOf(n));
+      own.nearMirror.value[i].set(...mirrorOf(n));
     });
     own.many.value = nearer.stack ? list.length : 0;
   }
@@ -1417,6 +1419,26 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
   }
 
+  // Who looks out of a car sees what is far away sharply, and the car right in front of the eyes a little softly, as every lens does. Each of the moments
+  // that are averaged is seen from another spot of the lens, and a part of a point beside the others, which also makes every edge smooth. The place itself
+  // is a picture and stays as sharp as it is.
+  function lensAt(t) {
+    const car = figures?.car ? carAt(plan, t) : null;
+    if (!car || car.open > 12) return { wide: 0, sharp: 9 };
+    const down = -(youOf(plan).body(t)?.look.pitch ?? 0) / RAD;
+    return { wide: LENS * car.size * (1 - ease((down - 4) / 14)) * (1 - ease(car.open / 12)), sharp: 9 };
+  }
+  function seenThrough({ wide, sharp }, i, n) {
+    const { elements: m } = camera.projectionMatrix;
+    const [r, a] = [wide * Math.sqrt((i + 0.5) / n), i * 2.399963];
+    const [dx, dy] = [r * Math.cos(a), r * Math.sin(a)];
+    camera.position.add(V3(dx, dy, 0).applyQuaternion(camera.quaternion));
+    m[8] -= (m[0] * dx) / sharp + ((((i + 0.5) / n + 0.25) % 1) - 0.5) * (2 / width);
+    m[9] -= (m[5] * dy) / sharp + (((i * 0.618034 + 0.5) % 1) - 0.5) * (2 / height);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    camera.updateMatrixWorld(true);
+  }
+
   // How much more light the eyes of the viewer let in right now, see dark.js.
   function usedNow(t) {
     const much = usedTo(plan, t);
@@ -1427,11 +1449,13 @@ export async function createComposition(canvas, { width, height, clear = false }
 
   // The average of several moments of one picture. into: where it goes. Without that, a single moment stays where it was drawn. Gives where it is.
   function average(t, { passes, shutter, fps, only, seed }, into = null) {
+    const lens = passes > 1 ? lensAt(t) : null;
     const film = backAt(t); // one picture of it, also when the moments of this one reach into the next
     for (let i = 0; i < passes; i += 1) {
       const off = passes === 1 ? 0 : ((i + 0.5) / passes - 0.5) * shutter;
       const at = Math.max(0, t + off / fps);
       place(at, { only, seed, film: film < 0 ? film : film + off });
+      if (lens) seenThrough(lens, i, passes);
       const alone = passing.bareSize.value.z > 0 ? around.mesh.material : null;
       if (alone) {
         // The place first, by itself, and then the same picture of it behind everything.

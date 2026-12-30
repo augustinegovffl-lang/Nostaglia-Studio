@@ -12,10 +12,13 @@ export const LOOKS = {
   insert: { colour: [0.034, 0.032, 0.033], rough: 0.68, metal: 0, grain: 1.4 },
   hard: { colour: [0.021, 0.021, 0.023], rough: 0.5, metal: 0, grain: 0.8 },
   black: { colour: [0.008, 0.008, 0.0085], rough: 0.22, metal: 0, grain: 0 },
-  rubber: { colour: [0.009, 0.009, 0.009], rough: 0.62, metal: 0, grain: 0.3, spec: 0.5 },
+  rubber: { colour: [0.009, 0.009, 0.009], rough: 0.62, metal: 0, grain: 0.5, spec: 0.8 },
+  felt: { colour: [0.006, 0.006, 0.0065], rough: 1, metal: 0, grain: 1.2, spec: 0.3 },
+  trim: { colour: [0.008, 0.008, 0.0085], rough: 0.3, metal: 0, grain: 0.15 },
+  pane: { colour: [0.006, 0.014, 0.012], rough: 0.08, metal: 0, grain: 0 },
   chrome: { colour: [0.72, 0.71, 0.7], rough: 0.2, metal: 1, grain: 0 },
-  housing: { colour: [0.009, 0.009, 0.0095], rough: 0.36, metal: 0, grain: 0.15, spec: 0.3 },
-  paint: { colour: [0.018, 0.021, 0.026], rough: 0.6, metal: 0, grain: 0, coat: 1, spec: 0.35 },
+  housing: { colour: [0.007, 0.007, 0.0075], rough: 0.33, metal: 0, grain: 0.3 },
+  paint: { colour: [0.018, 0.021, 0.026], rough: 0.6, metal: 0, grain: 0, coat: 1, spec: 0 },
   glass: { colour: [0.004, 0.0045, 0.005], rough: 0.05, metal: 0, grain: 0, coat: 1 },
   cloth: { colour: [0.05, 0.049, 0.052], rough: 0.95, metal: 0, grain: 2 },
   carpet: { colour: [0.02, 0.0195, 0.0195], rough: 1, metal: 0, grain: 3 },
@@ -38,8 +41,8 @@ export function parts() {
   const seat = { to: [0.25, 0.1, 0.72] };
 
   // ---------- The inner side of the door ----------
-  const roll = along(round([[0.022, -0.016], [0.052, -0.013], [0.074, -0.03], [0.08, -0.066], [0.073, -0.108], [0.022, -0.112]], 0.0125), X0, X1, 0.008);
-  add('roll', 'door', 'soft', roll, lines(X0 - 0.01, X1 + 0.01, 0.03, [[X0, 0.004, 0.012], [X1, 0.004, 0.012]]), lines(-0.13, 0.006, 0.0045), lines(0.004, 0.1, 0.0045));
+  const roll = along(round([[0.0215, -0.0155], [0.0285, -0.0045], [0.05, -0.0085], [0.0735, -0.028], [0.08, -0.066], [0.073, -0.108], [0.022, -0.112]], 0.0125), X0, X1, 0.008);
+  add('roll', 'door', 'soft', roll, lines(X0 - 0.01, X1 + 0.01, 0.03, [[X0, 0.004, 0.012], [X1, 0.004, 0.012]]), lines(-0.13, 0.016, 0.0036), lines(0.004, 0.1, 0.0036));
   const bowlAt = [-0.375, -0.176];
   const hole = box([bowlAt[0], bowlAt[1], 0.09], [0.0785, 0.0335, 0.06], 0.013);
   const face = along(round([[0.0, -0.129], [0.062, -0.129], [0.067, -0.19], [0.0675, -0.255], [0.0, -0.255]], 0.003), X0, X1, 0.004);
@@ -75,17 +78,19 @@ export function parts() {
   add('pocket', 'door', 'hard', wall, lines(-0.625, 0.085, 0.035, [[-0.61, 0.005, 0.022], [0.07, 0.005, 0.022]]), lines(-0.725, -0.565, 0.02, [[-0.573, 0.003, 0.006], [-0.7, 0.007, 0.02]]), lines(0.044, 0.137, 0.0055));
 
   // ---------- The door itself ----------
-  add('shell', 'door', 'paint', box([(HX + LX) / 2, -0.41, -0.022], [(LX - HX) / 2, 0.4, 0.043], 0.014), lines(HX - 0.01, LX + 0.01, 0.07, [[HX, 0.006, 0.014], [LX, 0.006, 0.014]]), lines(-0.822, 0.0, 0.07, [[-0.81, 0.006, 0.014], [-0.012, 0.006, 0.012]]), lines(-0.072, 0.028, 0.012, [[-0.062, 0.006, 0.008], [0.018, 0.006, 0.008]]), { mirrored: true });
+  add('shell', 'door', 'paint', box([(HX + LX) / 2, -0.413, -0.014], [(LX - HX) / 2, 0.4, 0.035], 0.014), lines(HX - 0.01, LX + 0.01, 0.07, [[HX, 0.006, 0.014], [LX, 0.006, 0.014]]), lines(-0.822, 0.0, 0.07, [[-0.81, 0.006, 0.014], [-0.012, 0.006, 0.012]]), lines(-0.072, 0.028, 0.012, [[-0.062, 0.006, 0.008], [0.018, 0.006, 0.008]]), { mirrored: true });
   // The frame of the window. What is above the door goes along with it.
   const [w0, w1, w2, w3] = CAR.window;
   const pane = [[w0[0] - 0.022, -0.025], w1, w2, [w3[0] + 0.002, -0.025]];
   put('frame', 'door', 'housing', sweep(pane, bar(0, 0.052, -0.042, 0.026, 0.009, 4), { radius: 0.03 }), { mirrored: true });
-  // Rubber along the edge of the window, all around and at its lower edge.
+  // Rubber along the edge of the window, all around.
   put('lip', 'door', 'rubber', sweep(pane, pipe(0.001, -0.004, 0.0075), { radius: 0.03 }));
-  for (const [name, z] of [['inner', 0.0125], ['outer', -0.0165]]) add(name, 'door', 'rubber', tube([-0.61, -0.004, z], [0.36, -0.004, z], 0.0072), lines(-0.622, 0.372, 0.05, [[-0.61, 0.004, 0.008], [0.36, 0.004, 0.008]]), lines(-0.013, 0.006, 0.0025), lines(z - 0.009, z + 0.009, 0.0025));
-
-  // The black strip along the lower edge of the window, over the painted edge of the door.
-  add('belt', 'door', 'rubber', box([-0.123, -0.0085, -0.0375], [0.49, 0.0065, 0.0315], 0.0052), lines(-0.62, 0.374, 0.05, [[-0.612, 0.004, 0.008], [0.366, 0.004, 0.008]]), lines(-0.0165, -0.0005, 0.003), lines(-0.0705, -0.0045, 0.006, [[-0.068, 0.002, 0.006], [-0.007, 0.002, 0.006]]));
+  // Its lower edge, from the outside to the inside: a smooth black strip, a lip that wipes the glass, the upper edge of the glass, which is wound down, and
+  // a soft one along the inner side of the door.
+  add('belt', 'door', 'trim', box([-0.123, -0.0075, -0.0155], [0.49, 0.0075, 0.007], 0.0064), lines(-0.62, 0.374, 0.05, [[-0.612, 0.004, 0.008], [0.366, 0.004, 0.008]]), lines(-0.0165, 0.0015, 0.001), lines(-0.0245, -0.0065, 0.001));
+  add('outer', 'door', 'rubber', tube([-0.61, -0.0035, -0.0066], [0.36, -0.0035, -0.0066], 0.003), lines(-0.622, 0.372, 0.05, [[-0.61, 0.004, 0.008], [0.36, 0.004, 0.008]]), lines(-0.0085, 0.0015, 0.0007), lines(-0.0115, -0.0018, 0.0007));
+  add('wound', 'door', 'pane', box([-0.123, -0.0145, -0.0008], [0.484, 0.0075, 0.0019], 0.0008), lines(-0.62, 0.374, 0.05, [[-0.607, 0.003, 0.006], [0.361, 0.003, 0.006]]), lines(-0.023, -0.006, 0.0012), lines(-0.0034, 0.0018, 0.0004));
+  add('inner', 'door', 'felt', tube([-0.61, -0.003, 0.0062], [0.36, -0.003, 0.0062], 0.0045), lines(-0.622, 0.372, 0.05, [[-0.61, 0.004, 0.008], [0.36, 0.004, 0.008]]), lines(-0.0095, 0.0035, 0.001), lines(-0.0003, 0.0127, 0.001));
 
   // ---------- The side mirror ----------
   const { at } = CAR.mirror;
@@ -145,34 +150,46 @@ function mirrorParts(at) {
     const [n, h, w] = [[cs * cu, su, ss * cu], [-cs * su, cu, -ss * su], [-ss, 0, cs]];
     return { to: ([x, y, z]) => [0, 1, 2].map((i) => n[i] * x + h[i] * y + w[i] * z), back: ([x, y, z]) => [n, h, w].map((v) => v[0] * x + v[1] * y + v[2] * z), n, h, w };
   };
-  const own = facing(34, 5);
-  const [wide, high] = [0.137, 0.108];
+  const own = facing(34, 9);
+  const [wide, high] = [0.137, 0.088];
   // Once around, as a rounded square: how far its edge is from the middle at an angle.
-  const around = (a) => 1 / (Math.abs(Math.cos(a)) ** 3.4 + Math.abs(Math.sin(a)) ** 3.4) ** (1 / 3.4);
-  // From its bottom behind the glass, around its edge and over its back: how much smaller than the opening it is, and how far in front.
-  const [thick, deep] = [0.0125, 0.118];
-  const wall = (v) => {
-    if (v < 0.12) return [-thick, mix(-0.045, 0.006, v / 0.12), 1];
-    if (v < 0.3) { const k = ((v - 0.12) / 0.18) * Math.PI; return [-thick / 2 - (thick / 2) * Math.cos(k), 0.006 + (thick / 2) * Math.sin(k), 1]; }
-    const k = ((v - 0.3) / 0.7) * Math.PI * 0.5;
-    return [0, 0.006 - deep * Math.sin(k) ** 0.95, Math.max(0, Math.cos(k)) ** 0.42];
+  const { square } = CAR.mirror;
+  const around = (a) => 1 / (Math.abs(Math.cos(a)) ** square + Math.abs(Math.sin(a)) ** square) ** (1 / square);
+  // Two pieces: a black frame around the glass, and behind a narrow gap the shell in the colour of the car. For a way over each of them: how much smaller
+  // than the opening it is, how far in front, and how much of its size is left.
+  const [thick, front, deep] = [0.0142, 0.0045, 0.112];
+  const quarter = (k) => [Math.sin((k * Math.PI) / 2), Math.cos((k * Math.PI) / 2)];
+  const well = (v) => [-thick, mix(-0.034, front - 0.0026, v), 1];
+  const frame = (v) => {
+    if (v < 0.2) { const [s, c] = quarter(v / 0.2); return [-thick + 0.0026 * (1 - c), front - 0.0026 * (1 - s), 1]; }
+    if (v < 0.4) return [mix(-thick + 0.0026, -0.0088, (v - 0.2) / 0.2), front, 1];
+    if (v < 0.84) { const [s, c] = quarter((v - 0.4) / 0.44); return [-0.0088 * (1 - s), front - 0.0125 * (1 - c), 1]; }
+    const k = (v - 0.84) / 0.16;
+    return [-0.0035 * k ** 2, front - 0.0125 - 0.0035 * k ** 0.5, 1];
   };
-  const housing = (u, v) => { const [g, x, k] = wall(v); const q = u * 2 * Math.PI; return own.to([x, Math.sin(q) * around(q) * (high + g) * k, Math.cos(q) * around(q) * (wide + g) * k]).map((p, i) => p + at[i]); };
-  all.push({ name: 'housing', group: 'door', look: 'housing', mesh: () => facingAway(sheet(housing, 96, 64), at) });
+  const shell = (v) => {
+    if (v < 0.06) { const [s, c] = quarter(v / 0.06); return [-0.0045 + 0.004 * s, -0.0095 - 0.0016 * (1 - c) - 0.0012, 1]; }
+    const k = ((v - 0.06) / 0.94) * Math.PI * 0.5;
+    return [-0.0005, -0.0123 - deep * Math.sin(k) ** 0.95, Math.max(0, Math.cos(k)) ** 0.42];
+  };
+  const over = (way) => (u, v) => { const [g, x, k] = way(v); const q = u * 2 * Math.PI; return own.to([x, Math.sin(q) * around(q) * (high + g) * k, Math.cos(q) * around(q) * (wide + g) * k]).map((p, i) => p + at[i]); };
+  all.push({ name: 'housing', group: 'door', look: 'housing', mesh: () => facingAway(sheet(over(frame), 128, 48), at, 1) });
+  all.push({ name: 'well', group: 'door', look: 'felt', mesh: () => facingAway(sheet(over(well), 128, 6), at, -1) });
+  all.push({ name: 'cap', group: 'door', look: 'paint', mesh: () => facingAway(sheet(over(shell), 96, 48), at, 1) });
   // The arm to the door.
   const arm = or(0.03, tube([at[0] - 0.06, at[1] - 0.05, at[2] + 0.05], [at[0] - 0.17, at[1] - 0.06, -0.035], 0.03, 0.034), box([at[0] - 0.2, -0.055, -0.035], [0.085, 0.036, 0.016], 0.014));
   all.push({ name: 'arm', group: 'door', look: 'housing', sdf: arm, mesh: () => surface(arm, lines(-0.5, -0.2, 0.007), lines(-0.1, 0.0, 0.006), lines(-0.17, -0.01, 0.006)) });
   // The glass is turned a little more than its housing, as somebody has set it.
-  const glass = facing(34.2, 12.5);
-  const [rw, rh] = [wide - 0.0135, high - 0.0135];
+  const glass = facing(34.2, 13.2);
+  const [rw, rh] = [wide - thick - 0.0008, high - thick - 0.0008];
   const R = CAR.mirror.round;
-  const spot = own.to([-0.013, 0, 0]).map((q, i) => q + at[i]);
+  const spot = own.to([-0.007, 0, 0]).map((q, i) => q + at[i]);
   const mesh = sheet((u, v) => {
     const a = u * 2 * Math.PI;
     const k = v * around(a);
     const [y, z] = [Math.sin(a) * k * rh, Math.cos(a) * k * rw];
     return glass.to([Math.sqrt(R * R - y * y - z * z) - R, y, z]).map((q, i) => q + spot[i]);
-  }, 72, 14);
+  }, 128, 16);
   const middle = glass.to([-R, 0, 0]).map((q, i) => q + spot[i]); // of the ball
   for (let i = 0; i < mesh.nor.length; i += 3) mesh.nor.set([0, 1, 2].map((k) => (mesh.pos[i + k] - middle[k]) / R), i);
   all.push({ name: 'mirror', group: 'door', look: 'glass', mesh: () => mesh, ball: { middle, round: R, at: spot, normal: glass.n, wide: glass.w, high: glass.h, half: [rw, rh] } });
@@ -186,13 +203,14 @@ function looking(m, point, way) {
   if (s * way < 0) for (let i = 0; i < m.nor.length; i += 1) m.nor[i] *= -1;
   return m;
 }
-// The first ring of the housing is its inner wall, so its normals point to the middle there, and away from it everywhere else.
-function facingAway(m, at) {
+// Turns the normals of a part around the mirror: away from its middle (way 1), or to it (way -1). They all turn the same way along a sheet, so the
+// ones in its last third say it for all of them.
+function facingAway(m, at, way) {
   const { pos, nor } = m;
   const n = pos.length / 3;
   let s = 0;
-  for (let i = Math.floor(n * 0.5); i < n; i += 1) s += [0, 1, 2].reduce((q, k) => q + nor[i * 3 + k] * (pos[i * 3 + k] - at[k]), 0);
-  if (s < 0) for (let i = 0; i < nor.length; i += 1) nor[i] *= -1;
+  for (let i = Math.floor(n * 0.62); i < Math.floor(n * 0.8); i += 1) s += [0, 1, 2].reduce((q, k) => q + nor[i * 3 + k] * (pos[i * 3 + k] - at[k]), 0);
+  if (s * way < 0) for (let i = 0; i < nor.length; i += 1) nor[i] *= -1;
   return facingOut(m);
 }
 
@@ -205,7 +223,8 @@ function outside(put, add) {
     const line = 0.012 * Math.exp(-(((y + 0.115) / 0.02) ** 2)) + 0.012 * ease((-0.115 - y) / 0.03) * 0; // an edge below the windows
     const arch = 0.03 * Math.exp(-((Math.hypot(x - 1.86, y + 0.93) - 0.42) ** 2) / 0.004) * ease((1.02 - Math.abs(y + 0.93)) / 0.2);
     const ends = 0.09 * Math.max(0, (x - 1.2) / 1.4) ** 2 + 0.1 * Math.max(0, (-x - 0.9) / 1.2) ** 2;
-    return -0.048 - belly - line - arch + ends;
+    const top = 0.03 * ease((y + 0.075) / 0.063) ** 1.6; // and at the window
+    return -0.048 - belly - line - arch + ends + top;
   };
   const skin = (name, group, x0, x1, nu) => put(name, group, 'paint', sheet((u, v) => { const [x, y] = [mix(x0, x1, u), mix(-0.86, -0.012, v)]; const edge = Math.min(u, 1 - u) * (x1 - x0); return [x, y, side(x, y) + 0.012 * (1 - ease(edge / 0.012)) + 0.03 * ease((y + 0.03) / 0.02)]; }, nu, 60));
   skin('doorSkin', 'door', CAR.hinge[0] + 0.004, CAR.latch - 0.004, 60);
@@ -216,8 +235,8 @@ function outside(put, add) {
   put('gaps', 'body', 'black', sheet((u, v) => [mix(CAR.latch + 0.004, 1.5, u), mix(-0.84, -0.03, v), -0.012], 6, 4));
   for (const [name, group, x] of [['handleA', 'door', 0.235], ['handleB', 'body', 1.26]]) {
     const z = side(x, -0.165);
-    const f = or(0.012, box([x, -0.165, z - 0.03], [0.09, 0.0135, 0.0085], 0.008), box([x - 0.074, -0.165, z - 0.012], [0.014, 0.0125, 0.02], 0.009), box([x + 0.074, -0.165, z - 0.012], [0.014, 0.0125, 0.02], 0.009));
-    add(name, group, 'paint', f, lines(x - 0.1, x + 0.1, 0.007), lines(-0.185, -0.145, 0.004), lines(z - 0.044, z + 0.012, 0.004));
+    const f = or(0.014, box([x, -0.165, z - 0.019], [0.092, 0.0125, 0.0075], 0.0074), box([x, -0.165, z - 0.004], [0.074, 0.008, 0.014], 0.007));
+    add(name, group, 'paint', f, lines(x - 0.1, x + 0.1, 0.005), lines(-0.183, -0.147, 0.0022), lines(z - 0.031, z + 0.012, 0.0022));
   }
   put('fender', 'body', 'paint', sheet((u, v) => { const x = mix(-2.0, CAR.hinge[0] - 0.006, u); const low = Math.max(-0.86, -0.93 + Math.sqrt(Math.max(0, 0.39 ** 2 - (x + 1.3) ** 2))); const y = mix(low, -0.06 - 0.12 * ease((-x - 1.1) / 0.9), v); return [x, y, side(x, y)]; }, 70, 30));
   // Dark windows behind the door, and the roof.

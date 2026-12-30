@@ -138,9 +138,11 @@ export const WIND = `${BLOWN}
     float gone = max(1. - own, smoothstep(.15, 1.8, length(from - vec3(0., lens.w, 0.))));
     for (int i = 0; i < ${MOST_NEARER}; i += 1) {
       if (i >= many) break;
-      vec3 q = nearTurn[i] * (at - nearSpot[i]);
+      vec3 its = at;
+      behind(i, its);
+      vec3 q = nearTurn[i] * (its - nearSpot[i]);
       if (q.z > -.05) continue;
-      vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = min(p, 1. - p);
+      vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = rimOf(i, p);
       if (min(rim.x, rim.y) <= 0.) continue;
       much = mix(much, textureLod(nearer, vec3(p, float(i)), 2.).a, gone * smoothstep(0., .1, min(rim.x, rim.y)));
     }

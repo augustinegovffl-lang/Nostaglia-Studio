@@ -536,7 +536,9 @@ export function figuresIn({ renderer, scene, shared }) {
     it.lightFrom(sky, [now.at[0], now.at[1] + 0.2, now.at[2]], now.mirrored);
     // Only a sun with hard shadows throws a patch of light into it. A soft one is in the light around it already.
     // Against the bright sky the car is almost black, and who looks down into it soon sees more.
-    it.set({ open: now.open, pull: now.pull, eyes: Math.round((0.36 + 1.24 * smooth((down - 8) / 28)) * 50) / 50, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
+    const used = smooth((down - 8) / 28);
+    const real = it.usual / Math.max(1e-4, 0.2126 * shines.all[0] + 0.7152 * shines.all[1] + 0.0722 * shines.all[2]);
+    it.set({ open: now.open, pull: now.pull, eyes: Math.round((0.36 + 1.24 * used) * 50) / 50, real, gloss: real + (1.26 - real) * used, sun: smooth((0.6 - (light.blur ?? 0.5)) / 0.3), close: you ? closeBy(you.body.viewer, it, now) : [] });
     // As bright as everybody else, but in the colours that the light really has there.
     const warm = light.warm ?? 0;
     own.cAll.value.set(1 + 0.35 * warm, 1 + 0.03 * warm, 1 - 0.35 * warm).multiplyScalar(0.2126 * shines.all[0] + 0.7152 * shines.all[1] + 0.0722 * shines.all[2]);
