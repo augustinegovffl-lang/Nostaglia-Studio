@@ -530,8 +530,9 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .pilot-now { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1.5rem; align-items: start; }
 .pilot-now > div { display: grid; gap: 1.1rem; }
 .pilot-now section { min-width: 0; }
-.need { padding: 0.9rem 1rem; border: 1px solid var(--accent); border-radius: 10px; }
-.need > p { margin: 0.3rem 0; }
+:is(.need, .offered) { padding: 0.9rem 1rem; border: 1px solid var(--accent); border-radius: 10px; }
+.offered { border-color: var(--line); }
+:is(.need, .offered) > p { margin: 0.3rem 0; }
 .need .no input { flex: 1; margin: 0; }
 .needs-more, .queued ul, .lab-list ul, .found, .advice, .team, .pilot-log ul { list-style: none; margin: 0; padding: 0; }
 :is(.needs-more, .queued, .lab-list) li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }

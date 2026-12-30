@@ -10,6 +10,7 @@
 // As long as the setting "only" says 'film', this is all that the Autopilot begins by itself, see whatNext in index.js.
 import fs from 'node:fs';
 import path from 'node:path';
+import { whatIsNext } from '../../public/composite/stories.js';
 import { stepsOf } from '../composite/steps.js';
 import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
@@ -56,9 +57,10 @@ export function whyNotYet(project) {
   return steps.opening ? 'First it needs your choice in the movement test.' : 'First it needs your yes to the opening picture.';
 }
 
-// How far the film is, for the page: { project, title, name, why, scenes, next, whole, ends }. next: { scene, n, does } or null when it waits for a person.
-// does: 'make' a scene, 'look' at one that is there already, or 'join' all of them. whole: whether it is being joined, or is joined already. ends: whether
-// its last scene is there. sent: what somebody wrote about a scene that they sent back.
+// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, ends }. next: { scene, n, does } or null when it waits for a
+// person. does: 'make' a scene, 'look' at one that is there already, or 'join' all of them. comes: { name, n } of the scene that has to be put together next,
+// when every scene so far has its yes, see public/composite/stories.js. whole: whether it is being joined, or is joined already. ends: whether its last scene
+// is there. sent: what somebody wrote about a scene that they sent back.
 export function describeFilm(project = theFilm()) {
   if (!project) return null;
   const jobs = jobsOf(project.id);
@@ -67,8 +69,12 @@ export function describeFilm(project = theFilm()) {
     const sent = s.state === 'kept' ? null : (job?.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
     return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state }, sent: sent && sent.text };
   });
-  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why: whyNotYet(project), scenes, next: nextOf(project, scenes, jobs), whole: isJoined(project) || jobs.some((j) => j.kind === 'joined'), ends: hasItsEnd(project) };
+  const [why, ends] = [whyNotYet(project), hasItsEnd(project)];
+  const comes = !why && !ends && scenes.length && scenes.every((s) => s.state === 'kept') ? whatIsNext(project) : null;
+  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, next: nextOf(project, scenes, jobs), comes: comes && { name: comes.name, n: comes.n }, whole: isJoined(project) || jobs.some((j) => j.kind === 'joined'), ends };
 }
+// What is said when every scene so far has its yes, and the film isn't over yet.
+export const soFar = (comes) => `Every scene so far has your yes. ${comes ? `The next one is "${comes.name}". It` : 'The next one'} has to be put together first.`;
 function nextOf(project, scenes, jobs) {
   if (whyNotYet(project) || !scenes.length || jobs.some((j) => j.kind === 'joined')) return null;
   const at = scenes.find((s) => s.state !== 'kept');
@@ -183,7 +189,7 @@ export function makeNext({ scene = null } = {}) {
   if (why) throw fail(why, 409);
   if (scene && !numberOf(project, scene)) throw fail('This scene is not there any more.', 404);
   const next = scene ? { scene, n: numberOf(project, scene), does: 'make' } : describeFilm(project).next;
-  if (!next) throw fail(project.scenes.some((s) => stateOf(project, s).state !== 'kept') ? 'A scene waits for you already.' : hasItsEnd(project) ? 'Every scene has your yes, and the film is joined.' : 'Every scene so far has your yes. The next one has to be put together first.', 409);
+  if (!next) throw fail(project.scenes.some((s) => stateOf(project, s).state !== 'kept') ? 'A scene waits for you already.' : hasItsEnd(project) ? 'Every scene has your yes, and the film is joined.' : soFar(describeFilm(project).comes), 409);
   const wants = jobFor(project, next);
   const there = jobsOf(project.id).find((j) => j.kind === wants.kind && j.wants.scene === wants.wants.scene);
   if (!there) return addJob(wants);
