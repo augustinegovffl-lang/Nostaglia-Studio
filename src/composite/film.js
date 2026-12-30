@@ -72,20 +72,24 @@ export async function bringPlace(project, name) {
 }
 // What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
 // the road that runs through it (road, see public/composite/drive.js), and what stands there (stands, see public/composite/stands.js). It belongs to the view in which the place came.
-function alongWith({ id: name, view, nearer = [], road = null, stands = [] }, dir, asset) {
+function known({ view, nearer = [], road = null, stands = [] }, asset) {
   const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
-  const bring = (file) => { fs.copyFileSync(path.join(PLACES, name, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE); return file; };
-  for (const n of nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) bring(file);
-  for (const x of stands) bring(x.file);
   return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
 }
-// Whether the app knows more about a place by now than this video does. Its picture is still the one from when it came, and further paintings only fit that
-// picture for which they were made.
+const along = ({ nearer = [], stands = [] }) => [...nearer.flatMap((n) => [n.file, n.front?.file]), ...stands.map((x) => x.file)].filter(Boolean);
+function alongWith(place, dir, asset) {
+  for (const file of along(place)) fs.copyFileSync(path.join(PLACES, place.id, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE);
+  return known(place, asset);
+}
+// Whether the app knows more about a place by now than this video does: another painting of it, or a better one with the same name, whose file has another
+// size then. Its picture is still the one from when it came, and further paintings only fit that picture for which they were made.
+const bytesOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size;
 function knowsLess(project, a, place) {
-  if (!a.nearer && !a.road) return !!(place.nearer?.length || place.road);
-  if ((place.nearer ?? []).every((n) => a.nearer?.some((m) => m.file === n.file))) return false;
-  const [mine, now] = [path.join(kitDir(projectDir(project.id), a.id), a.original?.[0]?.file ?? ''), path.join(PLACES, place.id, place.picture)];
-  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(now));
+  const [dir, now] = [kitDir(projectDir(project.id), a.id), path.join(PLACES, place.id)];
+  const told = Object.entries(known(place, a.id)).every(([key, what]) => JSON.stringify(a[key]) === JSON.stringify(what));
+  if (told && along(place).every((file) => bytesOf(path.join(dir, file)) === bytesOf(path.join(now, file)))) return false;
+  const mine = path.join(dir, a.original?.[0]?.file ?? '');
+  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(now, place.picture)));
 }
 // A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
 // somebody has changed in a scene. Says whether there was anything.

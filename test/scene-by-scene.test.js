@@ -172,7 +172,7 @@ test('One scene after the other: made, laid next to their pictures and shown to 
   // Before the last one is put together, the page offers what comes next in the story, by its name.
   const two = getProject(id);
   const { next, comes } = describeFilm({ ...two, scenes: two.scenes.slice(0, 2) });
-  assert.deepEqual([next, comes], [null, { name: 'Walking over', n: 3 }]);
+  assert.deepEqual([next, comes], [null, { name: 'It drives away', n: 3 }]);
   // The same rows stand in the report of the film, scene by scene, beside where every part of the scene comes from.
   const [{ scenes }, gets] = await Promise.all([ok('GET', `/api/projects/${id}/seen`), ok('GET', `/api/projects/${id}/approval/gets`)]);
   assert.deepEqual(scenes.map((s) => [!!s.url, s.url === film.scenes[s.n - 1].url, s.rows.length > 1]), [[true, true, true], [true, true, true], [false, true, false]]);
