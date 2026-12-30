@@ -6,10 +6,11 @@
 //   first: [{ sort, name, way, says, originals, words }], whoever or whatever is drawn before this scene, and shown. words is null while a choice is open
 //   sent:  [{ name, sort, file, url, later, of, says, made }], the pictures in their order. later: it is not drawn yet. of: what it was cut or put together
 //          from. made: where it comes from, see comesFrom()
-//   left:  [{ sort, name, file, url, why, named }], what stays out. named: the scene names it, so it is missing there
+//   left:  [{ sort, name, file, url, why, named, placed }], what stays out. named: the scene names it, so it is missing there. placed: it is in the place already
 import { allToRedraw, asIfDrawn, needsWay, sheetPrompt } from '../assets.js';
 import { isScenes } from '../direct.js';
 import { asIfStarred, currentPicture, starNeeded } from '../media.js';
+import { partsFor } from '../parts.js';
 import { describePlan } from '../plan.js';
 import { isLater, pictureJob } from '../runs.js';
 import { starPrompt } from '../storyboard.js';
@@ -58,10 +59,24 @@ const PART = { hero: 'generated', guide: 'app' };
 export async function getsFor(project, scene, limit) {
   const { options } = project;
   if (options.kind === 'nostalgia') {
-    const plan = (await describePlan(project)).scenes.find((s) => s.id === scene.id);
-    const left = plan.left.map((l) => ({ sort: l.role ?? l.type ?? 'prop', name: l.name, ...(l.file && inMedia(project, l.file)), why: l.why ?? 'There is no room for it in this picture.', named: true }));
+    const { scenes, parts } = await describePlan(project);
+    const plan = scenes.find((s) => s.id === scene.id);
+    const needs = new Set(partsFor(project, scene).map((p) => p.name));
+    const before = parts.filter((p) => needs.has(p.name));
+    const sent = new Set(plan.refs.map((r) => r.file));
+    // Whatever stands in the place already isn't sent again, and that is said as well.
+    const placed = new Set(before.filter((p) => p.kind === 'place').flatMap((p) => p.steps.flatMap((s) => s.refs.filter((r) => r.by === 'you').map((r) => r.file))));
+    const standing = (project.uses ?? []).filter((u) => u.type === 'vehicle' && placed.has(u.pictures?.[0]) && !sent.has(u.pictures[0]) && !plan.left.some((l) => l.name === u.name))
+      .map((u) => ({ role: 'vehicle', name: u.name, file: u.pictures[0], why: 'It stands in the place already, which is made with this picture. Sent twice, it would be painted twice.', placed: true }));
+    const left = [...plan.left, ...standing].map((l) => ({ sort: l.role ?? l.type ?? 'prop', name: l.name, ...(l.file && inMedia(project, l.file)), why: l.why ?? 'There is no room for it in this picture.', named: true, ...(l.placed && { placed: true }) }));
     return {
-      first: [], words: plan.prompt, left: [...left, ...notNamed(project, scene, left)],
+      // The shared pictures of the video, such as the place: part says so, and url is the finished one.
+      first: before.flatMap((p) => p.steps.map((s, i) => ({
+        id: `${p.name}-${i}`, part: true, sort: { place: 'place', hero: 'character' }[p.kind] ?? 'prop', name: s.says, way: null, words: s.prompt, url: (i === p.steps.length - 1 && p.now?.url) || null,
+        says: s.yours ? 'A photograph with nobody in it, so that the place looks real.' : p.now?.approved ? 'Made, and you said yes to it.' : p.now ? 'Made. It waits for your yes.' : 'Made first, and shown to you.',
+        originals: s.refs.filter((r) => r.by === 'you' && r.url).map((r) => ({ name: r.name, file: r.file, url: r.url })),
+      }))),
+      words: plan.prompt, left: [...left, ...notNamed(project, scene, left)],
       sent: plan.refs.map((r) => ({ name: r.name, sort: r.role, made: r.by === 'you' ? (comesFrom(project, r.file ?? '') === 'imported' ? 'imported' : 'prepared') : PART[r.role] ?? 'generated', ...(r.file && r.file !== 'later' ? inMedia(project, r.file) : { file: null, url: null, later: true }), of: [], says: r.by === 'you' ? 'Your own picture.' : 'Made by the app before.' })),
     };
   }

@@ -290,7 +290,7 @@ export const sheetPrompt = ({ kind, sort, name, description, past }, options) =>
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
     : `${description.replace(/[.!]*$/, '')}. ${ALONE[sort]?.(name) ?? figure(name, description)}, on a plain light grey background with nothing else.`,
-  past && period(options.year, description), sheetLook({ kind, description }, options), options.style, NO_TEXT,
+  past && period(options.year, description), sheetLook({ kind, sort, description }, options), options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {

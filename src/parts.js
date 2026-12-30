@@ -20,10 +20,13 @@ import { staysFlat, staysSame } from './approval/ways.js';
 const file = (project, name) => path.join(mediaDir(project.id), name);
 const has = (project, name) => !!name && fs.existsSync(file(project, name));
 
+// Somebody's own flat drawings that stay as they are, in a scene.
+export const drawnIn = (project, scene) => usedIn(project, scene).filter((u) => !['place', 'style'].includes(u.type) && u.pictures?.length && staysFlat(u));
 // One long take is two scenes or more that carry on from each other.
 export function inTake(project, scene) {
   if (project.options.kind !== 'nostalgia') return false;
   if (project.options.place === true) return true; // one place for all scenes was asked for
+  if (drawnIn(project, scene).length) return true; // painted in one go with them, the place would become a drawing as well, see emptyPlace in nostalgia.js
   const after = project.scenes[project.scenes.indexOf(scene) + 1];
   return !!shotBefore(project, scene) || !!(after && shotBefore(project, after) === scene);
 }
@@ -211,6 +214,9 @@ export async function wholeOf(project) {
 export async function closerPlace(project, place, vehicle, paint) {
   const name = `closer-${fingerprint(1, place)}.png`;
   if (has(project, name)) return name;
+  // Put into a photograph of the place, it needn't be taken out: that photograph is still there.
+  const bare = Object.values(project.partVersions ?? {}).flat().find((p) => p.file === place && p.put)?.from;
+  if (has(project, bare) && await bringCloser(file(project, place), file(project, bare), file(project, name))) return name;
   for (const seed of [1, 2]) {
     const empty = `empty-${seed}-${fingerprint(1, place)}.png`;
     if (!has(project, empty)) await paint(`Moving the ${vehicle} closer`, { prompt: emptyPrompt(vehicle, NO_TEXT), from: [place], seed }, empty);

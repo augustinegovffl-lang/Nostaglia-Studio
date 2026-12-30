@@ -351,7 +351,7 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 #masters { margin-bottom: 1rem; }
 #masters.asks { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .masters { flex-wrap: wrap; }
-.master { width: 170px; }
+.master { width: 170px; grid-template-columns: minmax(0, 1fr); }
 .master > :is(img, .none) { width: 100%; }
 .master img.whole { object-fit: contain; background: var(--blank); }
 .master > .hint { margin: 0; }

@@ -63,7 +63,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const { now } = part;
     const at = part.versions.findIndex((v) => v.file === now?.file);
     const go = (i) => send(`/parts/${part.name}/version`, { file: part.versions[i].file });
-    const last = part.steps.at(-1);
+    const mine = part.steps.find((s) => s.yours) ?? part.steps.at(-1); // the step whose words can be changed
     const originals = part.steps.flatMap((s) => s.refs).filter((r) => r.url && r.by === 'you');
     return el('div', { class: 'master' }, [
       el('strong', { textContent: part.title }),
@@ -79,13 +79,15 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       ...(now ? [el('button', { textContent: now.own ? 'Let the app make one' : 'Make another one', disabled: busy || !canMake(), onclick: () => send(`/parts/${part.name}/again`, {})() })] : []),
       ...(part.kind === 'place' ? [el('button', { textContent: 'Use my own picture', disabled: busy, onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/parts/${part.name}/picture`, { method: 'POST', raw: file, type: file.type })); }) })] : []),
       ...(part.kind !== 'hand' ? [choose(part.kind)] : []),
-      ...(last ? [el('details', {}, [
+      ...(mine ? [el('details', {}, [
         el('summary', { textContent: 'What the model gets' }),
-        ...part.steps.flatMap((s) => [...(part.steps.length > 1 ? [el('p', { class: 'hint', textContent: s.says })] : []), el('div', { class: 'sents' }, s.refs.map(thumb))]),
-        ...words({
-          text: last.prompt, own: part.changed, save: (prompt) => send(`/parts/${part.kind}`, { prompt }, 'PUT')(), reset: () => send(`/parts/${part.kind}`, { prompt: '' }, 'PUT')(),
-          note: 'With other words, this picture is made again the next time you make pictures.',
-        }),
+        ...part.steps.flatMap((s, i) => [
+          ...(part.steps.length > 1 ? [el('strong', { textContent: `${i + 1}. ${s.says}` })] : []), ...(s.refs.length ? [el('div', { class: 'sents' }, s.refs.map(thumb))] : []),
+          ...(s !== mine ? [el('p', { class: 'hint', textContent: s.prompt })] : words({
+            text: mine.prompt, own: part.changed, save: (prompt) => send(`/parts/${part.kind}`, { prompt }, 'PUT')(), reset: () => send(`/parts/${part.kind}`, { prompt: '' }, 'PUT')(),
+            note: 'With other words, this picture is made again the next time you make pictures.',
+          })),
+        ]),
       ])] : []),
     ]);
   }
@@ -110,6 +112,12 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       choose('hero'),
     ]);
   }
+
+  // A vehicle stands in the place, so its picture goes along there and not with every scene.
+  const carCards = () => (project().uses ?? []).filter((u) => u.type === 'vehicle' && u.pictures?.length && plan.parts.some((p) => p.steps.some((s) => s.refs.some((r) => r.by === 'you' && r.name === u.name)))).map((u) => el('div', { class: 'master' }, [
+    el('strong', { textContent: u.name }), el('img', { src: src(u.pictures[0]), alt: u.name, class: 'whole' }),
+    el('span', { class: 'hint', textContent: `Your own picture of ${u.name} goes into the picture of the place, and from there into every scene.` }),
+  ]));
 
   const option = (key, label, hint) => el('div', {}, [
     el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: project().options[key] === true || (key !== 'redraw' && project().options[key] !== false), onchange: (e) => { project().options[key] = e.target.checked; changed(); } }), label]),
@@ -220,7 +228,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     if (now === shown && !force) return;
     shown = now;
     const asks = plan.parts.filter((x) => x.asks);
-    const parts = [...plan.parts.map(partCard), heroCard()].filter(Boolean);
+    const parts = [...plan.parts.map(partCard), heroCard(), ...carCards()].filter(Boolean);
     const ready = p.scenes.map((s, i) => ({ s, i })).filter(({ s }) => p.shots[s.id]?.picture);
     box.classList.toggle('asks', asks.length > 0 && !busy);
     box.replaceChildren(

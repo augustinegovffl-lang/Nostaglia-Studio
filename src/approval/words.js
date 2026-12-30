@@ -5,7 +5,7 @@ import { becomesMade, sortOf } from './ways.js';
 
 // Drawn once more in the style of the video. real: what it is made of when the video looks like real life. empty: when somebody is seen in their picture.
 const ADAPT = {
-  character: { again: 'Show the character in image 1 again, easy to recognise: the same head shape, the same face, the same body proportions, the same colours and markings and the same clothes.', real: 'It is now a real, three-dimensional figure with real cloth, hair and skin or fur.',
+  character: { again: 'Show the character in image 1 again, easy to recognise: the same head shape, the same face with the same eyes, eyebrows and mouth and the same mood in it, the same body proportions, the same colours and markings and the same clothes.', real: 'It is now a real, three-dimensional figure with real cloth, hair and skin or fur.',
     alone: 'Only this one figure, seen once, whole from top to bottom, in the middle, in the same pose as in image 1, on a plain light grey background with nothing else.' },
   vehicle: { again: 'Show the vehicle in image 1 again, easy to recognise: the same shape and proportions, the same parts in the same places, the same colours and markings.', real: 'It is now a real vehicle of metal, glass and rubber.',
     alone: 'Only this one vehicle, seen once, the whole of it, from the same side as in image 1, in the middle, on a plain light grey background with nothing else.', empty: 'All its seats are empty.' },

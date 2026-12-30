@@ -140,6 +140,40 @@ export function placeOnly(visual, uses = []) {
   const missing = [...(vehicle ? [vehicle] : []), ...uses.filter((u) => u.type === 'place').map((u) => u.name)].filter((name) => new RegExp(`\\b${name.replace(/[^\p{L}\d ]/gu, '.')}\\b`, 'iu').test(visual) && !place.toLowerCase().includes(name.toLowerCase()));
   return [place, ...missing.map((name) => (name === vehicle ? `The ${name} stands there, seen from the side.` : `Behind it are the ${name}.`))].join(' ');
 }
+// How large something of theirs is, and how it looks, for putIntoPrompt below.
+export const lifeSize = (u) => sizeOf(u);
+export const lookOf = (u, where) => (staysSame(u) ? AS_THERE(where, staysFlat(u)) : 'as a real, solid object');
+// The place by itself, for flat drawings that are put into it afterwards. Painted together with them, a red evening became a drawing as well, five times out of
+// five and whatever the words said (FLUX.2 klein, 30 December 2026). Painted first and without them it is a photograph, and it stays one.
+// nameIn: finds a name in a text, see library.js.
+const WHERE = /\b(?:in front of|next to|on|in|at|beside|near|along|across|by|under|behind|outside|inside|through|over|up|down)\s+((?:(?:a|an|the|some|two|several)\s+)?[^,.;:!?]+?)(?=\s+(?:and|with|while|as|who|that|which|on|in|at|by|beside|near|along|across|behind|under|next|holding|looks?|looking|waiting|waits?|about|until|so|where|to|toward|towards|for|from)\b|[,.;:!?]|\s*$)/giu;
+const NO_PLACE = /\b(HERO|viewer|camera|me|my|his|her|its|their|it|him|them|hands?|arms?|laps?|knees?|hood|bonnet|roof|wheel|seat|door|window|face|head|shoulders?|chest|ground|air|distance|middle|front|side|back|background|foreground|picture|left|right|met(?:re|er)s?|steps?|light|sun|sunset|sky|clouds?|evening|morning|night|moment|feet|foot|close-up)\b/iu;
+export const PLAIN_PLACE = 'A grassy hillside with a dirt track, far away from everything.';
+export function emptyPlace(visual, uses = [], nameIn = null) {
+  const things = uses.filter((u) => !['place', 'style'].includes(u.type) && u.name);
+  const theirs = (t) => hasHero(t) || t.search(HANDS) >= 0 || CAN.test(t) || BODY.test(t) || anyVehicle(uses).test(t) || (!!nameIn && things.some((u) => nameIn(u.name).test(t)));
+  const all = sentences(visual);
+  const told = all.filter((s) => !theirs(s) && !SKY.test(s)).map((s) => s.trim());
+  const bare = (t) => t.replace(/^(a|an|the|some)\s+/i, '').toLowerCase();
+  const more = [];
+  for (const s of all.filter(theirs)) for (const [, where] of s.matchAll(WHERE)) if (!theirs(where) && !NO_PLACE.test(where) && ![...told, ...more].some((t) => t.toLowerCase().includes(bare(where)))) more.push(where.trim());
+  return [...told, ...more.map((t) => `${capital(t)}.`)].join(' ') || PLAIN_PLACE;
+}
+// Puts things of theirs into a finished photograph of the place. things: [{ name, where, words, size, looks }], where: in which picture each is, looks: how it is made.
+export const putIntoPrompt = ({ things, words = '', noText }) => {
+  const names = listed(things.map((t) => `the ${t.name}`));
+  const many = things.length > 1;
+  return [
+    `Image 1 is a photograph of a place with nobody in it. Put ${listed(things.map((t) => `the ${t.name} from ${t.where}`))} into it, ${many ? 'each ' : ''}exactly once, standing firmly on the ground.`,
+    words,
+    ...things.map((t) => `${capital(t.where)} shows the ${t.name}${t.words ? ` (${t.words})` : ''}. It is ${t.size}. Keep its exact shape, parts and colours, ${t.looks}. Leave out everybody in it.`),
+    `Leave out the background${many ? 's' : ''} of ${listed(things.map((t) => t.where))}.`,
+    things.some((t) => t.flat) && `${capital(many ? listed(things.filter((t) => t.flat).map((t) => `the ${t.name}`)) : names)} ${things.filter((t) => t.flat).length > 1 ? 'are flat 2D drawings, exactly as they are drawn in their own pictures, and stand' : 'is a flat 2D drawing, exactly as it is drawn in its own picture, and it stands'} in that photograph, at full size.`,
+    'The photograph in image 1 stays exactly the same: the ground, the grass, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.',
+    'The light of the place falls on what stands there, with a bright edge on the side of the sun and dark contact shadows on the ground.',
+    `A clean, sharp photograph with fine natural detail. ${noText}`,
+  ].filter(Boolean).join(' ').trim();
+};
 // What the place shows already isn't told again, or it is painted twice.
 export const heroOnly = (visual) => (hasHero(visual) ? sentences(visual).filter((s) => hasHero(s) || s.search(HANDS) >= 0).join('').trim() : visual);
 export const noHeroPrompt = (noText) => `Remove every person, cartoon character, hand and can from image 1. What was behind them is seen instead: the same ground, grass, hills and sky, and the whole vehicle with its open seats if there is one. Everything else stays exactly the same: the light, the strong colours, the clouds and the camera. It is a clean, sharp photograph of a real place, with fine natural detail in the grass, the dirt and the clouds. ${noText}`;

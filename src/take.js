@@ -9,8 +9,8 @@ import { holdCan, layCanOver, layOver, plainCanvas, viewOf } from './film.js';
 import { heroOf, tellAnew, madeAnew, nameIn, peopleOf, usedIn, usesOf } from './library.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
-import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
-import { canAlone, canOf, closerPlace, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
+import { CAN, carriesCan, emptyPlace, heroAlonePrompt, heroOnly, heroPicturePrompt, lifeSize, lookOf, noHeroPrompt, placeOnly, putIntoPrompt, realCanPrompt } from './nostalgia.js';
+import { canAlone, canOf, closerPlace, drawnIn, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
 import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, tidyHeld, uncover } from './pixels.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { TRIES } from './tries.js'; // how often a can is painted until one can be cut out
@@ -21,6 +21,7 @@ import { FLAT } from './approval/words.js';
 export const SECOND = 'There may be a second character in this picture. If so, press "Try a different picture".';
 const warn = (text) => ({ level: 'warn', text });
 const note = (text) => ({ level: 'note', text });
+const listed = (all) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]);
 
 // The seed somebody set for a scene or for the whole video. n: which try it is, so that three tries are three pictures.
 export function seedFor(project, scene, n = 0) {
@@ -29,7 +30,7 @@ export function seedFor(project, scene, n = 0) {
 }
 
 const sheetOf = (refs, uses, project) => [...new Set(refs.map((r) => r.image))].map((n) => {
-  const shows = refs.filter((r) => r.image === n).map((r) => { const u = uses.find((x) => x.id === r.id); return { type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, size: u.size, hero: u === heroOf(project), views: 1 }; });
+  const shows = refs.filter((r) => r.image === n).map((r) => { const u = uses.find((x) => x.id === r.id); return { type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, seen: u.seen, size: u.size, hero: u === heroOf(project), views: 1 }; });
   return { kind: shows[0].type === 'character' ? 'characters' : 'things', shows };
 });
 // One picture of everything in a scene that isn't part of a take, or in a place: characters first, then things, the look last.
@@ -40,7 +41,8 @@ export function ownRefs(project, uses, limit) {
   return { refs, sheets: sheetOf(refs, all, project) };
 }
 
-// What making a part would send, before it is made: [{ says, prompt, refs, … }]. Shown in the page too.
+// What making a part would send, before it is made: [{ says, prompt, refs, … }]. Shown in the page too. yours: the step whose words somebody can change on the
+// page, if it isn't the last one.
 export async function planPart(project, part, limit) {
   const { options, masters = {}, uses = [] } = project;
   const star = heroOf(project);
@@ -63,6 +65,20 @@ export async function planPart(project, part, limit) {
     return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty${staysSame(vehicle) ? ', made in exactly the same style as in image 2: the same lines and the same surfaces' : ''}.${staysFlat(vehicle) ? ` It is ${FLAT}, and everything around it is a real photograph.` : ''}`, NO_TEXT].filter(Boolean).join(' ') };
   };
   if (masters.place) return /^master-place-bare-/.test(masters.place) ? [] : [clear(masters.place, 'app', 'The picture you chose')];
+  // The place is photographed by itself first when flat drawings of theirs belong in it, see emptyPlace in nostalgia.js.
+  if (drawnIn(project, head).length) {
+    const all = placeUses(project, head);
+    const [cars, land] = [all.filter((u) => u.type === 'vehicle' && u.pictures?.length), all.filter((u) => u.type !== 'vehicle')];
+    const { refs, sheets } = ownRefs(project, land, limit);
+    const visual = `${emptyPlace(tellAnew(project, head.visual), uses, nameIn)} The place is deserted.`;
+    const empty = { says: 'Making the empty place', yours: true, refs: refs.map((r) => ({ ...r, by: 'you', name: uses.find((u) => u.id === r.id).name })), prompt: mine || heroPicturePrompt({ visual, hero: null, light: options.light, sheets, nameIn, noText: NO_TEXT }) };
+    if (!cars.length) return [empty];
+    const cast = from([{ role: 'place', name: 'The picture before', file: 'later', by: 'app' }, ...cars.map((u) => ({ role: 'thing', name: u.name, file: u.pictures[0], id: u.id }))]);
+    const things = cars.map((u) => { const { where } = cast.find((r) => r.id === u.id); return { name: u.name.toLowerCase(), where, words: u.description, size: lifeSize(u), looks: lookOf(u, where), flat: staysFlat(u) }; });
+    // What the scene says about it, such as where it stands, without anybody.
+    const told = cars.reduce((t, u) => t.replace(nameIn(u.name), (_, at, whole) => `${/\b(the|a|an) $/i.test(whole.slice(0, at)) ? '' : 'the '}${u.name.toLowerCase()}`), (placeOnly(head.visual, uses).match(/[^.!?]+[.!?]*\s*/g) ?? []).filter((t) => cars.some((u) => nameIn(u.name).test(t))).join('').trim());
+    return [empty, { says: `Putting ${cars.length > 1 ? listed(cars.map((u) => u.name)) : cars[0].name} into it`, puts: cars.length, refs: cast, prompt: putIntoPrompt({ things, words: told || `It stands there${cars.length > 1 ? ' beside the other one' : ''}, seen from the side, about four metres away.`, noText: NO_TEXT }) }];
+  }
   const words = placeOnly(head.visual, uses);
   const { refs, sheets } = ownRefs(project, words ? placeUses(project, head) : [...usedIn(project, head)].filter((u) => !CAN.test(u.name)), limit);
   const prompt = heroPicturePrompt({ visual: tellAnew(project, words || heroOnly(head.visual)), hero: peopleOf(project), light: options.light, sheets, nameIn, noText: NO_TEXT });
@@ -126,6 +142,17 @@ export async function makePart({ project, part, paint, limit }) {
   }
   for (const step of steps) {
     const last = step === steps.at(-1);
+    if (step.puts) {
+      const [first, ...others] = step.refs;
+      const raw = `raw-${stamp}.png`;
+      made = await paint(step.says, { prompt: step.prompt, from: await filesOf(project, [{ ...first, file: source }, ...others]), seed: seedFor(project, null, tries) }, raw);
+      // Around what was put in, the photograph is itself again, down to the last blade of grass.
+      const { share } = await keepPlace(at(raw), at(source), at(file), { most: step.puts });
+      if (share > 0.9) await matchLight(at(raw), at(source), at(file));
+      const checks = await emptyChecks(at(file));
+      if (share < 0.002) checks.push(warn(`${others.map((r) => r.name).join(' and ')} did not get into the place. Make it again.`));
+      return done({ file, made, from: source, ...(step.puts === 1 && { put: true }), checks });
+    }
     if (!step.clears) {
       const name = last ? file : `start-${stamp}.png`;
       made = await paint(step.says, { prompt: step.prompt, from: await filesOf(project, step.refs), seed: seedFor(project, null, tries) }, name);

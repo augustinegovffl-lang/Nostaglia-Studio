@@ -101,6 +101,62 @@ test('in the scene editor too, also for somebody from the library', async () => 
   assert.deepEqual((await ok('GET', '/api/library')).find((x) => x.id === fern).looks, { clothes: 'green coat' });
 });
 
+test('in a gaming scene the empty place is photographed first, and their drawings are put into it, one after the other', async () => {
+  const profile = async (type, name, file) => { const { id } = await ok('POST', '/api/library', { type, name }); await ok('POST', `/api/library/${id}/pictures`, file, 'image/png'); return id; };
+  const uses = [await profile('character', 'Moss', man), await profile('vehicle', 'Old Van', van)];
+  const { id } = await ok('POST', '/api/projects', { idea: 'Moss waits', options: { kind: 'nostalgia', light: 'red' }, wait: true, uses });
+  const p = store.getProject(id);
+  // The library doesn't know whether a picture shows somebody real when nobody can check it, so it is said.
+  for (const u of p.uses) u.person = false;
+  p.scenes = [{ id: `g-${id}`, title: 'One', visual: 'HERO stands beside the Old Van on a grassy hill and looks at the viewer.', motion: 'HERO waits.', narration: '', durationSec: 5 }];
+  store.saveProject(p);
+  // Before anything is made: every step with its words, and where each picture of theirs goes.
+  let [scene] = (await ok('GET', `/api/projects/${id}/approval/gets`)).scenes;
+  assert.deepEqual(scene.first.map((f) => [f.part, f.name, f.originals.map((o) => o.name)]), [[true, 'Making the empty place', []], [true, 'Putting Old Van into it', ['Old Van']]]);
+  assert.match(scene.first[0].words, /A grassy hill\. The place is deserted\. Shot on location/);
+  assert.doesNotMatch(scene.first[0].words, /van|hero|cartoon|drawn|drawing/i);
+  assert.match(scene.first[1].words, /^Image 1 is a photograph of a place with nobody in it\. Put the old van from image 2 into it, exactly once.*The old van is a flat 2D drawing/);
+  assert.deepEqual(scene.sent.map((s) => s.name), ['Place and light', 'Moss']);
+  assert.deepEqual(scene.left.map((l) => [l.name, l.placed]), [['Old Van', true]]);
+
+  // The stand-in paints a hill in the evening, and lays the drawings into whatever it gets, a little darker all over as the real one does.
+  const hill = fs.readFileSync(picture('hill', () => null, { back: (x, y) => (y < 210 ? [150 - y / 3, 40 + y / 8, 36] : (x * 7 + y * 13) % 29 < 9 ? [62, 40, 26] : [48, 32, 22]) }));
+  const { spawnSync } = await import('node:child_process');
+  const lay = (from, box, x, y, to) => spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', from, '-vf', `eq=brightness=-0.02,drawbox=${x}:${y}:${box}:fill`, '-frames:v', '1', to]).status === 0;
+  comfy.paint = (inputs, out, fileOf) => {
+    if (/The place is deserted/.test(inputs.prompt)) { fs.writeFileSync(path.join(dir, 'hill-in.png'), hill); return spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', path.join(dir, 'hill-in.png'), '-vf', `scale=${inputs.width}:${inputs.height}`, '-frames:v', '1', out]).status === 0; }
+    const from = fileOf(inputs.image ?? Object.values(inputs).find((v) => /\.png$/.test(v)));
+    if (/^Image 1 is a photograph of a place with nobody in it\. Put the old van/.test(inputs.prompt)) return lay(from, '250:130:0x285aaa', 60, 660, out);
+    if (/Put the cartoon hero into it/.test(inputs.prompt)) return lay(from, '110:330:0x2f8f5b', 400, 620, out);
+    return false;
+  };
+  const from = comfy.log.length;
+  let now = await work(id, { kind: 'pictures' });
+  const place = Object.keys(now.parts).find((n) => n.startsWith('place-'));
+  assert.deepEqual([comfy.log.length - from, now.toApprove], [2, [place]], 'the place with their van in it is shown first');
+  await ok('POST', `/api/projects/${id}/parts/approve`, {});
+  now = await rests(id);
+  assert.equal(comfy.log.length - from, 3);
+  const made = store.getProject(id);
+  const [version] = made.media[made.scenes[0].id].pictures;
+  const at = (file, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', file), '-vf', `crop=2:2:${x}:${y},format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-']).stdout.subarray(0, 3)];
+  // Around the drawings, the photograph is itself again: in the place, and in the scene, which looks at it from a little closer.
+  const { file: placed, from: empty } = made.parts[place];
+  for (const [now, before] of [[placed, empty], [version.file, version.made.keep.place]]) for (const [x, y] of [[40, 60], [600, 300], [60, 1180], [620, 1000]]) assert.deepEqual(at(now, x, y), at(before, x, y), `at ${x}, ${y}`);
+  assert.ok(at(placed, 180, 720)[2] > 120 && at(version.file, 180, 720)[2] > 120 && at(version.file, 455, 780)[1] > 110, 'with the van and Moss in it');
+  // Afterwards the panel shows what was made.
+  [scene] = (await ok('GET', `/api/projects/${id}/approval/gets`)).scenes;
+  assert.match(scene.first[1].says, /you said yes to it/);
+  assert.match(scene.first[1].url, /place-.*\.png$/);
+  comfy.paint = null;
+
+  // Somebody who becomes a figure is painted together with the place, as before.
+  await ok('PUT', `/api/projects/${id}/approval/ways`, { all: { character: 'adapt', vehicle: 'adapt' } });
+  [scene] = (await ok('GET', `/api/projects/${id}/approval/gets`)).scenes;
+  assert.deepEqual(scene.first, []);
+  assert.match(scene.words, /three-dimensional figure/);
+});
+
 test('what was measured stands beside both pictures before the yes, and stays with it', async () => {
   const id = await planned('film3d', 'Fern stands on a hill.');
   const fern = await bring(id, 'Fern', man);
@@ -152,6 +208,12 @@ test('a vehicle with somebody at the wheel stays a vehicle when it is drawn once
   assert.match(told(comfy.log[from]), /^Show the vehicle in image 1 again.*All its seats are empty\./);
   assert.doesNotMatch(told(comfy.log[from]), /eyes|faces|made character/);
   assert.match(p.asks[0].says[0], /look closely at the shape, the windows, the wheels and the colours\.$/);
+  // A new one from words has no face either.
+  const next = comfy.log.length;
+  await ok('PUT', `/api/projects/${id}/approval/ways`, { of: p.assets[0].id, way: 'create', words: 'a small rusty blue delivery van' });
+  await work(id, { kind: 'pictures' });
+  assert.match(told(comfy.log[next]), /^a small rusty blue delivery van\. This is the van, one single vehicle/);
+  assert.doesNotMatch(told(comfy.log[next]), /eyes|characters/);
 });
 
 test('a place that is drawn once more keeps the light of its own picture, and the question says who did that', async () => {

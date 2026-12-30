@@ -29,7 +29,7 @@ export async function describePlan(project) {
       name: part.name, kind: part.kind, title: part.title, asks: asks.has(part.name), changed: !!project.prompts?.[part.kind],
       now: now && { file: now.file, url: url(now.shown ?? now.file), approved: now.approved === true, own: now.own === true, checks: now.checks, seed: now.made?.seed },
       versions: (project.partVersions?.[part.name] ?? []).map((v) => ({ file: v.file, url: url(v.shown ?? v.file) })),
-      steps: steps.map(({ says, prompt, refs }) => ({ says, prompt, refs: refs.map(show) })),
+      steps: steps.map(({ says, prompt, refs, yours }) => ({ says, prompt, refs: refs.map(show), ...(yours && { yours }) })),
     });
   }
   const scenes = [];

@@ -304,7 +304,7 @@ Whatever you bring, a character, a vehicle, clothes, a thing or a place, is used
 | Adapt and Create | See above | The picture AI |
 | Every clip that the video AI makes from a picture | Begins with the picture that you said yes to. Everything after it is new | The video AI |
 
-What was learned from real pictures on 30 December 2026: told only to keep the style, the picture AI made a doll out of a flat drawing. So the app now notices a flat drawing and says so. An evening place that was drawn in another style came back as a bright day, also when the words said how dark it was. So the app puts the light of your own picture back by arithmetic (`src/approval/own-light.js`).
+What was learned from real pictures on 30 December 2026: told only to keep the style, the picture AI made a doll out of a flat drawing. So the app now notices a flat drawing and says so. In a deep red sunset that wasn't enough: painted in one go with two drawings, the hills and the clouds became a drawing as well, whatever the words said. So Cinematic Gaming Nostalgia photographs the empty place first, puts your vehicle into it, then your character, and lays the photograph back around them point for point. An evening place that was drawn in another style came back as a bright day, also when the words said how dark it was. So the app puts the light of your own picture back by arithmetic (`src/approval/own-light.js`).
 
 ## Your own characters and things
 

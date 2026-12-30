@@ -8,7 +8,7 @@ const small = ({ url, name }, more = {}) => (url ? el('img', { src: url, alt: na
 const words = (title, text) => (text ? [el('details', { class: 'pieces' }, [el('summary', { textContent: title }), el('p', { class: 'prompt', textContent: text })])] : []);
 
 const drawnFirst = (f) => el('figure', {}, [
-  small(f.originals[0] ?? { name: f.name }), el('figcaption', {}, [
+  small(f.originals[0] ?? (f.url ? { url: f.url, name: f.name } : { name: f.name })), el('figcaption', {}, [
     el('strong', { textContent: f.name }), el('span', { class: 'hint', textContent: `${f.way ? `${WAYS[f.way].name}. ` : ''}${f.says}` }), ...words('The words for it', f.words),
   ]),
 ]);
@@ -32,13 +32,15 @@ const ofFiles = (s, i, many) => el('section', { class: 'gets-scene' }, [
 ]);
 
 function sceneOf(s, i, many) {
-  const missing = s.left.filter((l) => l.named);
+  const placed = s.left.filter((l) => l.placed);
+  const missing = s.left.filter((l) => l.named && !l.placed);
   const others = s.left.filter((l) => !l.named);
   return el('section', { class: 'gets-scene' }, [
     el('h3', { textContent: many ? `${i + 1}. ${s.title}` : s.title }),
-    ...(s.first.length ? [el('p', { class: 'side-title', textContent: 'Drawn once before it, and shown to you beside your picture' }), el('div', { class: 'gets-row' }, s.first.map(drawnFirst))] : []),
+    ...(s.first.length ? [el('p', { class: 'side-title', textContent: s.first.some((f) => f.part) ? 'Made before it, one after the other, and shown to you' : 'Drawn once before it, and shown to you beside your picture' }), el('div', { class: 'gets-row' }, s.first.map(drawnFirst))] : []),
     s.sent.length ? el('p', { class: 'side-title', textContent: 'The pictures that the AI gets for this scene, in their order' }) : el('p', { class: 'hint', textContent: s.words ? 'No picture goes along. This scene is painted from words alone.' : 'Nothing is painted here. Your own picture is used as it is.' }),
     ...(s.sent.length ? [el('div', { class: 'gets-row' }, s.sent.map(goesAlong))] : []),
+    ...(placed.length ? [el('p', { class: 'side-title', textContent: 'Already in the place' }), el('ul', { class: 'gets-left' }, placed.map(staysOut))] : []),
     ...(missing.length ? [el('p', { class: 'side-title', textContent: 'Can\'t be used here' }), el('ul', { class: 'gets-left warn' }, missing.map(staysOut))] : []),
     ...(others.length ? [el('p', { class: 'side-title', textContent: 'Not in this scene' }), el('ul', { class: 'gets-left' }, others.map(staysOut))] : []),
     ...words('The exact words for this scene', s.sent.length || s.words ? s.words : ''),
