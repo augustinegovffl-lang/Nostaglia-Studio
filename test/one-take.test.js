@@ -229,6 +229,24 @@ test('a new idea stops at its first picture, and the film starts from that one w
   assert.ok(colourAt(mediaFile(p, version.made.from[0]), 0, ...can)[0] < 100, 'only grass');
 });
 
+test('a picture that was filmed before there was the question about it isn\'t asked about, and one that comes after it is', async () => {
+  const written = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
+  const now = fs.readFileSync(written, 'utf8');
+  const asks = async (change) => {
+    const project = JSON.parse(now);
+    delete project.approval; // as an older version of the app has left it
+    change(project);
+    fs.writeFileSync(written, JSON.stringify(project));
+    return (await get(id)).asks.map((a) => a.about);
+  };
+  assert.deepEqual(await asks(() => {}), [], 'filmed without the hand of the viewer');
+  assert.deepEqual(await asks(({ scenes, media, oneTake }) => { const [picture] = media[scenes[0].id].pictures; delete picture.without; delete picture.made.over; oneTake.parts.over.versions[0].after = picture.file; }), [], 'filmed as it is');
+  assert.deepEqual(await asks(({ oneTake }) => { delete oneTake.parts; }), ['look'], 'nothing is filmed yet');
+  assert.deepEqual(await asks(({ oneTake }) => { oneTake.parts.over.versions[0].after = 'another.png'; }), ['look'], 'filmed from another picture');
+  fs.writeFileSync(written, now);
+  assert.deepEqual((await get(id)).asks, []);
+});
+
 test('a part goes on from the last picture of the one before, and the film so far has no seam', async () => {
   const from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'see' });
