@@ -9,6 +9,7 @@ const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('
 const { compositeKey } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
+const { eyesOf } = await import('../public/composite/you.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, tall: 1.7, ...more });
@@ -60,6 +61,20 @@ test('A film that keeps every rule', () => {
   assert.match(rules.still.how, /all 3 scenes/);
 });
 
+test('Whoever begins in their own car sees the same when they get out in the next scene', () => {
+  const project = film();
+  const first = cleanScene({ ...project.scenes[0].composite, seconds: 5.2, you: { car: { side: 'right' }, does: [DO('a', 'wait', { seconds: 4 })] } });
+  const on = onwardFrom(project, first);
+  const second = cleanScene({ ...on, seconds: 7, you: { ...on.you, does: [DO('b', 'out')] } });
+  const third = cleanScene({ ...onwardFrom(project, second), seconds: 4 });
+  const plans = [first, second, third].map((c) => planOf(project, c));
+  assert.deepEqual(plans.flatMap((p) => p.you.problems), []);
+  // Not only the look: the breathing goes on as well, or the frame of the window would jump, which is right before the eyes.
+  for (const [i, next] of plans.slice(1).entries()) { const [a, b] = [eyesOf(plans[i], plans[i].seconds), eyesOf(next, 0)]; for (const k of Object.keys(a)) assert.ok(Math.abs(a[k] - b[k]) < (['x', 'y', 'z'].includes(k) ? 0.0005 : 0.05), `${k} in scene ${i + 2}: ${a[k]} and then ${b[k]}`); }
+  project.scenes = sanitizeScenes([first, second, third].map((composite, i) => ({ title: `Scene ${i + 1}`, composite })));
+  assert.equal(rulesOf(project).joins.state, 'fine', told(rulesOf(project).joins));
+});
+
 test('Each rule that is broken is found, with its scene, and no other rule with it', () => {
   const change = (project, n, edit) => { const c = structuredClone(project.scenes[n].composite); edit(c); project.scenes[n].composite = cleanScene(c); return project; };
   const who = (c, id = 't1') => c.things.find((t) => t.id === id);
@@ -75,6 +90,7 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['can', () => change(film(), 0, (c) => { c.you.has = { right: 't2' }; }), /in a hand at the very beginning/, ['joins']],
     ['joins', () => change(film(), 1, (c) => { who(c).keys = [{ t: 0, side: 1.4, far: 8 }]; }), /Rover jumps by 0.8 metres when scene 2 begins/],
     ['joins', () => change(film(), 1, (c) => { c.you.start = { ...c.you.start, far: c.you.start.far - 1.5 }; }), /Scene 2 begins 1.5 metres away from where you stood/],
+    ['joins', () => change(film(), 1, (c) => { c.light = { ...c.light, bright: -0.3 }; }), /The light on your pictures is another one when scene 2 begins/],
     ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/],
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],

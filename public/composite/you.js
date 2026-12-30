@@ -796,7 +796,7 @@ export function youOf(plan) {
   const middle = centre(plan.view) / RAD;
   // In their own car they sit, until they have got out of it.
   const { car } = you;
-  const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(0), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
+  const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(-(you.since ?? 0)), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
   const at0 = (t) => (ride && t < ride.until ? ride.at(t, stands(t)) : stands(t));
   const bent = (t) => [tracked(you.back, t, 'crouch'), tracked(you.back, t, 'lean') + (ride?.lean(t) ?? 0)];
   // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
@@ -843,7 +843,7 @@ const moved = (foot, [x, z]) => ({ ...foot, x: foot.x + x, z: foot.z + z });
 // How a scene ends, for the one that goes on from there: where the viewer stands and looks, what is in their hands, and what they have moved.
 export function endsOf(plan) {
   const { walk: w, look } = youOf(plan).body(plan.seconds);
-  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - w.turn) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends, ...(plan.you.car && { car: { side: plan.you.car.mirrored ? 'left' : 'right', ...((plan.you.car.out || plan.you.car.leaves) && { out: true }) } }) };
+  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - (w.ahead ?? w.turn)) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends, ...(plan.you.car && { car: { side: plan.you.car.mirrored ? 'left' : 'right', ...((plan.you.car.out || plan.you.car.leaves) && { out: true }) } }) };
 }
 
 // ---------- For everybody who asks ----------

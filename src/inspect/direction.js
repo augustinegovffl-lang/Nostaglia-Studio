@@ -207,6 +207,8 @@ function apart(before, now) {
     if (turn > 4) said.push(`Scene ${now.n} begins with a look somewhere else, ${Math.round(turn)} degrees away.`);
   }
   if (before.plan.background?.asset !== now.plan.background?.asset) said.push(`Scene ${now.n} has another place behind it.`);
+  const [was, is] = [before, now].map((s) => cleanScene(s.scene.composite).light ?? {});
+  if (Object.keys(is).some((k) => typeof is[k] === 'number' && Math.abs(is[k] - (was[k] ?? is[k])) > (['side', 'high'].includes(k) ? 2 : 0.05))) said.push(`The light on your pictures is another one when scene ${now.n} begins.`);
   for (const x of before.plan.things) {
     if ((whereOf(before.plan, x, end).seen ?? 1) < 0.5) continue;
     const y = now.plan.things.find((t) => t.id === x.id) ?? now.plan.things.find((t) => t.asset === x.asset);

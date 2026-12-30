@@ -11,7 +11,8 @@ import { noBrowser, ownLibrary } from './own-library.js';
 const { call, ok, over, agreed, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
 process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
-const { fitsOver, scenesNow } = await import('../src/inspect/scene.js');
+const { scenesNow } = await import('../src/inspect/scene.js');
+const { joint } = await import('../src/inspect/joints.js');
 const { describeFilm, whyNotYet } = await import('../src/autopilot/directed.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
@@ -33,14 +34,25 @@ const answer = async (id, body) => { await ok('PUT', `/api/autopilot/jobs/${id}`
 const change = (i, edit) => { const { scenes } = getProject(id); edit(scenes[i].composite); return ok('PUT', `/api/projects/${id}`, { scenes }); };
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
 
-test('Two pictures of the same place are told apart from two of different places', () => {
-  const [wide, high] = [45, 80];
-  const draw = (point) => Buffer.from(Array.from({ length: wide * high }, (_, i) => Math.max(0, Math.min(255, Math.round(point(i % wide, Math.floor(i / wide)))))));
-  const hill = (across, down) => (x, y) => (y + down < 32 ? 170 - (y + down) : 90 + 30 * Math.sin((x + across) / 4)) + (Math.hypot(x + across - 26, y + down - 40) < 9 ? 90 : 0);
-  assert.ok(fitsOver(draw(hill(0, 0)), draw(hill(0, 0))) > 0.999);
-  assert.ok(fitsOver(draw(hill(0, 0)), draw(hill(3, 2))) > 0.95, 'the viewer has turned their head a little');
-  assert.ok(fitsOver(draw(hill(0, 0)), draw((x, y) => 60 + 100 * ((Math.floor(x / 9) + Math.floor(y / 9)) % 2))) < 0.5);
-  assert.ok(fitsOver(draw(() => 80), draw(() => 80)) < 0, 'nothing can be told about an empty picture');
+test('Whether one scene begins with the picture on which the one before ended', () => {
+  const [wide, high] = [180, 320];
+  // A place with a hill, a sun and grass, seen from a little further to the side, or from a little closer by.
+  const draw = ({ across = 0, near = 1, bright = 0, gone = false } = {}) => Buffer.from(Array.from({ length: wide * high * 3 }, (_, i) => {
+    const [x, y] = [((Math.floor(i / 3) % wide) - 90) / near + 90 + across, (Math.floor(i / 3 / wide) - 128) / near + 128];
+    const sun = !gone && Math.hypot(x - 104, y - 80) < 26;
+    return Math.max(0, Math.min(255, Math.round((sun ? 230 : y < 128 ? 190 - y / 2 : 90 + 30 * Math.sin(x / 4) + 18 * Math.sin(y / 3 + x / 9)) + bright)));
+  }));
+  const said = (before, now) => joint(before.map(draw), now.map(draw)).state;
+  const stands = [{}, {}, {}];
+  assert.equal(said(stands, stands), 'fine');
+  assert.equal(said(stands, [{ across: 3 }, { across: 3 }]), 'found', 'the head has turned by one sixtieth of the picture');
+  assert.equal(said(stands, [{ near: 1.06 }, { near: 1.06 }]), 'found', 'half a step closer');
+  assert.equal(said(stands, [{ bright: -12 }, { bright: -12 }]), 'found', 'it got darker');
+  // Whoever is walking or turning their head just then sees everything move from one picture to the next.
+  assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 6 }, { across: 8 }]), 'fine');
+  assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 14 }, { across: 16 }]), 'found');
+  const empty = [Buffer.alloc(wide * high * 3, 80)];
+  assert.deepEqual([joint(empty, empty).state, joint(empty, empty).jump], ['open', null], 'nothing can be told about an empty picture');
 });
 
 test('Without a film nothing is begun, and somebody can allow other videos again', { skip: noBrowser }, async () => {
