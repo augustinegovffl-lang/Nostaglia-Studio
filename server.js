@@ -38,7 +38,7 @@ import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
-import { blankScene, isScenes } from './src/direct.js';
+import { beginWithTheirs, blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { changeVoices, heard, kindOf, listenTo, voiceChoices, voiceFor, voiceStatus } from './src/voices.js';
 import { canFeel } from './src/feeling.js';
@@ -49,6 +49,8 @@ import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, fo
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
+import { lastTogether } from './src/composite/meeting.js';
+import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
@@ -193,7 +195,7 @@ const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
   const meeting = describeMeeting(project);
-  return { ...project, ...(project.uses && { uses: project.uses.map((u) => ({ ...u, ...howUsed(project, u) })) }), ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), ...(v.file && v.made && { madeUrl: url(v.made) }), how: wayNow(v), sort: sortOf(v), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), ordered: orders(project).length, ways: waysOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, ...(project.uses && { uses: project.uses.map((u) => ({ ...u, ...howUsed(project, u) })) }), ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), ...(v.file && v.made && { madeUrl: url(v.made) }), how: wayNow(v), sort: sortOf(v), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), steps: stepsOf(project), ordered: orders(project).length, ways: waysOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -449,6 +451,7 @@ async function handle(req, res) {
         if (c && m === 'DELETE') { library.throwProfileAway(c); return send(res, 200, { ok: true }); }
       }
       if (b && c === 'files' && d) {
+        if (d === 'from' && !e && m === 'POST') { const asset = await shelf.fromReference(b, (await readBody(req)).picture); return send(res, 200, { ...show(library.needProfile(b)), asset }); }
         if (e === 'check' && m === 'GET') return send(res, 200, await shelf.checkOriginals(b, d));
         if (e === 'back' && m === 'POST') return send(res, 200, show(shelf.bringBack(b, d)));
         // Without its background: by itself, or as somebody has painted over it. Then the body is a picture of what was painted.
@@ -495,6 +498,7 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
+    if (a === 'composites' && !b && m === 'GET') return send(res, 200, lastTogether());
     if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {
@@ -540,6 +544,7 @@ async function handle(req, res) {
         if (uses.length) {
           try {
             for (const { id } of uses) library.useProfile(project, id);
+            if (empty) beginWithTheirs(project);
           } catch (err) {
             store.deleteProject(project.id);
             throw err;
@@ -843,7 +848,9 @@ async function handle(req, res) {
       // Add a profile to this video, bring its copy up to date, or take it out.
       if (b && c === 'uses' && d && ['PUT', 'DELETE'].includes(m)) {
         const project = needProject(b);
+        const before = project.uses;
         (m === 'PUT' ? library.useProfile : library.stopUsing)(project, d);
+        beginWithTheirs(project, before);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'nostalgia' && m === 'POST') {

@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measure } from '../checks.js';
+import { isFilmed } from '../composite/follow.js';
+import { knownOf } from '../expected.js';
 import { output, quiet } from '../film.js';
 import { narratorPython } from '../local.js';
 import { currentClip, currentPicture, currentSpeech, hasWords, isStill } from '../media.js';
@@ -12,6 +14,8 @@ import { directionOf } from '../modes.js';
 import { inOneTake } from '../one-take.js';
 import { canListen, hear } from '../own.js';
 import { movesInTheEdit } from '../production/camera.js';
+import { givenIn } from '../sight/given.js';
+import { measure as measureWith } from '../sight/index.js';
 import { continuity } from '../production/index.js';
 import { modeIn } from '../record.js';
 import * as store from '../storage.js';
@@ -78,11 +82,26 @@ export function plannedFor(project, film) {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
         ...(shown && shown === clip && movesInTheEdit(s.plan ?? {}, s.motion) && { edited: true }), // the app came closer itself, over a clip whose camera stood still
         file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, sight: shown?.sight ?? null, ...(shown !== picture && (picture?.eyes || picture?.sight) && { began: { hints: [], ...picture.eyes, sight: picture.sight ?? null } }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
+        // How the light changes in it because the camera looks somewhere else, see src/animate/knows.js.
+        ...(clip && { turns: knownOf(project, s)?.turns }),
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
-        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project) }),
+        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project), fade: s.composite?.fade ?? null, filmBehind: isFilmed(project.kit?.[s.composite?.background?.asset]) }),
       };
     }),
   };
+}
+// Everybody and everything of somebody's own next to the pictures that they gave, in the finished film itself, see src/sight/alike.js. planned: what
+// plannedFor gives. Gives null for a video that wasn't put together out of such files. What the video AI filmed is compared clip by clip, in src/eyes.js.
+export async function nextToGiven(project, film, planned, { onChild = () => {} } = {}) {
+  const file = fileOf(project, film);
+  if (!file || !canInspect() || !isComposite(project.options)) return null;
+  const drawn = planned.scenes.flatMap((s) => {
+    const scene = project.scenes.find((x) => x.id === s.id);
+    const composite = currentClip(project, scene)?.settings; // the way it was when the film was made
+    return composite ? [{ scene: { ...scene, composite }, from: s.from, to: s.to }] : [];
+  });
+  const alike = givenIn(project, drawn);
+  return alike && ((await measureWith([{ id: 'film', file, faces: false, alike }], { onChild })).get('film').alike ?? null);
 }
 // The file of an export, or null when it is gone.
 export function fileOf(project, film) {

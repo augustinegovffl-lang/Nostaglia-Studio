@@ -18,7 +18,7 @@ import { FOLLOWED } from './motions.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, leftToSee, lookedAt, wasRight } from './eyes.js';
-import { expectedIn } from './expected.js';
+import { expectedIn, knownOf } from './expected.js';
 import { canMeasure } from './sight/index.js';
 import { quiet } from './film.js';
 import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
@@ -315,7 +315,7 @@ function measured(project, scene, i) {
   if (!seen) return null;
   if (seen.failed) return [...checks, 'This clip could not be opened. Have it made again.'];
   const drawn = isDrawnHere(project.options);
-  const found = clipProblems(seen, { seconds: drawn ? 0 : scene.durationSec, drawn });
+  const found = clipProblems(seen, { seconds: drawn ? 0 : scene.durationSec, drawn, turns: knownOf(project, scene)?.turns });
   const before = project.scenes[i - 1];
   const other = before && !drawn && clipOf(project, before)?.seen;
   if (other?.ends && scene.plan && before.plan?.place === scene.plan.place && farApart(other, seen)) found.push({ what: 'colourJump', scene: i + 1 });

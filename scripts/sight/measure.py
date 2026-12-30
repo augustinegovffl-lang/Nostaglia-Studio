@@ -10,8 +10,9 @@ Reads JSON on stdin:
     moments  the shares of a clip at which a thing is looked for
     own      {thing: {"says", "picture", "seen"}} for things out of somebody's own library, see things.py
     clips    [{"id", "file", "still": a single picture, "seconds", "model": the clean picture of the only person in it, or a list of them, or null,
-             "things": what should be there, "feet": whether somebody may walk in it}]
-and prints a line of JSON for each part of each clip, as soon as it is known: {"id", "part": "faces" | "things" | "body", ...}. One part goes
+             "things": what should be there, "first": the picture that it began with, when somebody has to be counted in it, or null,
+             "feet": whether somebody may walk in it, "alike": pictures that somebody gave and where they are seen in it, see alike.py, or null, "faces": false when nobody asks for faces}]
+and prints a line of JSON for each part of each clip, as soon as it is known: {"id", "part": "faces" | "things" | "body" | "alike", ...}. One part goes
 through all clips before the next one begins, so that never more than one kind of network is in the memory. A part that fails says {"id",
 "part", "failed"}, and the others go on."""
 import json
@@ -54,14 +55,20 @@ def main():
 
     if job.get("finder"):
         import faces
-        together("faces", clips, lambda: faces.look(faces.Faces(job["finder"], job.get("same"), job.get("looks")), job["ffmpeg"], clips))
+        those = [c for c in clips if c.get("faces", True)]
+        together("faces", those, lambda: faces.look(faces.Faces(job["finder"], job.get("same"), job.get("looks")), job["ffmpeg"], those))
     if job.get("things"):
         import things
-        those = [c for c in clips if c.get("things")]
+        those = [c for c in clips if c.get("things") or c.get("first")]
         together("things", those, lambda: things.look(things.Things(job["things"], job["words"]), job["ffmpeg"], those, job["moments"], job.get("own") or {}))
     if job.get("people") and job.get("points"):
         import body
         go("body", [c for c in clips if c.get("feet") and not c.get("still")], lambda: body.Body(job["people"], job["points"]), lambda tool, clip: body.look(tool, job["ffmpeg"], clip, job["moments"]))
+    those = [c for c in clips if c.get("alike")]
+    if those:
+        import alike
+        from pictures import pictures
+        go("alike", those, lambda: None, lambda _, clip: alike.look(job["ffmpeg"], clip, pictures))
 
 
 if __name__ == "__main__":

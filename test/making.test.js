@@ -106,7 +106,7 @@ test('lines that the story has already are no other first or last lines', () => 
 let made;
 test('the Autopilot thinks up an idea, writes, paints, films, checks and sums it up alone, and stays inside of its limits', async () => {
   tools.setEyes(Array(8).fill({ living: [otto], things: ['yes'] }));
-  changeSettings({ mode: 'internal', makes: ['cartoon'], daily: 1 });
+  changeSettings({ mode: 'internal', only: 'all', makes: ['cartoon'], daily: 1 });
   turnOn(true);
   await until(() => one("SELECT id FROM jobs WHERE state IN ('done', 'failed')"));
   await quiet();

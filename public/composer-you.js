@@ -2,6 +2,7 @@
 // next one that makes sense is offered by itself, so one click after the other puts a whole story together. What it means for the picture is worked out
 // in composite/you.js, and here it only gets its words and its buttons.
 import { skillsOf } from './composite/meetings.js';
+import { PACE } from './composite/drive.js';
 import { clamp, widthOf } from './composite/moves.js';
 import { LONG } from './composite/seat.js';
 import { isSmall, isYou as isThere } from './composite/you.js';
@@ -12,6 +13,7 @@ import { el } from './dom.js';
 const two = (v) => Math.round(v * 100) / 100;
 const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
 const WAYS = { right: 'to the right', left: 'to the left', away: 'away from you', closer: 'towards you' };
+const ALONG = 'away along the road, until it is gone behind the hill';
 const LOOKS = { you: 'at you', left: 'to the left', right: 'to the right', picture: 'as in the picture' };
 const WORDS_A_SECOND = 2.6; // how fast somebody says a short sentence calmly
 
@@ -34,7 +36,7 @@ export function sentenceOf(a, name = (id) => id) {
     case 'say': return 'Say your words';
     case 'out': return 'Open the door and get out of your car';
     case 'starts': return `The engine of ${thing} starts`;
-    case 'drives': return `${thing} drives ${WAYS[a.way ?? 'right']}`;
+    case 'drives': return `${thing} drives ${a.way === 'road' ? ALONG : WAYS[a.way ?? 'right']}`;
     case 'looks': return `${thing} looks ${LOOKS[a.at ?? 'you']}`;
     case 'comes': return `${thing} appears`;
     case 'goes': return `${thing} disappears`;
@@ -51,6 +53,8 @@ const canLook = (asset) => !!(asset?.eyes?.length || asset?.figure?.can?.look ||
 export const sitsInCar = (plan) => isYou(plan) && !!plan.you.car && !plan.you.car.out && !plan.you.car.leaves;
 // Whether something runs out of that thing which this one needs, such as fuel into a car.
 const fillsUp = (all, thing, x) => x.kind === 'vehicle' && !!all.find((y) => y.id === thing)?.pours;
+// Something drives away: along the road of the place, when it has one and the file is a picture. A picture is always seen from the side there.
+export const drivesAway = (plan, thing) => ({ what: 'drives', thing, ...(plan.background.road && plan.assets[plan.things.find((x) => x.id === thing)?.asset]?.kind === 'picture' && { way: 'road' }) });
 // How everything is when the list has been done: what is in the hands, what is still there, and who is who.
 function standing(plan, list) {
   const you = isYou(plan) ? plan.you : null;
@@ -77,7 +81,7 @@ export function ideasFor(plan, list = [], { words = '' } = {}) {
     // The whole story at once, for whoever has something to bring to somebody. Given to a car it is gone, and whoever fills the car up still has it.
     const [s, x] = [small[0], large.find((y) => y.kind !== 'thing') ?? large[0]];
     const looks = x.looks ? [{ what: 'looks', thing: x.id }] : [];
-    const after = x.kind === 'vehicle' ? [...looks, { what: 'back' }, { what: 'drives', thing: x.id }] : looks;
+    const after = x.kind === 'vehicle' ? [{ what: 'starts', thing: x.id, wait: false }, ...looks, { what: 'back' }, drivesAway(plan, x.id)] : looks;
     const first = [...(sits ? [{ what: 'out' }] : []), ...(says ? [{ what: 'say', wait: false }] : [])];
     const story = (how, step) => ({ label: `${sits ? 'Get out of your car, pick up' : 'Pick up'} ${s.name} and ${how}${x.kind === 'vehicle' ? ', then it drives away' : ''}`, does: [...first, { what: 'take', thing: s.id }, step, ...after] });
     ideas.push({ main: true, ...story(`give it to ${x.name}`, giveTo(s.id, x)) });
@@ -87,7 +91,7 @@ export function ideasFor(plan, list = [], { words = '' } = {}) {
   if (['give', 'pour'].includes(last?.what)) { add({ what: 'back' }); }
   if (with_ && ['give', 'pour', 'back', 'say', 'looks'].includes(last?.what)) {
     if (with_.looks && last.what !== 'looks') add({ what: 'looks', thing: with_.id });
-    if (with_.kind === 'vehicle') add({ what: 'drives', thing: with_.id });
+    if (with_.kind === 'vehicle') add(drivesAway(plan, with_.id));
   }
   const filled = (h, x) => list.some((a) => a.what === 'pour' && a.to === x.id && (a.thing ?? h) === h);
   for (const h of hands) { for (const x of large.slice(0, 3)) if (!filled(h, x)) { add(giveTo(h, x)); if (fillsUp(all, h, x)) add(pourInto(h, x)); } add({ what: 'put', thing: h }); }
@@ -110,7 +114,7 @@ export function ideasWith(plan, list, id) {
   return [
     ...hands.flatMap((h) => [say('give', `Give it ${name(h)}`, { thing: h, to: id, ...(x.kind === 'character' && { then: 'stays' }) }), ...(fillsUp(all, h, x) ? [say('pour', `Fill it up with ${name(h)}`, { thing: h, to: id })] : [])]), say('walk', 'Walk to it', { to: id }),
     ...(x.kind === 'character' ? [say('wave', 'Wave to it', { to: id })] : []), say('touch', 'Lay your hand on it', { to: id }),
-    ...(x.looks ? [say('looks', 'It looks at you', { thing: id })] : []), ...(x.kind === 'vehicle' ? [say('drives', 'It drives away', { thing: id })] : []),
+    ...(x.looks ? [say('looks', 'It looks at you', { thing: id })] : []), ...(x.kind === 'vehicle' ? [say('drives', 'It drives away', drivesAway(plan, id))] : []),
   ];
 }
 // Everything there is, for the list to choose from. Only what is possible with what the scene has.
@@ -127,7 +131,7 @@ export function choicesFor(plan, list = []) {
     ['touch', 'Lay your hand on', (large ?? any) && { to: (large ?? any).id }], ['wave', 'Wave', { ...((large ?? any) && { to: (large ?? any).id }) }], ['back', 'Take a step back', {}],
     ['out', 'Get out of your car', sitsInCar(plan) && {}], ['say', 'Say your words', !list.some((a) => a.what === 'say') && {}], ['wait', 'Wait', last?.what !== 'wait' && {}],
   ];
-  const others = [['starts', 'An engine starts', vehicle && { thing: vehicle.id }], ['drives', 'Something drives away', vehicle && { thing: vehicle.id }], ['looks', 'Somebody looks', looker && { thing: looker.id }], ['comes', 'Something appears', any && { thing: any.id }], ['goes', 'Something disappears', any && { thing: any.id }]];
+  const others = [['starts', 'An engine starts', vehicle && { thing: vehicle.id }], ['drives', 'Something drives away', vehicle && drivesAway(plan, vehicle.id)], ['looks', 'Somebody looks', looker && { thing: looker.id }], ['comes', 'Something appears', any && { thing: any.id }], ['goes', 'Something disappears', any && { thing: any.id }]];
   const usable = (group) => group.filter(([, , more]) => more).map(([what, label, more]) => ({ what, label, step: { what, ...more } }));
   return { 'You do': usable(own), 'The others do': usable(others) };
 }
@@ -213,8 +217,15 @@ export function youPart(ui) {
       wait: () => [last(1)],
       out: () => [last(LONG, 9.8, 3.5)],
       say: () => [ui.words(), tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
-      starts: () => [some(everybody, 'Of what', 'thing')],
-      drives: () => [some(everybody, 'What', 'thing'), choice('Where to', Object.entries(WAYS), a.way ?? 'right', set('way', 'right')), last(4.5, 15)],
+      starts: () => [some(everybody, 'Of what', 'thing'), tick('You go on with the next thing meanwhile', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
+      drives: () => {
+        const road = a.way === 'road';
+        const can = road || drivesAway(plan, a.thing).way;
+        return [
+          some(everybody, 'What', 'thing'), choice('Where to', [...(can ? [['road', 'Along the road, until it is gone behind the hill']] : []), ...Object.entries(WAYS)], a.way ?? 'right', set('way', 'right')),
+          ...(road ? [slider('How fast it drives', a.pace ?? PACE, [1.5, 8, 0.1], set('pace', PACE), { as: (v) => `${two(v)} m a second${v < 2.3 ? ', slowly' : v > 4.6 ? ', in a hurry' : ''}` }), tick('You look after it', !a.still, (on) => change(a.id, (x) => { x.still = on ? undefined : true; }))] : [last(4.5, 15)]),
+        ];
+      },
       looks: () => [some((x) => x.looks, 'Who', 'thing'), choice('Where to', Object.entries(LOOKS), a.at ?? 'you', set('at', 'you')), tick('With half closed eyes', (a.lid ?? 0) > 0, (on) => change(a.id, (x) => { x.lid = on ? 0.45 : undefined; })), last(1.6)],
       comes: () => [some(everybody, 'What', 'thing')],
       goes: () => [some(everybody, 'What', 'thing')],

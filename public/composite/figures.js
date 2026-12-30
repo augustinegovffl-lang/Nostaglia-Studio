@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
 import { CARRY, takesAt } from './you.js';
+import { BLOWN } from './wind.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
 const clamp = THREE.MathUtils.clamp;
@@ -50,7 +51,7 @@ const mixed = (a = NOTHING, b = NOTHING, k = 1) => Object.fromEntries([...new Se
 export function actsAt(thing, t, info, scale, { eye = null, toward = null, alive = null, seed = 1 } = {}) {
   const acts = thing.acts ?? NOTHING;
   const known = (name) => info.clips.find((c) => c.name === name);
-  const usual = known('Stands')?.name ?? info.clips[0]?.name;
+  const usual = info.usual ?? known('Stands')?.name ?? info.clips[0]?.name;
   const play = thing.play ?? NOTHING;
   const where = thingAt(thing, t);
   const { now, before, since, began, beganBefore, goesOn } = doingAt(acts, t);
@@ -112,14 +113,15 @@ export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = 
   object.updateMatrixWorld(true);
   const { t: at, state } = actsAt(thing, t, info, s, { eye: [eyes.x, plan.view.eye + eyes.y, -eyes.z], toward: figure.toward, alive, seed });
   // What it was given, it takes with its own hand. That holds the thing a little on its own side, beside the hand that gives it.
-  if (info.can.reach) for (const [hand, { grip, much, to, has, flat }] of Object.entries(takesAt(plan, thing.id, t))) {
+  if (info.can.reach) for (const [hand, { grip, much, to, has, flat, thing: what }] of Object.entries(takesAt(plan, thing.id, t))) {
     const goals = [];
     if (much > 0) {
       const [x, y, z] = figure.here(...to);
       goals.push([[x, y, z - 0.05 / s], much]);
       state.bones = { ...state.bones, chest: [6 * much, 0, 0] }; // the body goes along a little
     }
-    if (flat && has > 0) goals.push([[(hand === 'left' ? 1 : -1) * CARRY.aside, CARRY.high, CARRY.before].map((v) => v * figure.size.y), has]);
+    const beside = figure.carry ? figure.carry(hand, what) : flat ? [(hand === 'left' ? 1 : -1) * CARRY.aside, CARRY.high, CARRY.before].map((v) => v * figure.size.y) : null;
+    if (beside && has > 0) goals.push([beside, has]);
     const all = goals.reduce((sum, [, m]) => sum + m, 0);
     if (all > 0) state.reach = { ...state.reach, [hand]: { to: [0, 1, 2].map((i) => goals.reduce((sum, [p, m]) => sum + p[i] * m, 0) / all), much: all } };
     const both = typeof state.grip === 'number' ? { left: state.grip, right: state.grip } : state.grip;
@@ -189,7 +191,7 @@ export function dress(object, own, shared, within = null) {
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine }, within);
+      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens }, within);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
@@ -202,11 +204,13 @@ export function dress(object, own, shared, within = null) {
         vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
         vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
         float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-        float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+        float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        ${BLOWN}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         if (cSink > 0. && cMirror <= 0.) {
           vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
           vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
+          cuv = blownUv(cuv, cCrop);
           float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
           float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
           float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
@@ -515,7 +519,7 @@ export function figuresIn({ renderer, scene, shared }) {
     it.lightFrom(sky, [now.at[0], now.at[1] + 0.2, now.at[2]], now.mirrored);
     // Only a sun with hard shadows throws a patch of light into it. A soft one is in the light around it already.
     // Against the bright sky the car is almost black, and who looks down into it soon sees more.
-    it.set({ open: now.open, pull: now.pull, eyes: Math.round((0.7 + 0.9 * smooth((down - 10) / 26)) * 50) / 50, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
+    it.set({ open: now.open, pull: now.pull, eyes: Math.round((0.36 + 1.24 * smooth((down - 8) / 28)) * 50) / 50, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
     // As bright as everybody else, but in the colours that the light really has there.
     const warm = light.warm ?? 0;
     own.cAll.value.set(1 + 0.35 * warm, 1 + 0.03 * warm, 1 - 0.35 * warm).multiplyScalar(0.2126 * shines.all[0] + 0.7152 * shines.all[1] + 0.0722 * shines.all[2]);

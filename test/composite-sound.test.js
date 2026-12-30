@@ -16,6 +16,7 @@ const { engineOf, GROUPS, placeFor, soundsOf, stepsOf } = await import('../publi
 const { layScenes, listenTo, playable, putUnder, soundKey } = await import('../src/composite/sound.js');
 const { compositeKey, drawnKey } = await import('../src/composite/film.js');
 const { decode, library, RATE } = await import('../src/mix.js');
+const { around } = await import('../src/around.js');
 const { FFMPEG } = await import('../src/video.js');
 
 const cart = { id: 'cart', name: 'Cart', kind: 'picture', original: [{ file: 'cart.png' }], box: [0, 0, 1, 1], width: 400, height: 200, foot: { x: 0.5, y: 1 }, wheels: [], from: { id: 'p1', name: 'Cart', type: 'vehicle' } };
@@ -54,6 +55,43 @@ test('an engine is turned on before the wheels turn, and only what drives has on
   const [begin, fast] = [way[0], way.reduce((a, b) => (b.rate > a.rate ? b : a))];
   assert.ok(fast.rate > begin.rate * 1.2, 'it turns faster under way');
   assert.ok(way.at(-1).metres > way[0].metres + 5 && way.at(-1).angle > 30 && way[0].angle < -20, 'from the left far away to the right');
+});
+
+test('what drives away over the top of a hill gets duller at once, and quieter and quieter until only the wind is left', async () => {
+  const away = { ...drivesOff, keys: [{ t: 0, side: -1, far: 5 }, { t: 1, side: -1, far: 5 }, { t: 5, side: 14, far: 15 }], to: 5 };
+  const long = { seconds: 12, camera: { kind: 'still' } };
+  const [seen, over] = [sceneOf({ ...long, things: [away] }), sceneOf({ ...long, things: [{ ...away, gone: 5 }] })];
+  const drives = (scene) => { const p = plan(scene); if (scene === over) p.things = p.things.map((x) => ({ ...x, gone: 5 })); return soundsOf(p).moving.find((m) => m.name === 'engine'); };
+  assert.equal(drives(seen).to, 5, 'as before, it ends where it is out of sight');
+  assert.ok(drives(seen).way.every((x) => x.behind === undefined));
+  const engine = drives(over);
+  assert.equal(engine.to, 8.4, 'the empty place is seen for longer than that');
+  const near = (t) => engine.way.reduce((a, b) => (Math.abs(b.at + engine.from - t) < Math.abs(a.at + engine.from - t) ? b : a));
+  assert.ok(!near(4.4).behind && near(6).behind === 1, 'the hill comes in between within a second');
+  assert.ok(near(5).much > near(6).much && near(6).much > near(7).much && near(7).much > near(8).much && near(8.4).much < 0.01);
+  assert.ok(near(8).metres > near(5).metres + 6, 'it drives on behind the hill');
+  const steps = engine.way.slice(1).map((x, i) => (x.at + engine.from < 4 ? 0 : Math.abs(x.much - engine.way[i].much)));
+  assert.ok(Math.max(...steps) < 0.06, 'nothing in it jumps');
+});
+
+test('on a dirt road the tyres are heard: nothing while it stands, more and faster the faster it goes', () => {
+  const road = { line: [[-3, 5], [6, 11]], wide: 3 };
+  const heard = (background) => { const p = plan(sceneOf({ things: [drivesOff] })); Object.assign(p.background, background); return soundsOf(p).moving; };
+  assert.ok(!heard({}).some((m) => m.name === 'tyres-dirt'), 'a street sounds different');
+  const [engine, tyres] = ['engine', 'tyres-dirt'].map((name) => heard({ road }).find((m) => m.name === name));
+  assert.equal(tyres.way[0].much, 0);
+  const fast = tyres.way.reduce((a, b) => (b.much > a.much ? b : a));
+  assert.ok(fast.much > 0.3 && fast.rate > tyres.way[0].rate, `${fast.much}`);
+  assert.deepEqual(tyres.way.map((w) => [w.at, w.metres, w.angle]), engine.way.map((w) => [w.at, w.metres, w.angle]), 'they are where the engine is');
+  assert.ok(tyres.gain < engine.gain);
+  assert.equal(library()['tyres-dirt'].kind, 'loop');
+});
+
+test('a hill in the way keeps what is bright in a sound', () => {
+  const noise = Float32Array.from({ length: RATE }, (_, i) => Math.sin(i * i * 0.013) * 0.2);
+  const bright = (x) => { let [all, high] = [0, 0]; for (let i = 2; i < x.length; i += 2) { all += x[i] ** 2; high += (x[i] - x[i - 2]) ** 2; } return high / all; };
+  const [free, hidden] = [0, 1].map((behind) => { const [l, r] = around(noise, { path: [{ at: 0, metres: 15, behind }] }); return bright(Float32Array.from({ length: l.length * 2 }, (_, i) => (i % 2 ? r : l)[i >> 1])); });
+  assert.ok(hidden < free / 3, `${hidden} against ${free}`);
 });
 
 test('the sound of the place comes from what the place is called, and somebody can choose another one', () => {

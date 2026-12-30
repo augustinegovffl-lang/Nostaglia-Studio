@@ -7,6 +7,22 @@ const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const points = (n) => (Math.round(n * 10) / 10).toString();
 const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.8 ? 'quite sure' : sure >= 0.6 ? 'fairly sure' : 'only a hint');
 
+// The rules that somebody has set for this one film, each kept, not kept or still open, see src/inspect/direction.js. Whoever sets rules wants to see them first.
+const KEPT = { fine: ['\u2713', 'Kept'], found: ['\u2715', 'Not kept'], open: ['?', 'Nobody can tell yet, or it is for you to look at'] };
+export function directionView({ name, rules }) {
+  const many_ = (state) => rules.filter((r) => r.state === state).length;
+  const line = (r) => el('li', { class: r.state }, [
+    el('span', { class: 'mark', textContent: KEPT[r.state][0], title: KEPT[r.state][1], role: 'img', 'aria-label': KEPT[r.state][1] }),
+    el('div', {}, [el('strong', { textContent: r.name }), ...(r.state === 'found' ? r.items.slice(0, 4).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })) : r.how ? [hint(r.how)] : [])]),
+  ]);
+  const order = { found: 0, open: 1, fine: 2 };
+  return el('section', { class: 'direction' }, [
+    el('h3', { textContent: `Your direction: ${many_('fine')} of ${rules.length} rules are kept${many_('found') ? `, ${many_('found')} ${many_('found') === 1 ? 'is' : 'are'} not` : ''}` }),
+    el('ul', {}, [...rules].sort((a, b) => order[a.state] - order[b.state]).map(line)),
+    hint(`"${name}": what you decided for this film counts more than any of the points below. Nothing is changed because of it.`),
+  ]);
+}
+
 // report: see describeInspection() in src/inspect/index.js. asked: [{ id, name }] that somebody can judge. say(body): sends what they say and
 // gives the new report. tools(): shows the free tools that could check more.
 export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null } = {}) {
@@ -34,9 +50,10 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
         r.old ? el('p', { class: 'warn', textContent: 'This was checked by older rules. Check it again before you compare it with others.' }) : null,
       ]),
     ]),
+    r.direction ? directionView(r.direction) : null,
     el('h3', { textContent: found.length ? `${many(found.length, 'thing')} to look at` : 'Nothing wrong was found' }),
     found.length ? el('ul', { class: 'found' }, found.map((f) => el('li', { class: f.stops ? 'stops' : '' }, [
-      el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : ''].filter(Boolean).join(', ') }),
+      el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : f.like ? 'compared with the picture that the clip began with, and nobody has counted yet how often that is right' : ''].filter(Boolean).join(', ') }),
       ...f.items.slice(0, 6).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })),
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
     found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
@@ -120,7 +137,7 @@ export function reportWindow(box, { title, load, act, say }) {
     body.replaceChildren(...[
       working ? el('p', { class: 'banner', role: 'status', textContent: `${job.kindName}: ${job.note ?? (job.state === 'waiting' ? 'waits for its turn' : 'at work')}${job.left ? `. ${upper(long(job.left))} left.` : ''}` }) : null,
       !can ? hint('There is no finished video to check yet.') : null,
-      can && !report && !working ? el('div', { class: 'row' }, [button('Check this video', go('inspect'), { class: 'primary big' }), hint('32 checks. Nothing in the video is changed, and it costs nothing.')]) : null,
+      can && !report && !working ? el('div', { class: 'row' }, [button('Check this video', go('inspect'), { class: 'primary big' }), hint('More than 30 checks. Nothing in the video is changed, and it costs nothing.')]) : null,
       report && !working ? el('div', { class: 'row' }, [
         mend ? button(`Repair ${many(mend, 'scene')}`, go('repair'), { class: 'primary' }) : null, button('Check it again', go('inspect')),
         ...(!later || !may ? [] : speaks ? [button(`Make the whole video, spoken by ${speaks.name}`, go('whole', { voice: true })), button('Make it with the free voice', go('whole', { voice: false }))] : [button('Make the whole video', go('whole'))]),

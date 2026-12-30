@@ -4,6 +4,8 @@
 // The world is measured in metres: side to the right of the viewer, far away from them, above the ground. The view says where the ground would
 // end in the picture (horizon, 0 at the top and 1 at the bottom), how high the eyes are, and how wide they see. That is enough to know how large
 // somebody is at every spot: whoever goes further away gets smaller by himself.
+import { driveOf } from './drive.js';
+
 export const RAD = Math.PI / 180;
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const mix = (a, b, k) => a + (b - a) * k;
@@ -95,7 +97,8 @@ export function widthOf(asset, tall, facing = 0) {
 
 // ---------- Somebody or something in the scene ----------
 // keys: the spots it passes, [{ t, side, far, above, tall }], in the order of their times. way: steady walks at one speed, smooth starts and
-// stops gently.
+// stops gently. drive: it goes along a road, see drive.js. Then the ground below it may be higher or lower than the ground of the picture (ground, in metres),
+// it stands on it aslant (slope, yaw), and its body moves above its wheels (body). way: how far it has come on it.
 export function thingAt(thing, t) {
   const { keys } = thing;
   let i = keys.findLastIndex((k) => k.t <= t);
@@ -109,7 +112,12 @@ export function thingAt(thing, t) {
   const leg = (from, to, part = 1) => { const long = Math.hypot(to.side - from.side, to.far - from.far) * part; last = Math.abs(to.side - from.side) > 0.02 ? Math.sign(to.side - from.side) : last; gone += long; rolled += long * last; };
   for (let n = 1; n <= i; n += 1) leg(keys[n - 1], keys[n]);
   if (b) leg(a, b, k);
-  return { side: between('side'), far: Math.max(NEAR, between('far', 4)), above: between('above'), tall: between('tall', thing.tall), gone, rolled, seen: seenAt(thing, t), goes: b && over > 0 && over < 1 ? { side: b.side - a.side, far: b.far - a.far } : null };
+  const now = { side: between('side'), far: Math.max(NEAR, between('far', 4)), above: between('above'), tall: between('tall', thing.tall), gone, rolled, seen: seenAt(thing, t), goes: b && over > 0 && over < 1 ? { side: b.side - a.side, far: b.far - a.far } : null };
+  const drive = thing.drive && driveOf(thing.drive);
+  if (!drive || t < drive.begins) return now;
+  const { way, speed, side, far, ground, slope, yaw, body, rolled: more } = drive.at(t);
+  const ahead = [Math.cos(yaw * RAD) * drive.to, Math.sin(yaw * RAD) * drive.to];
+  return { ...now, side, far, way, gone: gone + way, rolled: rolled + more, ground, slope, yaw, body, goes: speed > 0.01 ? { side: ahead[0], far: ahead[1] } : null };
 }
 // from, to: when it is there at all. It comes and goes within a few pictures, so nothing flickers.
 const FADE = 0.12;

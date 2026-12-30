@@ -1090,6 +1090,22 @@
     ]
    }
   },
+  "tyres-dirt": {
+   "file": "tyres-dirt.ogg",
+   "what": "car tyres roll over a dirt road",
+   "kind": "loop",
+   "seconds": 5.6,
+   "hit": 0,
+   "from": {
+    "freesound": 97605,
+    "title": "gravel drive.wav",
+    "by": "cognito perceptu",
+    "cut": [
+     8.4,
+     14.6
+    ]
+   }
+  },
   "engine-start": {
    "file": "engine-start.flac",
    "what": "a car engine starts",
@@ -2602,6 +2618,278 @@
     "cut": [
      0.845,
      1.12
+    ]
+   }
+  },
+  "step-grass-1": {
+   "file": "step-grass-1.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.44,
+   "hit": 0.125,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     0.42,
+     0.86
+    ]
+   }
+  },
+  "step-grass-2": {
+   "file": "step-grass-2.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.41,
+   "hit": 0.02,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     1.21,
+     1.62
+    ]
+   }
+  },
+  "step-grass-3": {
+   "file": "step-grass-3.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.085,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     1.93,
+     2.38
+    ]
+   }
+  },
+  "step-grass-4": {
+   "file": "step-grass-4.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.07,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     3.34,
+     3.74
+    ]
+   }
+  },
+  "step-grass-5": {
+   "file": "step-grass-5.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.055,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     4.07,
+     4.52
+    ]
+   }
+  },
+  "step-grass-6": {
+   "file": "step-grass-6.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.07,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     4.77,
+     5.17
+    ]
+   }
+  },
+  "cloth-1": {
+   "file": "cloth-1.flac",
+   "what": "clothes rustle for a moment",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.11,
+   "from": {
+    "freesound": 208689,
+    "title": "jacket zipping and rustling",
+    "by": "Ownederd",
+    "cut": [
+     8.72,
+     9.12
+    ]
+   }
+  },
+  "cloth-2": {
+   "file": "cloth-2.flac",
+   "what": "clothes rustle for a moment",
+   "kind": "hit",
+   "seconds": 0.36,
+   "hit": 0.03,
+   "from": {
+    "freesound": 208689,
+    "title": "jacket zipping and rustling",
+    "by": "Ownederd",
+    "cut": [
+     12.0,
+     12.36
+    ]
+   }
+  },
+  "cloth-up": {
+   "file": "cloth-up.flac",
+   "what": "a jacket rustles while somebody gets up",
+   "kind": "hit",
+   "seconds": 0.76,
+   "hit": 0.08,
+   "from": {
+    "freesound": 396429,
+    "title": "ClothingEquip.mp3",
+    "by": "SoundEffEcks",
+    "cut": [
+     0.6,
+     1.36
+    ]
+   }
+  },
+  "belt-off": {
+   "file": "belt-off.flac",
+   "what": "the seat belt is unfastened in a car",
+   "kind": "hit",
+   "seconds": 0.66,
+   "hit": 0.145,
+   "from": {
+    "freesound": 379037,
+    "title": "Odepnuti pasu v aute.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     1.2,
+     1.86
+    ]
+   }
+  },
+  "flap": {
+   "file": "flap.flac",
+   "what": "the small flap over the fuel cap of a car clicks",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.025,
+   "from": {
+    "freesound": 379047,
+    "title": "Zavreni maleho poklopu po natankovani.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     1.35,
+     1.8
+    ]
+   }
+  },
+  "nozzle-in": {
+   "file": "nozzle-in.flac",
+   "what": "a metal spout is pushed into the filler of a car",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.135,
+   "from": {
+    "freesound": 379043,
+    "title": "Zasunuti tankovaci hadice do auta.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     0.87,
+     1.45
+    ]
+   }
+  },
+  "nozzle-out": {
+   "file": "nozzle-out.flac",
+   "what": "a metal spout is pulled out of the filler of a car",
+   "kind": "hit",
+   "seconds": 0.52,
+   "hit": 0.365,
+   "from": {
+    "freesound": 379045,
+    "title": "Vysunuti tankovaci hadice z auta.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     0.8,
+     1.32
+    ]
+   }
+  },
+  "cap-off": {
+   "file": "cap-off.flac",
+   "what": "a small plastic cap snaps open",
+   "kind": "hit",
+   "seconds": 0.3,
+   "hit": 0.01,
+   "from": {
+    "freesound": 244409,
+    "title": "12 V cap open.wav",
+    "by": "961_Studios",
+    "cut": [
+     0.0,
+     0.3
+    ]
+   }
+  },
+  "cap-on": {
+   "file": "cap-on.flac",
+   "what": "a small plastic cap snaps shut",
+   "kind": "hit",
+   "seconds": 0.23,
+   "hit": 0.02,
+   "from": {
+    "freesound": 244410,
+    "title": "12 V cap Close.wav",
+    "by": "961_Studios",
+    "cut": [
+     0.03,
+     0.26
+    ]
+   }
+  },
+  "canister-1": {
+   "file": "canister-1.flac",
+   "what": "liquid moves in a canister",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.31,
+   "from": {
+    "freesound": 405651,
+    "title": "found canister 1.wav",
+    "by": "apinasaundi",
+    "cut": [
+     0.5,
+     1.08
+    ]
+   }
+  },
+  "canister-2": {
+   "file": "canister-2.flac",
+   "what": "liquid moves in a canister",
+   "kind": "hit",
+   "seconds": 0.42,
+   "hit": 0.065,
+   "from": {
+    "freesound": 405651,
+    "title": "found canister 1.wav",
+    "by": "apinasaundi",
+    "cut": [
+     1.14,
+     1.56
     ]
    }
   }

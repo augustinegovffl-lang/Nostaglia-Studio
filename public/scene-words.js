@@ -62,6 +62,8 @@ export const CAMERAS = {
   lean: { label: 'You lean in', clip: 'The camera is the eyes of somebody who leans in slowly, until the face fills more of the picture.', sway: 'stand', says: /\bI (slowly )?lean\b/i },
   look: { label: 'You look around', clip: 'The camera is the eyes of somebody who looks slowly to one side, takes in the place, and then looks back.', sway: 'stand', says: /\bI (slowly )?look (a)?round\b/i },
   up: { label: 'You look up', clip: 'The camera is the eyes of somebody who slowly raises the head, from low in front of them up to the character\'s face.', sway: 'stand', says: /\bI (slowly )?(look|raise my (head|eyes)) up\b/i },
+  seat: { label: 'You sit in your car', clip: 'The camera is the eyes of somebody who sits in a parked car and looks out of its open side window: a gentle natural sway from breathing, with tiny unplanned corrections of the head.', sway: 'stand', shown: true },
+  out: { label: 'You get out of your car', clip: 'The camera is the eyes of somebody who gets out of a car, in one movement: it looks down at the inside of the door, moves out through the open door, sees the ground outside, rises to the height of a standing person and looks up again.', sway: 'walk', shown: true },
   over: { label: 'You look over to the other side', clip: 'The camera is the eyes of somebody who slowly turns the head from one side to the other, and stays there.', sway: 'stand', shown: true },
   follow: { label: 'You follow them with your eyes', clip: 'The camera is the eyes of somebody who turns the head to keep the character in the middle of the view.', sway: 'stand', says: /\bI (follow|watch)\b/i },
 };
@@ -120,6 +122,21 @@ export const MOMENTS = {
 
 export const CHOICES = { face: FACES, then: FACES, eyes: EYES, body: BODIES, camera: CAMERAS, hands: HANDS, strength: STRENGTHS, when: WHENS };
 export const PLAIN = { face: 'calm', then: 'happy', eyes: 'me', body: 'still', camera: 'stand', hands: 'none', strength: 'clear', when: 'after' };
+
+// How a new scene begins. A character that is used exactly as it is in somebody's own pictures keeps its own face until they choose another one, so that
+// nobody tells a sad drawing to smile. uses: from project.uses. who: as in cleanDirect. Everybody else begins calm and then smiles.
+const AS_THEIRS = { face: 'same', then: 'same', eyes: 'same' };
+export function beginsAs(uses = [], who = '') {
+  const all = uses.filter((u) => u.type === 'character');
+  const main = all.find((u) => u.id === who) ?? all[0];
+  return { ...PLAIN, ...(who !== 'nobody' && main?.way === 'preserve' && AS_THEIRS) };
+}
+// The scene after another one goes on in the mood in which that one ended.
+export function goesOnAs(last, uses) {
+  const begins = beginsAs(uses, last.who);
+  const own = begins.face === 'same';
+  return { ...begins, face: last.then, ...(own && { then: last.then }), who: last.who };
+}
 
 const between = (v, least, most) => Math.round(Math.min(most, Math.max(least, v)) * 10) / 10;
 

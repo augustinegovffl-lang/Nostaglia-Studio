@@ -25,7 +25,7 @@ export function heardIn(project, scene) {
   const all = known();
   const sounds = soundsOf(planOf(project, c), { words: wordsOf(back) });
   const goesOn = (h) => all[h.name]?.kind === 'loop';
-  return { ...sounds, loops: [...sounds.loops.filter((l) => all[l.name]), ...sounds.hits.filter(goesOn).map(({ name, at, gain, to = c.seconds }) => ({ name, at, to: Math.max(at + 0.3, Math.min(to, c.seconds)), gain, wide: false }))], hits: sounds.hits.filter((h) => all[h.name] && !goesOn(h)), moving: sounds.moving.filter((m) => all[m.name] || m.asset).map((m) => (m.asset ? { ...m, file: project.kit?.[m.asset]?.original[0].file } : m)), ...(sounds.film && { film: { ...sounds.film, file: back?.original[0].file, asset: back?.id } }) };
+  return { ...sounds, ...(c.fade && { fade: c.fade }), loops: [...sounds.loops.filter((l) => all[l.name]), ...sounds.hits.filter(goesOn).map(({ name, at, gain, to = c.seconds }) => ({ name, at, to: Math.max(at + 0.3, Math.min(to, c.seconds)), gain, wide: false }))], hits: sounds.hits.filter((h) => all[h.name] && !goesOn(h)), moving: sounds.moving.filter((m) => all[m.name] || m.asset).map((m) => (m.asset ? { ...m, file: project.kit?.[m.asset]?.original[0].file } : m)), ...(sounds.film && { film: { ...sounds.film, file: back?.original[0].file, asset: back?.id } }) };
 }
 export const soundKey = (project, scene) => { const s = heardIn(project, scene); return isSilent(s) ? null : fingerprint('sound 1', s, scene.composite.seconds); };
 
@@ -69,7 +69,7 @@ async function ofFilm(file, { from, speed, loop }, seconds) {
 // voice: { file, at } what the viewer says in it. last: how long the last scene stays, when its words need longer than it.
 // Gives { file, seconds } or null when there is nothing to hear.
 export async function layScenes(project, scenes, target, { voice = null, last = 0 } = {}) {
-  const [loops, hits, ready, inside] = [[], [], [], []];
+  const [loops, hits, ready, inside, fades] = [[], [], [], [], []];
   let begins = 0;
   for (const scene of scenes) {
     const seconds = Math.max(scene.composite.seconds, scene === scenes.at(-1) ? last : 0);
@@ -83,12 +83,15 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
     for (const m of s.moving) ready.push({ sides: await goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) }), at: begins + m.from, gain: m.gain });
     inside.push(...(s.inside ?? [[0, 1]]).map(([t, much]) => [begins + t, much]));
     if (s.film) ready.push({ sides: await ofFilm(path.join(kitDir(projectDir(project.id), s.film.asset), s.film.file), s.film, seconds), at: begins, gain: s.film.gain });
+    // It gets dark, and quiet with it.
+    if (s.fade?.in) fades.push({ from: begins, to: begins + s.fade.in, comes: true });
+    if (s.fade?.out) fades.push({ from: begins + seconds - s.fade.out, to: begins + seconds });
     begins += seconds;
   }
   if (voice) ready.push({ sides: around(await decode(voice.file), { me: true }), at: voice.at, gain: 3, near: true });
   if (!loops.length && !hits.length && !ready.length) return null;
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  await layRecordings({ seconds: begins, loops, hits, ready, ...(inside.some(([, much]) => much < 1) && { inside }), target });
+  await layRecordings({ seconds: begins, loops, hits, ready, fades, ...(inside.some(([, much]) => much < 1) && { inside }), target });
   return { file: target, seconds: begins };
 }
 // Puts it under a clip. The pictures stay exactly as they are.

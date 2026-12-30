@@ -6,25 +6,28 @@
 // Everything that the report is made from is kept with it. So it is worked out again when somebody says what they think of the video, and
 // nothing has to be measured twice.
 import path from 'node:path';
-import { add, all, edit, newId, now, one, setting } from '../autopilot/db.js';
+import { add, all, edit, isThere, newId, now, one, setting } from '../autopilot/db.js';
 import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
 import { isForEyes, leftToSee } from '../eyes.js';
 import { writerModelDir } from '../local.js';
+import { takeTurn } from '../runs.js';
 import { hasTool } from '../sight/tools.js';
 import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
+import { checkDirection, openFindings } from './direction.js';
 import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
-import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
+import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
 import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
+import { checkScene, scenesNow } from './scene.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 7;
+const OWN_RULES = 8;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -53,7 +56,10 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
     cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
-  const e = { ...measured, ...planned, file: name, whole: !look().later?.length };
+  // Nothing else is known when this can't be told, so it never holds up the report.
+  const alike = await time('alike', () => hands.think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
+    .catch((err) => { hands.check(); console.error(`Next to the given pictures: ${err.message}`); return null; });
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }) };
   e.opening = opening(e);
 
   const project = look();
@@ -89,8 +95,25 @@ export function workOut(id) {
   const e = { ...evidence, opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
-  edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
+  // What somebody has decided about this film, rule by rule, see direction.js.
+  const direction = project && checkDirection(project, { evidence: e, findings });
+  edit('inspections', id, { report: { evidence, story, took, findings, score, ...(direction && { direction }) }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
   return inspectionOf(id);
+}
+// What is open or not right in a video as it is now: its direction rule by rule, and what the report of its newest film found, see openFindings(). scenes: how
+// far every one of them is, see scenesNow(). looking: the scene that is being looked at right now, or null.
+export function directionNow(project) {
+  const film = (project.exports ?? []).find((x) => x.film && !x.preview);
+  const row = film && isThere() ? newestFor(project.id, film.file) : null;
+  return { direction: checkDirection(project, row?.report ?? null), open: openFindings(project, row?.report ?? null), film: film?.file ?? null, checked: row?.at ?? null, scenes: scenesNow(project), looking: looking.get(project.id) ?? null };
+}
+const looking = new Map();
+// Looks at one scene, for a page that asks again after a while. Nobody waits for it here, because something else may be made first.
+export function lookAtScene(projectId, sceneId) {
+  if (looking.has(projectId)) return;
+  looking.set(projectId, sceneId);
+  const work = (run) => checkScene(store.getProject(projectId), sceneId, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } });
+  takeTurn({ title: 'Comparing a scene with your pictures', alone: false }, work).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => looking.delete(projectId));
 }
 // After somebody said something about a video or a scene of it.
 export function workOutAgain(projectId) {
@@ -114,9 +137,9 @@ export function describeInspection(row, { whole = true } = {}) {
   return {
     ...brief, seconds: Math.round(row.seconds), took, long: evidence.seen.seconds, criteria: score.parts.map((p) => ({ id: p.id, name: p.name, most: p.most, points: p.points, of: p.of, sure: p.sure, all: p.criteria })), open: score.open,
     groups: Object.entries(GROUPS).map(([by, name]) => ({
-      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = (f.counted || f.by === 'eyes') && countedFor(f.id, { by: f.counted ?? null }); return { ...KEEP(f), tool: f.tool && !hasTool(f.tool) ? f.tool : null, counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
+      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = (f.counted || f.by === 'eyes') && countedFor(f.id, { by: f.counted ?? null, like: f.like }); return { ...KEEP(f), ...(f.like && !c && { like: true }), tool: f.tool && !hasTool(f.tool) ? f.tool : null, counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
     })),
-    heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
+    direction: row.report.direction ?? null, heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
   };
 }
 function urlOf(row) {

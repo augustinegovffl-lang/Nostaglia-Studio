@@ -1,0 +1,69 @@
+// A meeting at the roadside, seen with the viewer's own eyes: they sit in their car, and across the road somebody sits in a vehicle that has stopped. Who
+// that is, the vehicle and what the viewer brings are files that somebody chose from their own library. When one of them is missing its place stays empty,
+// and nothing is thought up for it. The place is one that came with the app, see public/composite/places.
+//
+// project.direction says what the whole video is about: { id: 'stranded', driver, vehicle, fuel }, each the id of a file in its kit, or null. Somebody who was
+// put into the seat, see public/composite/aboard.js, is one picture with the vehicle, so both have the same id then.
+import fs from 'node:fs';
+import { needProfile } from '../library.js';
+import { getProject, listProjects, projectDir, saveProject } from '../storage.js';
+import { sanitizeScenes } from '../storyboard.js';
+import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
+import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const LONG = 3.4; // metres that an ordinary small car with an open top is long
+const CAN = 0.42; // metres that a fuel can is tall, with its handle
+
+// How tall the whole picture is when the vehicle in it is so long. asset: as it is in the kit.
+export function tallFor(asset, long) {
+  const [, , w, h] = asset.box ?? [0, 0, 1, 1];
+  return Math.round(((long * h * (asset.height || 1)) / Math.max(1e-6, w * (asset.width || 1))) * 1000) / 1000;
+}
+const picked = (project, one, what) => {
+  if (!one?.profile) return null;
+  const who = needProfile(one.profile);
+  const id = one.asset ?? usualAsset(who)?.id;
+  if (!id) throw fail(`${who.name} has no file for scenes yet. Choose ${what} once more.`);
+  return { who, asset: bringAsset(project, who.id, id) };
+};
+
+// vehicle, fuel: { profile, asset } from the library. fuel can be left out. Gives the new video, with the opening as its only scene.
+export async function createMeeting({ title, vehicle, fuel = null, place = 'evening-hill' }) {
+  if (!vehicle?.profile) throw fail('Choose the vehicle first.');
+  const project = await createComposite({ title: title || 'First-person meeting', background: { place } });
+  try { return await fillIn(project, { vehicle, fuel, place }); } catch (err) {
+    fs.rmSync(projectDir(project.id), { recursive: true, force: true }); // it has just been made, and nothing is in it yet
+    throw err;
+  }
+}
+async function fillIn(project, { vehicle, fuel, place }) {
+  const { place: { spots } } = await bringPlace(project, place);
+  const scene = project.scenes[0].composite;
+  const [car, can] = [picked(project, vehicle, 'the vehicle'), picked(project, fuel, 'what you bring')];
+  const { slope, ...there } = spots.vehicle;
+  // Whoever is met stays exactly as they are in the picture. They neither sway nor turn to the viewer.
+  const { sway, ...first } = placeNew(scene, car.asset, { name: car.asset.joined ? car.asset.name : car.who.name });
+  const things = [{ ...first, tall: tallFor(car.asset, LONG), keys: [{ t: 0, ...there }], ignores: true, ...(slope && { slope }) }];
+  // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
+  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...spots.fuel }] });
+  const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: [{ id: 'first', what: 'wait', seconds: 4 }], car: { side: 'right' } } });
+  opening.seconds = Math.ceil(planOf(project, opening).you.seconds * 10) / 10;
+  project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening }]);
+  project.direction = { id: 'stranded', driver: car.asset.joined ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
+  return saveProject(project);
+}
+
+// Who was in a video together the last time, so that nobody has to look for them: { who, vehicle, fuel }, each the id of a profile that is still there.
+export function lastTogether() {
+  const there = (id) => { try { return needProfile(id).id; } catch { return null; } };
+  for (const { id } of listProjects().slice(0, 80)) {
+    const project = getProject(id);
+    const kit = project?.kit ?? {};
+    const { vehicle, fuel } = project?.direction ?? {};
+    if (kit[vehicle]?.from) return { who: there(kit[vehicle].joined?.who.profile), vehicle: there(kit[vehicle].from.id), fuel: there(kit[fuel]?.from?.id) };
+    const one = (type) => there((project?.uses ?? []).find((u) => u.type === type)?.id);
+    if (one('character') && one('vehicle')) return { who: one('character'), vehicle: one('vehicle'), fuel: one('prop') };
+  }
+  return { who: null, vehicle: null, fuel: null };
+}

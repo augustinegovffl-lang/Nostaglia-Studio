@@ -61,8 +61,9 @@ export const elevenVoice = (voice) => { const { id, name } = byId(elevenId(voice
 export const nameOf = (voice) => (isEleven(voice) ? byId(elevenId(voice)).name : voice);
 
 // ---------- The voice of a kind of video ----------
-export const kindOf = ({ options, setup }) => {
-  if (options.kind === 'nostalgia') return 'gaming';
+export const kindOf = ({ options, setup, direction }) => {
+  // direction: a meeting of somebody's own characters, see composite/meeting.js. It is the same kind of video, only its pictures are their own files.
+  if (options.kind === 'nostalgia' || direction) return 'gaming';
   if (['story', 'star', 'own'].includes(options.kind) && !setup) return 'town';
   return Object.hasOwn(VOICED, setup?.base) ? setup.base : 'custom';
 };

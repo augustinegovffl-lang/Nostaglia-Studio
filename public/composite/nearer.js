@@ -33,6 +33,10 @@ export const NEARER = `
   uniform mat3 nearTurn[${MOST_NEARER}]; // out of the directions of the world into those of the eyes that saw it
   uniform vec3 nearSpot[${MOST_NEARER}]; // where these were
   uniform vec2 nearLens[${MOST_NEARER}]; // see lensOf
+  // How much of what lies beyond an edge of the first picture is only made up, out of how far beyond it that is, as an angle: all of it after four degrees.
+  // The head of somebody who sits still moves a little all the time, and that shows a narrow strip there. Right beside its edge the picture goes on as it
+  // is, so nobody sees where it ends. With another picture there, one would see a line from the hills down to the grass.
+  float goesOn(float over) { return smoothstep(0., .07, over); }
   // How far off a point of the place looks that was seen from the spot eyes: from how much another side, and by how much it is enlarged. px, py: how many
   // points of the picture go by from one point of the screen to the next.
   float amiss(vec3 at, vec3 eyes, vec2 px, vec2 py) {

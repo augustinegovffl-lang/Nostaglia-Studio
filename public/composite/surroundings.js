@@ -7,6 +7,7 @@
 import { linear } from './light.js';
 import { clamp, FAR, mix, RAD, soft as ease } from './moves.js';
 import { NEARER } from './nearer.js';
+import { WIND } from './wind.js';
 
 const RIM = 0.004; // so much at the edges of a picture isn't used: often there is a line, or it gets soft
 const round = Math.round;
@@ -160,6 +161,13 @@ const seenAs = ([r, g, b]) => {
   const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0515 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map((v) => Math.cbrt(Math.max(0, v)));
   return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
 };
+// How green the middle between two kinds of ground is, and how much greener the second one is. A little light is added to both: in the dark, colours don't
+// say much. The shader does the same.
+export function kindsAre(colours) {
+  if (!colours) return [0, 0];
+  const [a, b] = colours.map(([r, g]) => Math.log((g + 0.0015) / (r + 0.0015)));
+  return [(a + b) / 2, (b - a) * 0.6];
+}
 // Often there are two kinds of ground, such as a path and the grass beside it. Gives how much of the second one there is at every point (share) and the
 // colours of both, or null when it is all the same.
 export function kindsOf(ground, at) {
@@ -183,7 +191,8 @@ export function kindsOf(ground, at) {
     if (!sums[0][3] || !sums[1][3]) return null;
     [a, b] = sums.map((s) => s.slice(0, 3).map((v) => v / s[3]));
   }
-  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.03) return null;
+  // In the dark all colours lie closer together.
+  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < Math.min(0.03, (0.1 * (a[0] + b[0])) / 0.9)) return null;
   // Where one ends and the other begins, both are mixed half and half: of each as much as where there is hardly anything of the other in it.
   const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const which = (p, n) => ((p[n] - a[0]) * dx + (p[n + 1] - a[1]) * dy + (p[n + 2] - a[2]) * dz) / (dx * dx + dy * dy + dz * dz); // 0 is the first one, 1 the second
@@ -278,12 +287,21 @@ export function pieceOf(near, at, share, reach, colours = null) {
   const all = new Float32Array(n * n * 3);
   const c = [0, 0, 0];
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) { look(spot.side + ((i + 0.5) / n) * spot.size, spot.far + ((j + 0.5) / n) * spot.size, c); all.set(c, (j * n + i) * 3); }
+  // One point of the picture covers more of the ground away from the viewer than across. Between both.
+  const far = spot.far + spot.size / 2;
+  const across = (far * at.wide * at.crop[2]) / near.whole[0];
+  const grains = Math.max(spot.size / n, Math.sqrt(across * ((far * far * at.tall * at.crop[3]) / at.eye / near.whole[1])));
+  return { data: differences(all, n, spot.size, reach), points: n, metres: spot.size, grains, spot };
+}
+// How much brighter or darker every point of a square piece is than what is around it. all: its colours, three numbers a point, n points at each side, size
+// metres large. They are changed. reach: how many metres count as around it.
+export function differences(all, n, size, reach) {
   // The colours around: a coarse copy of it, made smooth.
   const m = 32;
   let coarse = new Float32Array(m * m * 3);
   const w = n / m;
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) for (let k = 0; k < 3; k += 1) coarse[(Math.floor(j / w) * m + Math.floor(i / w)) * 3 + k] += all[(j * n + i) * 3 + k] / (w * w);
-  const s = clamp((reach / spot.size) * m, 1.5, m / 5);
+  const s = clamp((reach / size) * m, 1.5, m / 5);
   const wide = Math.ceil(s * 2.2);
   for (const [dx, dy] of [[1, 0], [0, 1]]) {
     const to = new Float32Array(coarse.length);
@@ -313,11 +331,7 @@ export function pieceOf(near, at, share, reach, colours = null) {
     }
   }
   for (let i = 0; i < n * n; i += 1) for (let k = 0; k < 3; k += 1) all[i * 3 + k] -= mean[k];
-  // One point of the picture covers more of the ground away from the viewer than across. Between both.
-  const far = spot.far + spot.size / 2;
-  const across = (far * at.wide * at.crop[2]) / near.whole[0];
-  const grains = Math.max(spot.size / n, Math.sqrt(across * ((far * far * at.tall * at.crop[3]) / at.eye / near.whole[1])));
-  return { data: all, metres: spot.size, grains, spot };
+  return all;
 }
 
 // ---------- To the sides and behind ----------
@@ -539,7 +553,7 @@ export function surroundings(small, near, at) {
   const lookUp = (list) => (u, v) => list[clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)];
   const pieces = near ? (share ? [0, 1].map((k) => pieceOf(near, at, ((g) => (u, v) => (k ? g(u, v) : 1 - g(u, v)))(lookUp(share)), reach, k ? [...colours].reverse() : colours)) : [pieceOf(near, at, () => 1, reach)]) : [];
   const columns = columnsOf(small, tones, at);
-  return { tones, ground, share, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
+  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
 }
 
 // ---------- The shader ----------
@@ -561,6 +575,8 @@ export const AROUND_FRAGMENT = `
   uniform vec3 from, rayX, rayY; // where the viewer is, and how the ray changes from one point of the screen to the next
   uniform float soft, patches; // how gently the picture ends at its lower edge, as a share of the way to it, and how uneven the ground is
   uniform vec2 grains; // how many metres one point of each piece really covers
+  uniform float above; // 1 when they were painted by somebody who looked down at the ground, see above.js
+  uniform vec2 kinds; // how green the ground is in the middle between both pieces, and how much greener the second one, see kindsAre
   uniform float reach; // how far away the ground is where the picture ends at the top, when that is still below the horizon
   uniform float even; // for whoever paints the place anew from here, see nearer.js: only what is large is left of the ground
   varying vec3 ray;
@@ -716,7 +732,7 @@ export const AROUND_FRAGMENT = `
     vec2 u = g / r;
     bool outside = az < edge.x || az > edge.y;
     Seen s;
-    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = outside ? 1. : 0.; s.over = 0.; s.far = 0.; s.copy_ = 0.;
+    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = max(edge.x - az, az - edge.y); s.over = 0.; s.far = 0.; s.copy_ = 0.;
     if (outside) { elsewhere(az, s.a, s.much, s.hills, s.share); s.ahead = r * cos(az > 0. ? edge.y : edge.x); }
     // Nothing of the picture itself is seen where it begins further ahead. There, what is at its lower edge goes on straight: a path in the middle runs on
     // between the feet of the viewer, and behind them. The same where the picture ends before the horizon.
@@ -731,6 +747,13 @@ export const AROUND_FRAGMENT = `
     s.one = spotAt(s.a.x, s.a.y, r, u, gx, gy, s.hills, outside, s.own.x, s.oneX, s.oneY);
     s.two = spotAt(s.a.z, s.a.w, r, u, gx, gy, s.hills, outside, s.own.y, s.twoX, s.twoY);
     return s;
+  }
+  // The colours of the ground without its blades and stones: what is narrower than two hands is gone. r: how far away it is.
+  vec3 calmed(vec2 uv, float r) {
+    vec2 size = vec2(textureSize(place, 0));
+    float n = max(0., log2(.2 * crop.z * size.x / (r * lens.x)));
+    vec2 d = .75 * exp2(n) / size;
+    return toLight((2. * textureLod(place, uv, n).rgb + textureLod(place, uv + d, n).rgb + textureLod(place, uv - d, n).rgb + textureLod(place, uv + vec2(d.x, -d.y), n).rgb + textureLod(place, uv - vec2(d.x, -d.y), n).rgb) / 6.);
   }
   vec3 ground(Seen s, vec3 one, vec3 two, vec2 g, vec2 gx, vec2 gy) {
     float begin = piece.w, r = max(1e-3, length(g)), ahead_ = clamp(s.ahead, begin * 1.001, reach), way_ = s.much.x > .5 ? s.a.z : s.a.x;
@@ -747,6 +770,16 @@ export const AROUND_FRAGMENT = `
     vec2 had = s.ahead * lens.y / points * vec2(r / lens.w, 1.);
     vec2 has = vec2(length(vec2(dot(gx, u), dot(gy, u))), length(vec2(dot(gx, w), dot(gy, w))));
     float need = max(smoothstep(0., .1, s.bare), smoothstep(1.05, 1.9, max(had.x / has.x, had.y / has.y)));
+    // The ground was seen flat, so blades that stood upright lie on it. Seen from close by they would be streaks, several times as long as they were painted. So
+    // only the colour of the ground stays there, and the blades come from the piece.
+    float flat_ = above * (1. - s.bare) * smoothstep(2., 3.4, (had.x * has.y) / (had.y * has.x));
+    if (flat_ > 0.) {
+      vec3 low = calmed(s.one, r);
+      if (s.beyond > 0.) low = joined(low, calmed(s.two, r), s.a, s.own, s.w, s.much.y, s.up, s.share, s.land, 1.);
+      if (kinds.y != 0.) second = mix(second, clamp((log((low.g + .0015) / (low.r + .0015)) - kinds.x) / kinds.y + .5, 0., 1.), flat_);
+      c = mix(c, low, flat_); need = max(need, flat_);
+      had = mix(had, max(had, vec2(.2 * r / lens.w, .2)), flat_);
+    }
     // Whoever paints the place anew gets soft tufts in their real size instead, and makes grass or earth out of them.
     if (even > 0.) return c * exp(.5 * cloudy(g * 1.7) + .4 * cloudy(g.yx * 5.3 + 3.1) + .3 * cloudy(g * .45 + 7.7));
     if (need <= 0. || piece.z < .5) return c;
@@ -797,7 +830,7 @@ export const AROUND_FRAGMENT = `
     return mix(c, mix(there, top, smoothstep(.1, .7, s.over)), s.far * mix(.88, 1., smoothstep(.25, .75, s.over)));
   }
 
-${NEARER}
+${NEARER}${WIND}
   void main() {
     if (screen.x > 0.) {
       vec2 p = gl_FragCoord.xy / screen;
@@ -809,11 +842,21 @@ ${NEARER}
     vec2 gx = vec2(rayX.x, -rayX.z) * t + along * rayX.y, gy = vec2(rayY.x, -rayY.z) * t + along * rayY.y;
     bool below = ray.y < -1e-5 && dot(g, g) < FAR * FAR;
     Seen s;
+    vec3 look = ray;
+    float light = 1.;
+    if (wind.x > 0. && below) {
+      s = down(g, gx, gy);
+      vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
+      float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
+      if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), vec3(g.x, 0., -g.y));
+      g -= blown(g, much, light);
+      light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
+    } else if (wind.x > 0.) look = drifted(ray);
     // From afar the ground was seen flat, so a point of the picture is much longer than it is wide there, and whatever stands upright lies on the ground a
     // metre long. From close by that would be streaks, and somebody who paints the place anew would paint them too.
     float coarse = below ? even * max(.03 * length(g), dot(g, g) / lens.w * lens.y / (crop.w * float(textureSize(place, 0).y))) : 0.;
     bool rough = coarse > max(length(gx), length(gy));
-    if (rough) s = down(g, vec2(coarse, 0.), vec2(0., coarse)); else if (below) s = down(g, gx, gy); else s = away(ray);
+    if (rough) s = down(g, vec2(coarse, 0.), vec2(0., coarse)); else if (below) s = down(g, gx, gy); else s = away(look);
     // The picture is looked up here, for every point, and not only where there is ground: to find out how coarse it may be, some renderers look at four
     // points at a time, and two of them can be ground while the others are sky.
     vec3 one = textureGrad(place, s.one, s.oneX, s.oneY).rgb, two = textureGrad(place, s.two, s.twoX, s.twoY).rgb;
@@ -825,14 +868,14 @@ ${NEARER}
       if (rough) { px = (s.oneX * gx.x + s.oneY * gx.y) / coarse * has; py = (s.oneX * gy.x + s.oneY * gy.y) / coarse * has; }
       if (below) { at = vec3(g.x, 0., -g.y); atX = vec3(gx.x, 0., -gx.y); atY = vec3(gy.x, 0., -gy.y); }
       else {
-        float far = farAlong(ray), by = crop.w * has.y / points;
-        at = from + ray * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
+        float far = farAlong(look), by = crop.w * has.y / points;
+        at = from + look * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
       }
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
-      float goneOn = max(clamp(s.beyond * (below ? 1. : 14.), 0., 1.), max(s.bare, clamp(s.over * 14., 0., 1.)));
+      float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
     }
-    gl_FragColor = vec4(c, 1.);
+    gl_FragColor = vec4(c * light, 1.);
   }
 `;

@@ -15,8 +15,8 @@ const SHOTS = ['Moss sits on the bench of an old bus stop, and Betsy stands behi
 const tools = fakeTools(dir, JSON.stringify({ title: 'The bus stop', same: 'An old bus stop.', shots: SHOTS.map((s) => shot(s)) }));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { expectedIn, wordsFor } = await import('../src/expected.js');
-const { addFaces, hintsFrom, unmeasured, whoIsWrong } = await import('../src/eyes.js');
+const { expectedIn, knownKey, knownOf, wordsFor } = await import('../src/expected.js');
+const { addFaces, hintsFrom, unmeasured, whoIsNew, whoIsWrong } = await import('../src/eyes.js');
 const { cleanDirect } = await import('../src/direct.js');
 const { readNumbers } = await import('../src/sight/index.js');
 const { narratorPython } = await import('../src/local.js');
@@ -26,10 +26,15 @@ await new Promise((r) => server.once('listening', r));
 test.after(() => { server.close(); comfy.close(); });
 const base = `http://127.0.0.1:${server.address().port}`;
 const call = async (method, url, body, type) => { const res = await fetch(`${base}${url}`, { method, headers: { 'content-type': type || 'application/json' }, body: type ? body : body && JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
+// Whenever the app shows somebody's own pictures beside what came out of them, they say yes.
 async function finished(id) {
   for (;;) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (!['queued', 'running'].includes(run.status)) return { run, p: (await call('GET', `/api/projects/${id}`)).body };
+    if (!['queued', 'running'].includes(run.status)) {
+      const p = (await call('GET', `/api/projects/${id}`)).body;
+      if (!p.asks?.length) return { run, p };
+      for (const ask of p.asks) assert.ok((await call('POST', `/api/projects/${id}/approval/${ask.id}`, { answer: 'yes' })).status < 300);
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
 }
@@ -82,6 +87,79 @@ test('nobody knows who else is in a picture that somebody brought', () => {
   Object.assign(base, { face: false });
   Object.assign(scenes[0], { start: 'mine', visual: 'Moss and Betsy on the hill.' });
   assert.deepEqual([expectedIn(p, scenes[0]).things, expectedIn(p, scenes[0]).alone], [[], null], 'as it is, whatever is in it is right');
+  // So the clip is compared with that picture, unless its words bring somebody in, or many.
+  const like = (motion, how) => { scenes[0].motion = motion; return expectedIn(p, scenes[0], how).like ?? null; };
+  assert.deepEqual([like('Moss waves.'), like('Moss pats a dog.')], [{ first: null, most: 1 }, { first: null, most: 2 }], 'the words say how many there are at least');
+  assert.deepEqual(['A dog runs into the picture.', 'Somebody comes in.', 'Moss joins a crowd.', 'Her friends appear.', 'Moss waves at another dog.'].map((m) => like(m)), Array(5).fill(null));
+  assert.equal(like('Moss waves.', { still: true }), null, 'in the picture itself nothing is wrong');
+  assert.equal(third.like, undefined, 'and the app paints this one, so its words say who is there');
+  const none = scene('Two old photos.', { start: 'mine' });
+  const own = { options: { kind: 'scenes' }, uses: [], scenes: [none], media: { [none.id]: { pictures: [], clips: [], base } } };
+  assert.deepEqual([expectedIn(own, none).people, expectedIn(own, none).like], [null, { first: null, most: 0 }], 'also without a library');
+});
+
+// ---------- What the app knows about a clip ----------
+test('of a clip out of somebody\'s own scene the app knows who should be there, as long as nobody changes what happens', () => {
+  const [one, two] = [scene('Moss stands on the left, Betsy behind.', { start: 'mine', motion: 'The character waves.' }), scene('Moss stands there.', { start: 'follow', motion: 'The character walks away from the camera.' })];
+  const who = (...all) => all.map(([u, seen]) => ({ profile: u.id, name: u.name, type: u.type, seen }));
+  const p = video([MOSS, BETSY, LAMP, ELIAS], [one, two], { [one.id]: { base: { crop: 'base-1.png' } }, [two.id]: {} });
+  const knows = (s, all, more = {}) => { p.media[s.id].knows = { who: all, first: `whole-${s.id}.png`, turns: { light: 30, u: 0, v: 0 }, motion: s.motion, key: knownKey(p, s), ...more }; };
+  knows(one, who([MOSS, '2'.repeat(11)], [BETSY, '22222222110'], [LAMP, '00000011222']));
+  knows(two, who([MOSS, '22222221100'], [ELIAS, '00000001222']), { after: one.id });
+  const [first, second] = [one, two].map((s) => expectedIn(p, s));
+  assert.deepEqual([named(first), first.things, first.alone.name, first.alone.model.length], ['Moss', ['your Betsy'], 'Moss', 2], 'the lamp is there for too short a time to be looked for');
+  assert.deepEqual(first.like, { first: `whole-${one.id}.png`, most: 1, began: 1, stay: [['Moss'], ['Moss'], ['Moss']], sees: [{ began: true, at: [true, true, false] }] });
+  assert.deepEqual([second.like.most, second.like.began, second.like.stay, second.alone], [2, 1, [['Moss'], [], []], null], 'who goes away is not missed, and who comes may come');
+  // What the app itself puts in front of the movement when it makes the clip again changes nothing.
+  const still = (motion) => { const was = one.motion; one.motion = motion; const is = [one, two].map((s) => !!knownOf(p, s)); one.motion = was; return is.join(); };
+  for (const more of ['Exactly those who are there in the first moment stay in the picture until the last, each of them once.', 'Everybody keeps exactly the same face, colours and clothes as in the first moment.', 'The place and the light stay exactly the same from the first moment to the last.']) assert.equal(still(`${more} The character waves.`), 'true,true', more);
+  for (const other of ['The character jumps.', 'A dog barks. The character waves.', 'Elias looks up. The character waves.', 'Somebody comes in. The character waves.', 'Everybody walks away. The character waves.']) assert.equal(still(other), 'false,false', other);
+  for (const change of [(s) => { s.durationSec = 4; }, (s) => { s.visual += ' At night.'; }, (s) => { s.direct = { ...s.direct, body: 'leaves' }; }, (s) => { p.media[s.id].base = { crop: 'base-2.png' }; }]) {
+    const [s, m] = [structuredClone(one), structuredClone(p.media[one.id])];
+    change(one);
+    assert.deepEqual([knownOf(p, one), knownOf(p, two)], [null, null], String(change));
+    Object.assign(one, s); p.media[one.id] = m;
+  }
+  assert.ok(knownOf(p, one) && knownOf(p, two));
+  p.scenes.reverse();
+  assert.deepEqual([!!knownOf(p, one), !!knownOf(p, two)], [true, false], 'a part of a scene needs the part before it');
+});
+test('a clip is compared with the picture that it began with', () => {
+  const being = (who, more = {}) => ({ who, looks: '', where: 'middle', size: 'large', ...more });
+  const [bot, man, dog, cat] = [being('robot'), being('man'), being('dog', { where: 'left', looks: 'brown fur' }), being('cat', { where: 'right' })];
+  const say = (...all) => ({ living: JSON.stringify(all) });
+  const hints = (like, first, ...moments) => hintsFrom({ people: null, things: [], like }, moments.map((m) => say(...m)), '', null, say(...first)).map((h) => `${h.what}: ${h.text} ${h.since}`);
+  const known = { most: 1, began: 1, stay: Array(3).fill(['Moss']) };
+  assert.deepEqual(hints(known, [bot], [bot], [bot], [bot]), []);
+  assert.deepEqual(hints(known, [bot], [bot], [man, man], [bot, man]), ['twice: It sees two living beings, and there should be one. later'], 'whatever it calls them');
+  assert.deepEqual(hints(known, [bot], [bot], [bot], [bot, bot]), [], 'one odd moment is not enough');
+  assert.deepEqual(hints(known, [bot], [bot], [bot, dog], [bot, dog]), ['stranger: It sees somebody who is not in the scene: dog, brown fur. later']);
+  assert.deepEqual(hints(known, [bot], [bot, cat], [bot, dog], [bot]), [], 'somebody that it makes up is another one in the next moment');
+  // Next to a fox, a large dog is the same fox once more. Something small and green is easily made up, as in a real scene of a cat: a lizard, then a bird.
+  const [fox, large, frog, bird] = [being('fox'), being('dog'), being('lizard', { size: 'small', where: 'left' }), being('bird', { size: 'small', where: 'right' })];
+  assert.deepEqual([hints(known, [fox], [fox], [fox, large], [fox, large]).length, hints(known, [fox], [fox], [fox, frog], [fox, bird]), hints(known, [fox], [fox], [fox, bird], [fox, bird]).length], [1, [], 1]);
+  assert.deepEqual(hints(known, [bot], [bot], [], []), ['gone: It can\'t find Moss. later']);
+  // What it says about the right picture tells how to read the rest.
+  assert.deepEqual(hints(known, [], [], [], []), [], 'it takes Moss for a thing');
+  assert.deepEqual(hints(known, [bot, man], [bot, man], [man, bot], [man, man]), [], 'somebody is in the background of the photo');
+  assert.deepEqual(hints(known, [bot, bot, bot, bot, bot], [bot], [bot], [bot]), [], 'of so many it can\'t name all');
+  assert.deepEqual(hintsFrom({ people: null, things: [], like: known }, Array(3).fill(say(bot, bot)), '', null, null), [], 'without that picture there is nothing to compare with');
+  // Somebody may come later, and whoever goes away is not missed.
+  const [comes, goes] = [{ most: 2, began: 1, stay: Array(3).fill(['Moss']) }, { most: 1, began: 1, stay: [['Moss'], [], []] }];
+  assert.deepEqual([hints(comes, [bot], [bot], [bot, man], [bot, man]), hints(comes, [bot], [bot, man, man], [bot, man, man], [bot]).length, hints(goes, [bot], [bot], [], []), hints(goes, [bot], [], [], [])], [[], 1, [], []]);
+  assert.deepEqual(whoIsNew({ most: 0, began: 0 }, [], [man].map((b) => ({ ...b, kind: 'person' }))).map((w) => w.text), ['It sees one living being, and there should be nobody.']);
+  assert.deepEqual(whoIsNew({ most: 2, began: 2, stay: ['Moss', 'Elias'] }, [{ kind: 'robot' }, { kind: 'person' }], [{ kind: 'robot' }]).map((w) => w.text), ['It sees one living being, and Moss and Elias should be there.']);
+  // Of a picture that somebody brought nobody knows who is in it, only how many it sees.
+  assert.deepEqual([hints({ most: 1 }, [dog, dog], [dog, dog], [dog, dog], [dog, dog]), hints({ most: 1 }, [dog], [dog, dog], [dog, dog], [dog]), hints({ most: 1 }, [dog], [], [], [])], [[], ['twice: It sees two living beings, and there should be one. later'], []]);
+
+  // A thing counts as missing where it should be there, and when it was found in the right picture.
+  const thing = (sees, began, ...all) => hintsFrom({ people: null, things: ['your Betsy'], like: { most: 0, sees: [sees] } }, all.map((x) => ({ things: [x] })), '', null, { things: [began] }).map((h) => h.text);
+  const always = { began: true, at: [true, true, true] };
+  assert.deepEqual([thing(always, 'Yes.', 'Yes.', 'No.', 'No.'), thing(always, 'No.', 'No.', 'No.', 'No.'), thing({ began: false, at: [false, true, true] }, 'No.', 'No.', 'No.', 'No.'), thing({ began: true, at: [true, true, false] }, 'Yes.', 'Yes.', 'Yes.', 'No.')],
+    [['It can\'t find your Betsy.'], [], ['It can\'t find your Betsy.'], []]);
+  // The clothes only count when it called them the same in the right picture.
+  const dressed = (began, now) => hintsFrom({ people: [{ name: 'Elias', looks: 'an old man in a blue coat' }], things: [], like: { most: 1, began: 1, stay: [[], [], []] } }, Array(3).fill(say(being('man', { looks: now }))), '', null, say(being('man', { looks: began }))).map((h) => h.what);
+  assert.deepEqual([dressed('blue coat', 'red coat'), dressed('red coat', 'red coat'), dressed('blue coat', 'dark blue coat')], [['look'], [], []]);
 });
 test('without a plan and a library only the words are there', () => {
   const s = scene('A cat sits on the roof.');
@@ -152,6 +230,7 @@ test('what the measuring is told about them', async () => {
     p.media[p.scenes[2].id].clips[0].sight = { by: [], things: { 'your Oil lamp': [0.1, 0.44] } };
     assert.equal(unmeasured(p)[1].own['your Oil lamp'].seen, 0.44);
     assert.equal(three.model, undefined);
+    assert.deepEqual([one.first, one.should], [undefined, undefined], 'the app painted this one, so the words say who is there');
   } finally { fs.rmSync(narratorPython()); }
 });
 

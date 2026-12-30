@@ -12,9 +12,9 @@ export const LOOKS = {
   insert: { colour: [0.034, 0.032, 0.033], rough: 0.68, metal: 0, grain: 1.4 },
   hard: { colour: [0.021, 0.021, 0.023], rough: 0.5, metal: 0, grain: 0.8 },
   black: { colour: [0.008, 0.008, 0.0085], rough: 0.22, metal: 0, grain: 0 },
-  rubber: { colour: [0.009, 0.009, 0.009], rough: 0.62, metal: 0, grain: 0.3 },
+  rubber: { colour: [0.009, 0.009, 0.009], rough: 0.62, metal: 0, grain: 0.3, spec: 0.5 },
   chrome: { colour: [0.72, 0.71, 0.7], rough: 0.2, metal: 1, grain: 0 },
-  housing: { colour: [0.012, 0.012, 0.013], rough: 0.34, metal: 0, grain: 0.15 },
+  housing: { colour: [0.009, 0.009, 0.0095], rough: 0.36, metal: 0, grain: 0.15, spec: 0.3 },
   paint: { colour: [0.018, 0.021, 0.026], rough: 0.6, metal: 0, grain: 0, coat: 1, spec: 0.35 },
   glass: { colour: [0.004, 0.0045, 0.005], rough: 0.05, metal: 0, grain: 0, coat: 1 },
   cloth: { colour: [0.05, 0.049, 0.052], rough: 0.95, metal: 0, grain: 2 },
@@ -83,6 +83,9 @@ export function parts() {
   // Rubber along the edge of the window, all around and at its lower edge.
   put('lip', 'door', 'rubber', sweep(pane, pipe(0.001, -0.004, 0.0075), { radius: 0.03 }));
   for (const [name, z] of [['inner', 0.0125], ['outer', -0.0165]]) add(name, 'door', 'rubber', tube([-0.61, -0.004, z], [0.36, -0.004, z], 0.0072), lines(-0.622, 0.372, 0.05, [[-0.61, 0.004, 0.008], [0.36, 0.004, 0.008]]), lines(-0.013, 0.006, 0.0025), lines(z - 0.009, z + 0.009, 0.0025));
+
+  // The black strip along the lower edge of the window, over the painted edge of the door.
+  add('belt', 'door', 'rubber', box([-0.123, -0.0085, -0.0375], [0.49, 0.0065, 0.0315], 0.0052), lines(-0.62, 0.374, 0.05, [[-0.612, 0.004, 0.008], [0.366, 0.004, 0.008]]), lines(-0.0165, -0.0005, 0.003), lines(-0.0705, -0.0045, 0.006, [[-0.068, 0.002, 0.006], [-0.007, 0.002, 0.006]]));
 
   // ---------- The side mirror ----------
   const { at } = CAR.mirror;

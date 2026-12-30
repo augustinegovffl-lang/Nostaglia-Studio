@@ -138,6 +138,22 @@ export const MEETINGS = {
       return [{ seconds: 5, camera: { kind: 'walk', much: 1, go, from: 0.5, to: 4.3 }, star: { keys: [{ t: 0, side: round(side * 0.12), far: round(near(me) + 0.8 + go) }], ...alive(s), ...(s.flat ? {} : { look: { facing: side * 60 } }), ...acts(s, then({ t: 3.4, ...seesMe(s), ...feeling(s, 'surprised', 0.7) }), side) } }, close(me, { does: 'reach', facing: s.flat ? 0 : side * 20 })];
     },
   },
+  stops: {
+    name: 'Meets you at your car', says: ({ N, looks = true }) => `I sit in my car, and outside stands ${N}, all alone. I open the door and get out${looks ? `, and ${N} notices me` : ''}.`,
+    shows: ({ N, M }) => [`You look out of the window of your car, open the door and get out. ${N} stands outside.`, `${N} looks at you from close by.`],
+    fits: /\bmy car\b|\b(get|step|climb)(s|ting|ping|ing)? out\b|\bI (drive|am driving|stop the car)\b|\bpull(s|ing)? over\b|\bcar (door|window)\b|\broadside\b|\bside of the road\b/i,
+    words: [['Hey. Do you need a ride?', 'Get in. I know the way home.'], ['Wait. Is that really you?', 'You stood here, all these years?'], ['Hey. Do you still know me?', 'I drove past here a hundred times.']],
+    can: () => true,
+    shots(me) {
+      const { skills: s, side } = me;
+      // So far away that the whole of them is seen through the window, and the door has room to open.
+      const far = round(Math.max(3.4, near(me) + 2));
+      return [
+        { rest: 0.55, view: {}, you: { wait: 0.7, car: { side: side > 0 ? 'right' : 'left' }, does: [{ what: 'out', seconds: 3.7 }] }, star: { keys: [{ t: 0, side: round(side * 0.1 * far), far }], ...alive(s), ...(s.flat ? {} : { look: { facing: -side * 40 } }), ...acts(s, then({ t: 3.9, ...seesMe(s), ...feeling(s, 'surprised', 0.7) }), side) } },
+        close(me, { does: 'wave' }),
+      ];
+    },
+  },
   passes: {
     name: 'Walks past and stops', says: ({ N }) => `${N} walks past, stops, and looks at me as if we knew each other.`,
     shows: ({ N, M }) => [`${N} walks past, stops, and turns to you.`, `${N} looks at you from close by.`],

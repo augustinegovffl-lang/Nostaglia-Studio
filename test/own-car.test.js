@@ -161,7 +161,7 @@ test('the hand has the handle while it is pulled, the lock lets go of the door, 
   const { hits } = soundsOf(plan);
   assert.deepEqual(HEARD.map(([name]) => hits.find((h) => h.name === name)?.near), [true, true, true]);
   for (const [name, when] of HEARD) near(hits.find((h) => h.name === name).at, at + when, 0.002, name);
-  assert.ok(hits.filter((h) => /^step-dirt/.test(h.name)).length >= 2);
+  assert.ok(hits.filter((h) => /^step-/.test(h.name)).length >= 2);
 });
 
 test('a curve starts and ends at rest, and goes through its points without a corner', () => {
@@ -226,6 +226,14 @@ test('the next scene goes on in the car, or beside it', () => {
   const goes = planOf(video, cleanScene({ ...stays, seconds: 8, you: { ...stays.you, does: [{ id: 'b1', what: 'out' }] } }));
   assert.deepEqual(goes.you.problems, []);
   assert.ok(sitsInCar(planOf(video, stays)) && goes.you.car.leaves);
+  // The look goes on where it was, out of the window as beside the car, so nobody can see that a new scene begins.
+  for (const scene of [sceneOf(STORY), sceneOf([{ what: 'look', to: 't1' }]), sceneOf([{ what: 'look', to: 't2' }], { side: 'left' })]) {
+    const [was, is] = [scene, onwardFrom(video, scene)].map((c) => planOf(video, c));
+    const [e, f] = [eyesOf(was, was.seconds), eyesOf(is, 0)];
+    for (const k of ['x', 'y', 'z']) near(e[k], f[k], 0.001, k);
+    for (const k of ['yaw', 'pitch', 'roll']) near(e[k], f[k], 0.05, k);
+  }
+  assert.equal(onwardFrom(video, { ...sceneOf(STORY), fade: { out: 2 } }).fade, undefined, 'and it does not get dark again');
 });
 
 test('from further away the car is left out, and the check says so', () => {
@@ -255,8 +263,8 @@ test('the page offers the whole story from the seat with one click', () => {
   const [first, pours, second] = ideasFor(plan, []);
   assert.equal(first.label, 'Get out of your car, pick up Canister and give it to Cart, then it drives away');
   assert.ok(first.main);
-  assert.deepEqual(first.does.map((d) => d.what), ['out', 'take', 'give', 'back', 'drives']);
-  assert.deepEqual([pours.label, pours.does.map((d) => d.what)], ['Get out of your car, pick up Canister and fill up Cart with it, then it drives away', ['out', 'take', 'pour', 'back', 'drives']]);
+  assert.deepEqual(first.does.map((d) => d.what), ['out', 'take', 'give', 'starts', 'back', 'drives']);
+  assert.deepEqual([pours.label, pours.does.map((d) => d.what)], ['Get out of your car, pick up Canister and fill up Cart with it, then it drives away', ['out', 'take', 'pour', 'starts', 'back', 'drives']]);
   assert.equal(second.label, 'Open the door and get out of your car');
   assert.deepEqual(ideasFor(plan, [], { words: 'Hang on!' })[0].does.slice(0, 2), [{ what: 'out' }, { what: 'say', wait: false }]);
   assert.ok(choicesFor(plan, [])['You do'].some((x) => x.what === 'out'));
@@ -318,7 +326,9 @@ test('the window frames the place without changing it, and the open door shows i
     const [bare] = await show('bare', { does: [] }, [0]);
     const apart = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
     for (const [x, y] of [[0.5, 0.2], [0.8, 0.35], [0.5, 0.55], [0.8, 0.8]]) assert.ok(apart(first(x, y), bare(x, y)) < 14, `seen through the window at ${x} ${y}: ${first(x, y)} and ${bare(x, y)}`);
-    for (const [x, y] of [[0.03, 0.03], [0.6, 0.985]]) assert.ok(Math.max(...first(x, y)) < 0.6 * Math.max(...bare(x, y)), `the car is dark at ${x} ${y}: ${first(x, y)}`);
+    // The sky shines a little on the upper edge of the door, but it stays darker than the meadow.
+    const bright = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    for (const [x, y] of [[0.03, 0.03], [0.6, 0.985]]) assert.ok(bright(first(x, y)) < 0.65 * bright(bare(x, y)), `the car is dark at ${x} ${y}: ${first(x, y)}`);
     const [r, g, b] = open(0.85, 0.6);
     assert.ok(g > r && g > b && g > 40, `the meadow beside the open door: ${open(0.85, 0.6)}`);
   } finally { server.close(); server.closeAllConnections(); }

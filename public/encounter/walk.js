@@ -13,6 +13,13 @@ export const reachEase = (t) => {
   const x = clamp(t);
   return x * x * x * (10 - 15 * x + 6 * x * x);
 };
+// Whoever looks after something turns at one speed, with a soft beginning and a soft end. soft: which part of the time each of them takes, up to half of it.
+export const evenEase = (t, soft = 0.3) => {
+  const x = clamp(t);
+  if (x > 0.5) return 1 - evenEase(1 - x, soft);
+  const k = Math.min(1, x / soft);
+  return (soft * k * k * k * (1 - k / 2) + Math.max(0, x - soft)) / (1 - soft);
+};
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
 
@@ -355,7 +362,7 @@ export function planLooks(looks, find) {
       const far = Math.hypot(by, next.pitch - now.pitch);
       // A big turn of the head takes longer than a small one.
       const over = l.over ?? 0.34 + far * 0.42;
-      const u = reachEase((t - l.at) / over);
+      const u = l.even ? evenEase((t - l.at) / over, l.even) : reachEase((t - l.at) / over);
       now = { yaw: now.yaw + by * u, pitch: mix(now.pitch, next.pitch, u) };
     }
     return now;

@@ -16,8 +16,12 @@ import { COLOUR_TAGS, EXACT, fitPicture, lastFrame, quiet, videoCodec } from './
 import { listProfiles } from './library.js';
 import { canRead, compareWays, FPS, needMotion, readMotion } from './motions.js';
 import { keepWorked } from './motions-worked.js';
-import { createRoadside, depthFilm, firstPicture, lookOf, roughFilm, SLOTS } from './roadside.js';
+import { lookKey } from './approval/look.js';
+import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, roughFilm, seenIn, SLOTS } from './roadside.js';
 import { usualAsset } from './composite/film.js';
+import { openings } from '../public/composite/seen.js';
+import { kitDir } from './shelf.js';
+import { besideOriginals } from './sight/beside.js';
 import * as store from './storage.js';
 import { FFMPEG, run as execute } from './video.js';
 
@@ -45,16 +49,17 @@ export function wordsFor(cast = {}) {
   const main = vehicle ? CALLED.vehicle : who ? CALLED.who : null;
   const both = vehicle && who ? `${CALLED.vehicle} with ${CALLED.who} in it` : main;
   const looks = Object.entries(CALLED).filter(([k]) => cast[k] && clean(cast[k].description)).map(([k, name]) => `${name[0].toUpperCase()}${name.slice(1)}: ${clean(cast[k].description)}.`);
-  const own = Object.keys(CALLED).filter((k) => cast[k]).map((k) => CALLED[k]);
+  const own = Object.keys(CALLED).filter((k) => cast[k] && cast[k].first !== false).map((k) => CALLED[k]);
+  const there = [vehicle, who].some((x) => x && x.last !== false); // whether they are in the picture at the end as well
   const world = [
     ...looks,
-    ...(own.length ? [`${own.join(' and ').replace(/^t/, 'T')} ${own.length > 1 ? 'look' : 'looks'} exactly as in the first picture from beginning to end, with the same shape, the same colours and the same lines.`] : ['Nobody else is there, and no vehicle.']),
+    ...(own.length ? [`${own.join(' and ').replace(/^t/, 'T')} ${own.length > 1 ? 'look' : 'looks'} exactly as in the first picture from beginning to end, with the same shape, the same colours and the same lines.`] : vehicle || who || thing ? [] : ['Nobody else is there, and no vehicle.']),
     ...(vehicle || who ? ['Whoever sits there doesn\'t move at all, doesn\'t speak and keeps the same sad face.'] : []),
     'Everything around is real: dark green grass that moves a little in the wind, a dirt road that goes uphill, rolling hills, and a deep red and orange sunset. The camera moves like the head of a real person, with soft starts and soft stops. Sharp and full of fine detail.',
   ].join(' ');
   return [
     `A single continuous first-person shot through the eyes of somebody who has just got out of a car beside a dirt road at sunset. For one second the viewer stands still and looks ${both ? `at ${both} on the other side` : 'at the empty road'}. Then the viewer walks forward to the left and looks down at the own steps. The viewer's own legs in blue jeans, the dark shoes and the empty hands, which swing along, come into view in the grass.`,
-    `A single continuous first-person shot through the eyes of somebody who stands in the grass beside a dirt road at sunset and looks down at the own legs in blue jeans and dark shoes. For a good second hardly anything moves. Then the viewer lifts the head and turns it to the right. ${thing ? `There ${CALLED.thing} stands in the grass` : 'There is only the grass'}${main ? `, with ${both} at the left behind it` : ', with the hills behind it'}. The viewer looks at it for two seconds and stands still.`,
+    `A single continuous first-person shot through the eyes of somebody who stands in the grass beside a dirt road at sunset and looks down at the own legs in blue jeans and dark shoes. For a good second hardly anything moves. Then the viewer lifts the head and turns it to the right. ${thing ? `There ${CALLED.thing} stands in the grass` : 'There is only the grass'}${main && there ? `, with ${both} at the left behind it` : ', with the hills behind it'}. The viewer looks at it for two seconds and stands still.`,
   ].map((happens) => `${happens} ${world}`);
 }
 export const filmWords = (id, piece, cast = {}) => `${id === 'c' ? '3DREAL. Make it photorealistic. ' : ''}${wordsFor(cast)[piece]}`;
@@ -76,11 +81,21 @@ function sceneNow(t = load()) {
   if (!t.project) return null;
   try { return store.getProject(t.project); } catch { return null; }
 }
-const castOf = (project) => Object.fromEntries(Object.keys(SLOTS).map((slot) => {
-  const from = load().uses?.[slot]?.profile;
-  const thing = from && project?.scenes[0].composite.things.some((x) => project.kit[x.asset]?.from?.id === from);
-  return [slot, thing ? listProfiles().find((p) => p.id === from) ?? { name: '' } : null];
-}));
+function castOf(project) {
+  const { uses } = load();
+  const seen = seenIn(project);
+  return Object.fromEntries(Object.keys(SLOTS).map((slot) => {
+    const from = uses?.[slot]?.profile;
+    const thing = from && project.scenes[0].composite.things.find((x) => project.kit[x.asset]?.from?.id === from);
+    return [slot, thing ? { description: listProfiles().find((p) => p.id === from)?.description, first: seen.first.includes(thing.asset), last: seen.last.includes(thing.asset) } : null];
+  }));
+}
+// The opening that somebody has said yes to, and whether the scene of the test was made out of it as it is now.
+function openingNow(t) {
+  const opening = approvedOpening();
+  return opening && { id: opening.id, title: opening.title, taken: !!t.project && t.from?.id === opening.id && t.from.look === lookKey(opening, opening.scenes[0]) };
+}
+const usesIn = ({ kit, direction }) => Object.fromEntries([['vehicle', direction.vehicle], ['thing', direction.fuel]].filter(([, id]) => kit[id]?.from).map(([slot, id]) => [slot, { profile: kit[id].from.id, asset: id }]));
 // Whether the first picture still shows the scene, and whether somebody has said yes to exactly this one.
 function stateOf(t, project) {
   const now = project && lookOf(project);
@@ -106,7 +121,7 @@ export function describeMotionTest() {
   const t = load();
   const project = sceneNow(t);
   return {
-    running: active && { ...active }, start: url(t.start?.file), place: '/motion/roadside.jpg', ...stateOf(t, project), project: project?.id ?? null,
+    running: active && { ...active }, start: url(t.start?.file), opening: openingNow(t), ...stateOf(t, project), project: project?.id ?? null,
     slots: Object.entries(SLOTS).map(([id, s]) => ({ id, name: s.name, hint: s.hint, chosen: t.uses?.[id]?.profile ?? null, choices: choices(s.type) })), originals: originals(project, t),
     earlier: [...(t.earlier ?? []).flatMap((e) => Object.entries(e.versions).filter(([, v]) => has(v.film)).map(([id, v]) => ({ letter: VERSIONS[id].letter, name: VERSIONS[id].name, film: url(v.film) }))), ...gardenFilms()],
     failed: t.failed ?? null, can: canRead(),
@@ -115,7 +130,8 @@ export function describeMotionTest() {
       const made = t.versions[id];
       return {
         id, letter: v.letter, name: v.name, how: v.how, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
-        measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, limits: LIMITS[id], cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
+        measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
+        cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
       };
     }),
     saved: t.saved ?? null,
@@ -133,7 +149,11 @@ export function eyesOf(frames = FRAMES) {
   return Array.from({ length: frames }, (_, i) => way[Math.min(i, way.length - 1)]);
 }
 // The first picture: the scene is put together out of what somebody has chosen, and nothing is filmed yet. Films of an earlier scene are kept.
-export async function prepareMotionTest({ uses = null }, { check, step }) {
+// opening: true takes the scene of the opening that somebody has said yes to.
+export async function prepareMotionTest({ uses: chosen = null, opening = false }, { check, step }) {
+  const base = opening ? approvedOpening() : null;
+  if (opening && !base) throw fail('Say yes to the opening picture first.', 409);
+  const uses = base ? usesIn(base) : chosen;
   fs.mkdirSync(testDir(), { recursive: true });
   active = { id: null, step: 'Making the first picture' };
   step(active.step);
@@ -141,6 +161,7 @@ export async function prepareMotionTest({ uses = null }, { check, step }) {
   try {
     const before = load();
     let project = uses ? null : sceneNow(before);
+    if (base) project = await createFromOpening(base, { eyes: eyesOf() });
     if (!project) project = await createRoadside({ uses: uses ?? before.uses ?? {}, eyes: eyesOf() });
     const file = `start-${Date.now()}.png`;
     try {
@@ -154,6 +175,7 @@ export async function prepareMotionTest({ uses = null }, { check, step }) {
       if (t.start?.look !== look && Object.keys(t.versions).length) { (t.earlier ??= []).push({ at: new Date().toISOString(), start: t.start, versions: t.versions }); t.versions = {}; delete t.guides; delete t.saved; }
       if (t.start?.look !== look) delete t.approved;
       Object.assign(t, { project: project.id, uses: uses ?? t.uses ?? {}, start: { file, look } });
+      if (base) t.from = { id: base.id, look: lookKey(base, base.scenes[0]) }; else if (uses) delete t.from;
     });
     // The scene before this one is only thrown away when nothing was ever filmed in it and nobody has changed it.
     const old = before.project !== project.id && !Object.keys(before.versions).length && before.start && sceneNow(before);
@@ -204,7 +226,7 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
       if (only !== id && has(load().versions[id]?.film)) continue;
       if (only === id && load().versions[id]?.film) change((t) => { const n = (t.versions[id].tries ?? 1) + 1; t.versions[id] = { tries: n }; });
       active.id = id;
-      await makeVersion(id, { generate, follows, check, tell, patience, cast });
+      await makeVersion(id, { generate, follows, check, tell, patience, cast, project });
     }
   } catch (err) {
     if (!err.stopped) change((t) => { t.failed = { id: active?.id ?? null, says: err.message }; });
@@ -213,7 +235,7 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
     active = null;
   }
 }
-async function makeVersion(id, { generate, follows, check, tell, patience, cast }) {
+async function makeVersion(id, { generate, follows, check, tell, patience, cast, project }) {
   const v = VERSIONS[id];
   const { start, guides: g } = load();
   const tries = load().versions[id]?.tries ?? 1;
@@ -270,10 +292,24 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast 
   fs.rmSync(raw, { force: true });
   tell(`Version ${v.letter}: measuring how it really moves`);
   const [motion, seen] = [await lookAt(id, at(film)), await measure(at(film)).catch(() => null)];
+  const alike = await likeOriginals(project, at(film));
   const all = Object.values(made);
   const memory = Math.max(...all.map((p) => p.memory ?? 0));
-  change((t) => Object.assign(t.versions[id], { film, motion, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
+  change((t) => Object.assign(t.versions[id], { film, motion, alike, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
   if (motion) keepWorked({ clip: film, motion: MOTION, way: { a: 'words', b: 'depth', c: 'real' }[id], score: motion.score, seed: seed(0) });
+}
+// Whether the flat pictures of the person still look like themselves in a film: a sentence for each. It is the same for all three ways, although the app
+// would know more about C. A 3D file can't be compared like this.
+async function likeOriginals(project, file) {
+  const { composite } = project.scenes[0];
+  const originals = composite.things.flatMap(({ asset, name }) => {
+    const kit = project.kit[asset];
+    const picture = kit?.kind === 'picture' && (kit.shown ?? kit.whole ?? kit.original[0].file);
+    return picture ? [{ asset, name, sort: kit.from?.type, file: path.join(kitDir(store.projectDir(project.id), kit.id), picture), eyes: openings(kit) }] : [];
+  });
+  if (!originals.length) return null;
+  const rows = await besideOriginals({ file, seconds: FRAMES / FPS, originals }).catch((err) => { console.error(err); return null; });
+  return rows && rows.map(({ name, state, text }) => ({ name, state, text }));
 }
 async function lookAt(id, file) {
   if (!canRead()) return null;

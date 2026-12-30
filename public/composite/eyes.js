@@ -416,3 +416,45 @@ export function eyeColour({ size, data, eyes }, row, now, x, y, before) {
   }
   return c.map((b, q) => mix(before[q], b, white[3]));
 }
+
+// ---------- For the graphics chip ----------
+// The same in the language of shaders, for everything that draws such a picture. It needs a uniform vec2 points, how many points the whole picture has.
+export const EYES = `
+  uniform sampler2D eyes; // the pieces of its eyes, see piecesOf in eyes.js, and lengths in heights of the picture
+  uniform vec2 eyeSize; // points of one piece, and how many rows there are
+  uniform vec4 eyeSpot[${MOST_EYES}]; // where the middle of its iris is drawn, how soft the edge of its lid is, and how much of the moved eye is shown
+  uniform vec4 eyeBox[${MOST_EYES}]; // which part of the picture it is, seen from there: left, top, 1 / width, 1 / height
+  uniform vec4 eyeIris[${MOST_EYES}]; // how far the iris has moved, and 1 / how far its piece reaches
+  uniform vec4 eyeLid[${MOST_EYES}]; // the colour of its edge, and how far it is closed
+  uniform vec3 eyeMore[${MOST_EYES}]; // how far the lids are apart at most, how thick the edge is, and how much of it lies beyond the lower lid
+  // edge: the smaller copies are blended between larger points, so nearer to the border the piece beside it would shine through.
+  vec4 eyePiece(int row, float tile, vec2 q, float lod) { float edge = .5 * exp2(ceil(lod)) / eyeSize.x; q = clamp(q, edge, 1. - edge); return textureLod(eyes, vec2((tile + q.x) * .25, (float(row) + q.y) / eyeSize.y), lod); }
+  // The eyes, looking elsewhere or closed. foot: how much of the picture is behind one point of the screen, in its heights. The same as eyeColour in eyes.js.
+  vec3 withEyes(vec3 was, vec2 uv, float foot) {
+    for (int i = 0; i < ${MOST_EYES}; i++) {
+      float on = eyeSpot[i].w, lid = eyeLid[i].w;
+      if (on <= 0. && lid <= 0.) continue;
+      vec2 p = (uv - eyeSpot[i].xy) * vec2(points.x / points.y, 1.);
+      vec2 q = (p - eyeBox[i].xy) * eyeBox[i].zw;
+      if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
+      float lod = clamp(log2(max(1., foot * eyeBox[i].w * eyeSize.x)), 0., 3.);
+      vec4 white = eyePiece(i, 0., q, lod);
+      if (white.a <= 0.) continue;
+      vec3 c = was;
+      if (on > 0.) {
+        vec2 k = (p - eyeIris[i].xy) * eyeIris[i].zw * .5 + .5;
+        vec4 iris = eyePiece(i, 2., k, lod);
+        c = mix(c, mix(white.rgb, iris.rgb, iris.a * step(abs(k.x - .5), .5) * step(abs(k.y - .5), .5)), on);
+      }
+      if (lid > 0.) {
+        vec4 skin = eyePiece(i, 1., q, lod);
+        float far = (skin.a - lid) * max(.1, eyePiece(i, 3., q, lod).r) * eyeMore[i].x - eyeMore[i].z;
+        float e = max(eyeSpot[i].z, foot * .7);
+        float closed = 1. - smoothstep(-e, e, far);
+        c = mix(mix(c, skin.rgb, closed), eyeLid[i].rgb, closed * smoothstep(-e, e, far + eyeMore[i].y));
+      }
+      was = mix(was, c, white.a);
+    }
+    return was;
+  }
+`;

@@ -38,6 +38,7 @@ test('what a small model says about a picture is read, however it writes it', ()
   assert.deepEqual(readLiving('```json\n[{"who": "cat", "looks": "orange fur", "where": "left", "size": "large"}]\n```').map((b) => [b.kind, b.looks]), [['cat', 'orange fur']]);
   assert.equal(readLiving('[{"who": "cat", "looks": "orange"}, {"who": "man", "looks": "blue co').length, 1, 'an answer that was cut off');
   assert.deepEqual(readLiving('[{"who": "cat"}, {"who": "flowers"}, {"who": "portrait of a man"}, {"who": "man", "size": "tiny"}]').map((b) => b.who), ['cat'], 'things, pictures and dots are nobody');
+  assert.deepEqual(readLiving('[{"who": "person\'s hand", "looks": "green sleeve"}, {"who": "human legs", "looks": "blue jeans"}, {"who": "robot"}]').map((b) => b.who), ['robot'], 'the viewer\'s own hands and legs are nobody else');
   assert.deepEqual(readLiving('[{"who": "cat", "looks": "orange fur"}, {"who": "man", "looks": "dark hair, formal attire, portrait"}, {"who": "boy", "looks": "black-framed glasses"}]').map((b) => b.who), ['cat', 'boy'], 'somebody on the wall is nobody');
   assert.deepEqual(readLiving('[{"who": "cat"}, {"who": "A dog"}, {"who": "man"}]', { cat: 'Yes.', dog: 'No.' }).map((b) => b.who), ['cat', 'man'], 'asked for the dog alone, it says that there is none');
   assert.deepEqual(readLiving('[]'), []);

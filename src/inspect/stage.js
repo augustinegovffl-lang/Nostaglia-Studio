@@ -35,6 +35,7 @@ const OWN = {
   collision: ['touch', 0.5, 3, 0.8], hidden: ['gone', 0, 1, 0.95], frozen: ['frozen', 0, 1, 0.9],
   // What the viewer should do and can't, or what the scene has no time for any more.
   impossible: ['gone', 0, 1, 0.95], 'cut off': ['gone', 0, 1, 0.9],
+  'own car': ['gone', 0, 1, 0.9], // it is left out when somebody looks back at it from further away
 };
 // When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different, or the viewer does something. video: whose
 // scene it is, because what the viewer does has to be played through first, see public/composite/you.js.

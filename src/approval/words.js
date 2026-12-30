@@ -6,7 +6,9 @@ import { becomesMade, sortOf } from './ways.js';
 // What a figure is made of once it is no drawing any more. Tried with the real picture AI on 30 December 2026: told "real cloth, hair and skin or fur", it gave
 // a drawn man a face full of fur. So only whoever has fur in the words about them is told so.
 const FURRY = /\b(fur|furry|fuzzy|shaggy|wool+y|fluffy|cats?|kitt(en|y)s?|tabby|dogs?|pupp(y|ies)|bears?|fox(es)?|wol(f|ves)|rabbits?|bunn(y|ies)|hares?|mouse|mice|rats?|raccoons?|squirrels?|chipmunks?|hamsters?|badgers?|beavers?|otters?|hedgehogs?|monkeys?|apes?|gorillas?|lions?|tigers?|leopards?|sloths?|koalas?|pandas?|deer|goats?|sheep|lambs?|horses?|pon(y|ies)|donkeys?)\b/i;
-export const madeOf = ({ name = '', description = '' }) => (FURRY.test(`${name} ${description}`) ? 'with real cloth and real fur' : 'with real cloth and real hair');
+// Shaggy hair or a woolly hat makes nobody an animal.
+const WORN = /\b(fur|furry|fuzzy|shaggy|wool+y|fluffy)([ ,-]+\w+){0,2}?[ -](hair|beard|stubbles?|mou?stache|sideburns|eyebrows|brows|hat|cap|beanie|coat|collar|jacket|vest|sweater|jumper|cardigan|pullover|hoodie|scarf|shawl|gloves|mittens|slippers|boots|socks|hood|trim|lining|robe|blanket)\b/gi;
+export const madeOf = ({ name = '', description = '' }) => (FURRY.test(`${name} ${description}`.replace(WORN, ' ')) ? 'with real cloth and real fur' : 'with real cloth and real hair');
 // Drawn once more in the style of the video. real: what it is made of when the video looks like real life. empty: when somebody is seen in their picture.
 const ADAPT = {
   character: { again: 'Show the character in image 1 again, easy to recognise: the same head shape, the same face with the same eyes, eyebrows and mouth and the same mood in it, the same body proportions, the same colours and markings and the same clothes.', real: (a) => `It is now a real, three-dimensional figure ${madeOf(a)}.`,

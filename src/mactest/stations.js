@@ -11,7 +11,7 @@ import { gaveIn, isWhole } from '../autopilot/db.js';
 import { waysHere } from '../drawer.js';
 import { GB, macNow } from '../autopilot/guard.js';
 import { SOON } from '../ends.js';
-import { ASKS, askEyes, canLook, hintsFrom } from '../eyes.js';
+import { ASKS, askEyes, canLook, hintsFrom, readLiving } from '../eyes.js';
 import { findingsIn, opening } from '../inspect/findings.js';
 import { canInspect, lookAtFile } from '../inspect/gather.js';
 import { sureOf } from '../inspect/judge.js';
@@ -19,12 +19,13 @@ import { writerModelDir } from '../local.js';
 import { probe } from '../film.js';
 import { findFaces } from '../look.js';
 import { canListen, hear } from '../own.js';
-import { measureClip } from '../sight/index.js';
+import { measureClip, MOMENTS } from '../sight/index.js';
 import { TOOLS, toolsHere } from '../sight/tools.js';
 import { readJson } from '../storage.js';
 import { FFMPEG, run } from '../video.js';
 import { withWriter } from '../writer.js';
 import { FAULT_IDS, faultName, twiceIn, withFault } from './faults.js';
+import { firstPerson } from './first-person.js';
 import { aboutHere } from './here.js';
 import * as second from './second.js';
 
@@ -120,7 +121,7 @@ async function video(t) {
   await second.open(t.check);
   const look = () => second.call('GET', '/api/autopilot');
   // It never waits here for something that has to do with the evening of a person, only for what can be tried out.
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
   let doing = null; // what is being made right now, in words
   const all = async () => { const now = await look(); doing = now.working?.run?.step ?? null; return [...now.jobs, ...now.done].filter((j) => j.kind === 'video' && j.origin === 'pilot'); };
   await second.call('PUT', '/api/autopilot/on', { on: true });
@@ -400,6 +401,7 @@ async function madeByAutopilot(t, key, body, { minutes, enough = () => false }) 
     const now = await second.call('GET', '/api/autopilot');
     const job = mine(now);
     if (job) t.say([job.stepName ?? job.title, now.working?.run?.step].filter(Boolean).join(': '));
+    if (job?.state === 'asking') await second.sayYes(job.project);
     return (!job || ['done', 'failed', 'stopped'].includes(job.state) || enough()) && (job ?? { state: 'gone' });
   }, { minutes, what: 'It was not finished', every: 2000 });
 }
@@ -448,17 +450,74 @@ const lookAt = async (file) => (await promisify(execFile)(FFMPEG(), ['-hide_bann
 const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length; // of 255
 // How far a picture is on the way from one to another, 0 to 1: only what is different between those two counts, and nothing that both don't have.
 const onTheWay = (now, from, to) => { let [sum, all] = [0, 0]; for (let i = 0; i < now.length; i += 1) { const way = to[i] - from[i]; sum += (now[i] - from[i]) * way; all += way * way; } return all ? Math.max(0, Math.min(1, sum / all)) : 0; };
+// A video of own files: its first pictures, a yes to them, and then the film.
+async function filmed(t, id) {
+  await t.runs(id, { kind: 'pictures' }, { minutes: 20 });
+  await second.sayYes(id);
+  await t.runs(id, { kind: 'video' }, { minutes: 40 });
+}
+// Gemma counts who is in every clip of the video AI, and compares that with the picture that the clip began with, see whoIsNew in src/eyes.js. Does it notice
+// that somebody is there twice, or gone? Here the app draws everything itself, so it is known what is right: the film as it is, the same film with the
+// figure put in a second time, and the place without anybody. When the free tool for things is here, it counts the same films.
+const COUNTS = 'Gemma notices when your figure is there twice, or gone';
+const COUNTED_BY_TOOL = 'The free tool "Things" counts your figure';
+async function counting(t, { id, uses, background, dir }) {
+  const tool = toolsHere().includes('things');
+  if (!canLook()) t.left(COUNTS, 'Gemma is not installed.');
+  if (!canLook() && !tool) return;
+  const should = { most: 1, began: 1, stay: MOMENTS.map(() => ['your figure']) };
+  const momentOf = async (film, name, share) => {
+    const out = path.join(dir, `${name}.png`);
+    await run(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-ss', ((await probe(film)).seconds * share).toFixed(2), '-i', film, '-frames:v', '1', out]);
+    return out;
+  };
+  let films = null; // { as, twice, began }: the film as it is, the one with the second figure, and the picture that both should begin with
+  const draw = async () => {
+    const { id: more } = await second.call('POST', '/api/composites', { title: 'The figure made of blocks, twice', uses, background, seconds: 3 });
+    const [[one], [scene]] = [projectOf(id).scenes[0].composite.things, projectOf(more).scenes];
+    scene.composite.things = [one, { ...one, id: `${one.id}b`, keys: [{ t: 0, side: 0.95, far: 5 }, { t: 2.2, side: 0.85, far: 4.4 }] }];
+    await second.call('PUT', `/api/projects/${more}`, { scenes: [scene] });
+    await filmed(t, more);
+    const [as, twice] = [id, more].map((p) => fileOf(p, filmOf(p).file, 'exports'));
+    await second.close(); // the picture model and the eyes together would be too much for the memory
+    return { as, twice, began: await momentOf(as, 'began', 0) };
+  };
+  if (canLook()) await t.try(COUNTS, async () => {
+    films = await draw();
+    const looks = [{ id: '0 began', pictures: [films.began] }];
+    for (const [n, film] of [films.as, films.twice].entries()) for (const [k, share] of MOMENTS.entries()) looks.push({ id: `${n + 1} ${n ? 'twice' : 'as it is'} ${k}`, pictures: [await momentOf(film, `${n}-${k}`, share)] });
+    if (background.profile) looks.push({ id: '3 nobody', pictures: [path.join(dir, 'place.png')] });
+    t.say('Showing Gemma your figure once, twice and not at all');
+    const answers = await askEyes(looks.map((l) => ({ ...l, asks: [{ id: 'living', ...ASKS.living }] })), t.child);
+    const of = (look) => { const a = answers.find((x) => x.look === look); return a && { living: a.answer, sure: a.sure }; };
+    const began = of('0 began');
+    const hints = (look) => hintsFrom({ people: null, things: [], like: should }, MOMENTS.map((_, k) => of(look(k))), '', null, began).map((h) => h.text);
+    const said = { as: hints((k) => `1 as it is ${k}`), twice: hints((k) => `2 twice ${k}`), gone: background.profile ? hints(() => '3 nobody') : null };
+    t.fact('counting', { said, answers });
+    await t.show('Your figure, put in a second time, as Gemma saw it', films.twice, MOMENTS);
+    if (!readLiving(began?.living ?? '', began?.sure)?.length) return { ok: false, says: 'It takes a figure made of blocks for a thing and not for somebody, so it can\'t tell.' };
+    const told = (found, what) => `${found.length ? 'noticed' : 'missed'} ${what}`;
+    return {
+      ok: said.twice.length > 0 && said.gone?.length !== 0 && !said.as.length,
+      says: `It ${told(said.twice, 'the second one')}${said.gone ? `, and it ${told(said.gone, 'that it was gone')}` : ''}. ${said.as.length ? `But it also saw a mistake in the film as it is: ${said.as.join(' ')}` : 'About the film as it is it said nothing, and that is right.'}`,
+    };
+  });
+  if (tool) await t.try(COUNTED_BY_TOOL, async () => {
+    films ??= await draw();
+    const count = async (file) => (await measureClip({ file, seconds: (await probe(file)).seconds, first: films.began, should, feet: false }, { onChild: t.child }))?.find((r) => ['who', 'twice', 'stranger', 'gone'].includes(r.what)) ?? { state: null, text: 'It gave no answer.' };
+    const [as, twice] = [await count(films.as), await count(films.twice)];
+    t.fact('counted', { as, twice });
+    return { ok: as.state === 'ok' && twice.state === 'found', says: `The film as it is: ${as.text} The one with a second figure: ${twice.text}` };
+  });
+  await second.open(t.check);
+}
 async function own(t) {
   // Somebody's own files are drawn by a page as well, like the town. Whether that works without one is known after the part before.
   const tried = readJson(path.join(second.copyDir(), 'drawer.json'), {});
   if (waysHere().every((w) => tried[w.id]?.ok === false)) { t.left('Your own file is moved without any AI', 'Nothing on this Mac could draw it while no page of this test is open.'); return; }
   await second.open(t.check);
   const dir = t.dir('own');
-  const bring = async (name, bytes, type) => {
-    const { id } = await second.call('POST', '/api/library/trays', {});
-    await second.call('POST', `/api/library/trays/${id}?name=${encodeURIComponent(name)}`, bytes);
-    return (await second.call('PUT', `/api/library/trays/${id}`, { type })).added[0];
-  };
+  const bring = (name, bytes, type) => second.bring(name, bytes, { type });
   let star = null;
   await t.try('A 3D file comes into the library', async () => {
     const { robot } = await import('../../test/figure-shapes.js');
@@ -474,14 +533,16 @@ async function own(t) {
     await second.call('PUT', `/api/projects/${id}`, { scenes: [{ narration: '', durationSec: 2, visual: PIER, motion: 'The water moves a little.' }] });
     const [scene] = projectOf(id).scenes;
     await t.runs(id, { kind: 'picture', sceneId: scene.id }, { minutes: 25 });
-    background = await bring('Pier.png', fs.readFileSync(fileOf(id, projectOf(id).media[scene.id].pictures.at(-1).file)), 'place');
+    const painted = fileOf(id, projectOf(id).media[scene.id].pictures.at(-1).file);
+    fs.copyFileSync(painted, path.join(dir, 'place.png'));
+    background = await bring('Pier.png', fs.readFileSync(painted), 'place');
   } catch (err) { t.check(); t.fact('place', err.message); }
   const { id } = await second.call('POST', '/api/composites', { title: 'The figure made of blocks', uses: [star], background, seconds: 3 });
   const [scene] = projectOf(id).scenes;
   scene.composite.things[0].keys = [{ t: 0, side: -0.2, far: 4.6 }, { t: 2.2, side: 0, far: 2.6 }];
   await second.call('PUT', `/api/projects/${id}`, { scenes: [scene] });
   await t.try('Your own file is moved without any AI', async () => {
-    await t.runs(id, { kind: 'video' }, { minutes: 40 });
+    await filmed(t, id);
     const seen = await probe(fileOf(id, filmOf(id).file, 'exports'));
     return `It walks up to you, ${seen.seconds.toFixed(1)} seconds in ${seen.width}x${seen.height}.`;
   });
@@ -508,12 +569,13 @@ async function own(t) {
     return { ok: has, says: `"${j.title}": ${long.toFixed(1)} seconds in ${width}x${height}, after ${seconds(j.worked)} of work. ${has ? 'You pick up the red can and hand it over, and the figure takes it with its own hand.' : 'But nobody handed anything over in it.'}` };
   });
   if (!filmOf(id)) return;
+  await counting(t, { id, uses: [star], background, dir });
   const theirs = path.join(projectsDir(), id, 'project.json');
   const before = hashOf(theirs);
   const { not } = (await second.call('GET', `/api/lab/variables?base=${id}`)).variables.find((v) => v.id === 'way');
   if (not) { t.left('The same scene in all three ways', not); return; }
   const { id: lab } = await second.call('POST', '/api/lab', { base: id, variable: 'way', many: 3, madeUp: true });
-  const x = await t.until(async () => { const now = await second.call('GET', `/api/lab/${lab}`); const step = now.steps?.find((s) => s.state === 'working'); if (step) t.say(step.name); return now.state !== 'making' && now; }, { minutes: 150, what: 'The three ways were not finished', every: 2000 });
+  const x = await t.until(async () => { const now = await second.call('GET', `/api/lab/${lab}`); const step = now.steps?.find((s) => s.state === 'working'); if (step) t.say(step.name); await second.sayYes(); return now.state !== 'making' && now; }, { minutes: 150, what: 'The three ways were not finished', every: 2000 });
   const made = x.versions.filter((v) => v.url && !v.error);
   const lost = x.versions.filter((v) => v.error).map((v) => `"${v.label}": ${v.error}`);
   t.note('The same scene in all three ways', made.length === 3, made.length === 3 ? `${list(made.map((v) => `"${v.label}"`))}. All of them begin with the same picture.` : lost.join(' ') || x.job?.error || 'They were not made.');
@@ -532,10 +594,11 @@ async function own(t) {
     const [first, last] = ['first', 'last'].map((which) => path.join(dir, `${v.letter}-${which}.png`));
     await run(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', film, '-frames:v', '1', first]);
     await run(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-sseof', '-0.3', '-i', film, '-update', '1', last]);
-    const { took, memory } = howMade(v.plan.media?.[v.plan.scenes[0].id]?.clips?.at(-1));
+    const clip = v.plan.media?.[v.plan.scenes[0].id]?.clips?.at(-1);
+    const { took, memory } = howMade(clip);
     const here = tells && await Promise.all([first, last].map(lookAt));
     // begins: how much its first picture differs from the one that it was given, of 255.
-    facts.push({ letter: v.letter, label: v.label, way: v.plan.animated ?? 'manual', clips: v.plan.scenes.length, seconds: took, memory, begins: here ? Math.round(apart(here[0], start) * 10) / 10 : null, there: here ? Math.round(100 * onTheWay(here[1], start, end)) : null });
+    facts.push({ letter: v.letter, label: v.label, way: v.plan.animated ?? 'manual', clips: v.plan.scenes.length, seconds: took, memory, begins: here ? Math.round(apart(here[0], start) * 10) / 10 : null, there: here ? Math.round(100 * onTheWay(here[1], start, end)) : null, saw: clip?.eyes?.saw ?? null, said: clip?.eyes?.hints?.map((h) => h.text) ?? null });
   }
   t.fact('ways', { far, versions: facts });
   const [together, told] = ['hybrid', 'ai'].map((way) => facts.find((f) => f.way === way));
@@ -549,7 +612,7 @@ async function own(t) {
 // ---------- Memory, disk and limits ----------
 async function room(t) {
   await second.open(t.check);
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 10, wish: '' });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 10, wish: '' });
   const { mac } = await second.call('GET', '/api/autopilot');
   const most = Math.min(500, Math.ceil(mac.free / GB) + 50);
   if (mac.free / GB < most) {
@@ -587,6 +650,7 @@ async function sizes(t) {
 export const STATIONS = [
   { id: 'here', name: 'What is on this Mac', about: 'The system, the memory, the disk and every AI model.', minutes: 1, does: here },
   { id: 'tools', name: 'Every AI tool once', about: 'The writer, the voice, the listener, one picture and one short clip.', minutes: 6, does: tools },
+  { id: 'film', yours: true, name: 'A first-person film, scene by scene', about: 'You sit in your own car, get out, bring somebody a can, and they drive away. With plain figures of our own, and without any AI.', minutes: 15, does: firstPerson },
   { id: 'video', yours: true, name: 'Autonomous job execution', about: 'The Autopilot makes a video of 8 seconds without anybody\'s help, from the idea to the report.', minutes: 25, does: video },
   { id: 'crash', yours: true, name: 'Crash recovery', about: 'In the middle of painting the app is ended like in a crash. Then it is opened again.', within: 'video' },
   { id: 'stop', yours: true, name: 'Emergency stop', about: 'In the middle of filming the emergency stop is pressed.', within: 'video' },
@@ -595,7 +659,7 @@ export const STATIONS = [
   { id: 'lab', yours: true, name: 'AI Lab experiments', about: 'Two versions of the video with one difference, and a choice that stays hidden until you have chosen.', minutes: 5, needs: ['video'], does: lab },
   { id: 'memory', yours: true, name: 'Memory and feedback', about: 'An opinion is given, the app is closed and opened, and the next video begins with it.', minutes: 10, needs: ['video'], does: memory },
   { id: 'town', name: 'In This Town without an open page', about: 'The app draws a town video by itself, in a browser without a window, and tries which browser of this Mac does that fastest.', minutes: 8, does: town },
-  { id: 'own', yours: true, name: 'Your own characters, in three ways', about: 'A small figure made of blocks is moved as a file, filmed by the video AI, and both together. And the Autopilot makes a small meeting with it, in which you hand it something.', minutes: 21, does: own },
+  { id: 'own', yours: true, name: 'Your own characters, in three ways', about: 'A small figure made of blocks is moved as a file, filmed by the video AI, and both together. The Autopilot makes a small meeting with it, in which you hand it something. And Gemma gets it twice in one picture, to see whether it notices.', minutes: 23, does: own },
   { id: 'room', yours: true, name: 'Resource management', about: 'Memory and disk during the whole test, and whether everything is given back.', minutes: 1, does: room },
   { id: 'sizes', name: 'How sharp it can film', about: 'The same two seconds in one size after the other, as far as this Mac goes.', minutes: 20, needs: ['video'], does: sizes },
 ];

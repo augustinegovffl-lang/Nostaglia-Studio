@@ -1,6 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
+import { askAboutScene, filmCard } from './film-part.js';
 import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
@@ -60,6 +61,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: (body) => act(`/jobs/${job.id}`, { what: 'answer', ...body })() })],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.
     'idea-ok': (job, { idea, ideas, why = '', finished = [], put }) => {
@@ -116,8 +118,10 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       ])].filter(Boolean))];
     },
   };
+  // Whether the Autopilot takes the next step of a film by itself.
+  const goesOn = () => !!data?.on && !data.emergency && data.settings.mode !== 'manual';
   let unfolded = false; // whether somebody wants to see everything that waits, and not only the first thing
-  const needs = part({ class: 'needs' }, (list, asking) => {
+  const needs = part({ class: 'needs' }, (list, asking, on) => { // on: whether it goes on by itself after a yes
     if (!list.length) return null;
     const [first, ...others] = list;
     const does = (n) => {
@@ -132,13 +136,16 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     };
     const asks = first.what === 'answer' && asking.find((j) => j.id === first.job);
     return [
-      el('div', { class: 'need' }, asks && ASKS[asks.asks?.step] ? ASKS[asks.asks.step](asks, asks.asks) : [el('h3', { textContent: first.title }), el('p', { class: first.what === 'failed' ? 'warn' : '', textContent: first.text }), el('div', { class: 'row' }, does(first))]),
+      el('div', { class: 'need' }, asks && ASKS[asks.asks?.step] ? ASKS[asks.asks.step](asks, asks.asks, on) : [el('h3', { textContent: first.title }), el('p', { class: first.what === 'failed' ? 'warn' : '', textContent: first.text }), el('div', { class: 'row' }, does(first))]),
       ...(others.length ? [el('details', { open: unfolded, ontoggle: (e) => { unfolded = e.target.open; } }, [
         el('summary', { textContent: others.length === 1 ? 'One more thing waits for you' : `${others.length} more things wait for you` }),
         el('ul', { class: 'needs-more' }, others.slice(0, 20).map((n) => el('li', {}, [el('div', {}, [el('strong', { textContent: n.title }), hint(n.text)]), el('div', { class: 'row tight' }, does(n))]))),
       ])] : []),
     ];
   });
+
+  // ---------- Now: the film that comes before everything else, scene by scene ----------
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), open: go, only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {
@@ -310,6 +317,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     const set = (change) => act('/settings', change)();
     const number = (label, key, { min, max, after = '', about = '' }) => el('label', {}, [label, el('span', { class: 'with-unit' }, [el('input', { type: 'number', min, max, value: s[key], onchange: (e) => set({ [key]: e.target.value }) }), after]), about ? el('small', { textContent: about }) : null].filter(Boolean));
     const tick = (label, key, about = '', more = {}) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: s[key], onchange: (e) => set({ [key]: e.target.checked }), ...more }), el('span', {}, [label, about ? el('small', { textContent: about }) : null].filter(Boolean))]);
+    const choice = (key, value, label, about = '') => el('label', { class: 'tick' }, [el('input', { type: 'radio', name: `pilot-${key}`, checked: s[key] === value, onchange: () => set({ [key]: value }) }), el('span', {}, [label, about ? el('small', { textContent: about }) : null].filter(Boolean))]);
     const hours = s.hours ?? { from: '22:00', to: '08:00' };
     const time = (key) => el('input', { type: 'time', value: hours[key], disabled: !s.hours, 'aria-label': key === 'from' ? 'From' : 'To', onchange: (e) => set({ hours: { ...hours, [key]: e.target.value } }) });
     return [
@@ -318,10 +326,13 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         el('fieldset', {}, [el('legend', { textContent: 'When' }), tick('Only when the Mac is plugged in', 'plugged'),
           el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: !!s.hours, onchange: (e) => set({ hours: e.target.checked ? hours : null }) }), el('span', { textContent: 'Only at these hours' })]), el('div', { class: 'row' }, [time('from'), 'to', time('to')]),
           number('Always leave free on the disk', 'keepFree', { min: 5, max: 500, after: 'GB' })]),
-        el('fieldset', {}, [el('legend', { textContent: 'What' }), ...kinds.map((k) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: s.makes.includes(k.id), onchange: (e) => set({ makes: e.target.checked ? [...s.makes, k.id] : s.makes.filter((x) => x !== k.id) }) }), el('span', {}, [k.name, k.page ? el('small', { textContent: `Needs this page open, because it draws ${k.id === 'town' ? 'the town' : 'them'}` }) : null].filter(Boolean))])),
-          hint('Cinematic Gaming Nostalgia is not in this list, because there you look at the pictures yourself before anything is filmed.'),
-          el('label', {}, ['A wish for all of them', el('input', { type: 'text', maxLength: 500, value: s.wish, placeholder: 'For example: animals, set in the 90s', onchange: (e) => set({ wish: e.target.value }) })])]),
-        mine.players.length || s.makes.includes('scenes') ? ownSettings(mine, s, set) : null,
+        el('fieldset', {}, [el('legend', { textContent: 'What' }), choice('only', 'film', 'Only my Gaming Nostalgia film', 'Scene by scene. Everything else rests.'), choice('only', 'all', 'Other videos too'),
+          ...(s.only === 'film' ? [] : [
+            ...kinds.map((k) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: s.makes.includes(k.id), onchange: (e) => set({ makes: e.target.checked ? [...s.makes, k.id] : s.makes.filter((x) => x !== k.id) }) }), el('span', {}, [k.name, k.page ? el('small', { textContent: `Needs this page open, because it draws ${k.id === 'town' ? 'the town' : 'them'}` }) : null].filter(Boolean))])),
+            hint('Cinematic Gaming Nostalgia is not in this list, because there you look at the pictures yourself before anything is filmed.'),
+            el('label', {}, ['A wish for all of them', el('input', { type: 'text', maxLength: 500, value: s.wish, placeholder: 'For example: animals, set in the 90s', onchange: (e) => set({ wish: e.target.value }) })]),
+          ])]),
+        s.only !== 'film' && (mine.players.length || s.makes.includes('scenes')) ? ownSettings(mine, s, set) : null,
         el('fieldset', {}, [el('legend', { textContent: 'Money' }), hint('Nothing is spent as long as these are off.'),
           tick('Use the voices of your ElevenLabs plan', 'voice', budget.voice.ready ? 'Only credits that your plan includes' : 'ElevenLabs is not connected yet, see "Voices"', { disabled: !budget.voice.ready && !s.voice }),
           tick('Let Claude write the stories', 'claude', budget.claude.ready ? `About ${dollars(budget.claude.each || 0.1)} each` : 'There is no key for Claude yet, see "Script writer"', { disabled: !budget.claude.ready && !s.claude }),
@@ -329,7 +340,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       ]),
       el('fieldset', {}, [el('legend', { textContent: 'Tests or whole videos' }),
         tick('Allow longer videos', 'long', 'Off: every piece is a test of 8 seconds, until you like what it makes.'), s.long ? number('Length', 'seconds', { min: 8, max: 75, after: 'seconds' }) : null,
-        tick('Try things out in the AI Lab by itself', 'lab', 'Only in Internal Autopilot: after a video it changes one thing in the weakest part and compares both.')].filter(Boolean)),
+        s.only === 'film' ? null : tick('Try things out in the AI Lab by itself', 'lab', 'Only in Internal Autopilot: after a video it changes one thing in the weakest part and compares both.')].filter(Boolean)),
       hint('Everything stays on this Mac. Nothing here can post a video or connect to a channel.'),
     ];
   });
@@ -342,7 +353,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const points = pointsPart({ api, changed: () => { videos = null; learned = null; } });
 
   // ---------- All of it ----------
-  const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, card.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
+  const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, film.node, card.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
   const page = part({ class: 'pilot-page' }, (at) => ({ videos: videosTab, learned: learnedTab }[at]?.() ?? null));
   const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, taste.node, sight.node, testing.node, settings.node, points.node]);
   const roughly = (s) => (s ? long(s) : null); // so that the page is not drawn again every two seconds
@@ -360,16 +371,18 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     settings.node.hidden = tab !== 'settings';
     points.node.hidden = tab !== 'settings';
     page.node.hidden = !['videos', 'learned'].includes(tab);
-    // One bright button at a time: what waits for an answer, then starting again after an emergency stop, then the test of this Mac, then the rest.
-    const asks = !!data.needs.length;
+    // One bright button at a time: what waits for an answer, then starting again after an emergency stop, then the next step of the film, then the test of
+    // this Mac, then the rest.
+    const asks = !!data.needs.length || (!!data.film && !goesOn() && !!(data.film.next || data.film.why));
+    if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency });
     if (tab === 'now') card.show(data.test, !asks && !data.emergency);
     top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits,
       bright: tab === 'now' && !asks && (!!data.emergency || card.node.hidden) });
     if (tab === 'now') {
-      needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })));
+      needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })), goesOn());
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
       queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, idle, left }) => ({ id, title, state, note, idle, left: roughly(left) })));
-      kind ??= data.kinds[0].id;
+      kind ??= (data.film && data.kinds.find((k) => k.own)?.id) || data.kinds[0].id;
       const mine = data.kinds.find((k) => k.id === kind).own ? data.own : null;
       own.placeholder = mine ? OWN_IDEA[plays.way ?? s.way] : 'Your idea, or leave it empty and the app thinks one up';
       make.show(data.kinds, s.long && !(mine && (plays.way ?? s.way) !== 'ai') ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks, plays: { way: plays.way ?? s.way, star: plays.star }, bright: (s.mode === 'manual' || data.on) && !asks && !data.emergency && card.node.hidden }, mine, mine && { madeUp: s.madeUp });

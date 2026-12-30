@@ -18,6 +18,8 @@ export const CHECKS = {
   stranger: { name: 'Somebody nobody planned', by: 'eyes', part: 'character', stops: true, mistake: 'twice', role: 'characters' },
   face: { name: 'The face changes', by: 'eyes', part: 'character', mistake: 'look', role: 'characters' },
   clothes: { name: 'The clothes change', by: 'eyes', part: 'character', mistake: 'look', role: 'characters' },
+  // Only in a video with somebody's own files, see src/sight/alike.js. Every other video has no such line.
+  alike: { name: 'Somebody or something does not look like your own picture', by: 'ruler', part: 'character', stops: true, mistake: 'look', role: 'characters' },
   proportions: { name: 'Wrong proportions', by: 'person', part: 'animation', mistake: 'look', role: 'characters' },
   hands: { name: 'Deformed hands', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
   fingers: { name: 'Too many fingers', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
@@ -49,11 +51,12 @@ export const CHECKS = {
 };
 
 // What the hints of Gemma and of the tools are called here, see hintsIn in src/eyes.js.
-export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone', changes: 'morph', feet: 'feet', walk: 'walking' };
+export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone', changes: 'morph', feet: 'feet', walk: 'walking', alike: 'alike' };
 // Which tool looks for what, and what its answers are called in src/sight/index.js. only: what an answer without a fault still doesn't tell, and
 // how sure it can be at most because of that.
 export const MEASURED = {
-  face: { tool: 'faces', what: 'face' }, morph: { tool: 'faces', what: 'changes' }, gone: { tool: 'things', what: 'thing' },
+  face: { tool: 'faces', what: 'face' }, morph: { tool: 'faces', what: 'changes' }, gone: { tool: 'things', what: ['thing', 'who'] },
+  twice: { tool: 'things', what: 'who' }, stranger: { tool: 'things', what: 'who' },
   clothes: { tool: null, what: 'clothes', only: 'Only their colours were compared.', most: 0.7 },
   feet: { tool: 'body', what: 'feet', only: 'Small slides are not noticed.', most: 0.8 },
   walking: { tool: 'body', what: 'walk', only: 'Only whether the legs take turns. Other strange steps are for you to see.', most: 0.6 },
@@ -73,6 +76,9 @@ export const COUNTED = {
 // The same for one single picture instead of three moments of a clip, which is how a scene is looked at before it is filmed. It finds about
 // as much, and it is wrong more often.
 export const COUNTED_ONE = { who: { found: 20, bad: 22, wrong: 4, good: 24 }, gone: { found: 12, bad: 17, wrong: 1, good: 36 } };
+// In a clip that begins with a picture of somebody, living beings are compared with that picture instead of a plan (like, see whoIsNew in src/eyes.js).
+// null: nobody has counted yet how often that is right with the real Gemma, so nothing is claimed about it.
+export const COUNTED_LIKE = { who: null, gone: null };
 // What Gemma says about a story after hearing only its words, counted with scripts/count_judge.mjs on finished stories that were damaged on
 // purpose: with a dull first line, without their end, or with their lines in another order. null: nobody has counted it yet, so it is an
 // impression and is shown as one.
@@ -83,7 +89,12 @@ export const JUDGED = { hook: null, story: null, ending: null, feeling: null };
 // Claude (46 pairs, 7 of them without a choice). idea: ones that came with the app next to dull ones of Gemma. No person has judged these yet.
 export const CHOSE = { opening: { right: 27, of: 30 }, story: { right: 35, of: 39 }, idea: { right: 12, of: 12 } };
 // by: what a tool measured it with, a name in COUNTED of src/sight/index.js. Then its own numbers count and not those of Gemma.
-export const countedFor = (id, { one = false, by = null } = {}) => { if (by) return TOOLS_COUNTED[by] ?? null; const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
+export function countedFor(id, { one = false, by = null, like = false } = {}) {
+  if (by) return TOOLS_COUNTED[by] ?? null;
+  const name = ['twice', 'stranger'].includes(id) ? 'who' : id;
+  if (like && Object.hasOwn(COUNTED_LIKE, name)) return COUNTED_LIKE[name];
+  return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null);
+}
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.
 export function sureOf(id, state, how) {

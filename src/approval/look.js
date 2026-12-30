@@ -13,7 +13,7 @@ import { checkPlan } from '../../public/composite/check.js';
 import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js';
-import { drawnKey, stillAt } from '../composite/film.js';
+import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
 import { mediaDir } from '../shot-files.js';
 import { dataDir, newId, readJson } from '../storage.js';
@@ -118,7 +118,7 @@ export async function drawLook(project, scene, { check = () => {} } = {}) {
       check();
       const file = `${name}-${i + 1}.png`;
       pictures.push({ at, file, shows, ...(anew && { anew }) });
-      await stillAt(project, at, path.join(mediaDir(project.id), file), { ...size(), check, sceneId: scene.id });
+      await stillAt(project, at, path.join(mediaDir(project.id), file), { ...size(), ...finely(), check, sceneId: scene.id });
     }
   } catch (err) {
     for (const { file } of pictures) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
@@ -166,8 +166,11 @@ export function oddIn(project, scene) {
   const plan = planOf(project, cleanScene(scene.composite));
   const { never } = momentsOf(plan);
   const { found } = checkPlan(plan, { aspect: ASPECT, height: FILM.height });
+  // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js.
+  const later = project.direction ? plan.things.find((x) => x.asset === project.direction.fuel)?.name : null;
   return [
-    ...never.map((name) => ({ level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
+    ...never.map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
+      : { level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
     ...found.filter((f) => ['soft', 'floating', 'sinking', 'collision'].includes(f.kind) && f.at < 0.5 && f.bad >= 0.3).slice(0, 3).map((f) => ({ level: 'warn', text: f.text })),
   ];
 }

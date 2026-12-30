@@ -4,15 +4,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bringAsset, createComposite, drawnKey, drawScene, stillAt, usualAsset } from './composite/film.js';
+import { bringAsset, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
 import { LED_FPS, ledEyes } from '../public/composite/led.js';
 import { toPictureFrom } from '../public/composite/moves.js';
-import { cleanScene, placeNew } from '../public/composite/plan.js';
+import { cleanScene, placeNew, planOf } from '../public/composite/plan.js';
 import { output } from './film.js';
 import { needProfile } from './library.js';
 import { narratorPython } from './local.js';
 import { kitDir } from './shelf.js';
-import { projectDir, saveProject } from './storage.js';
+import { mediaDir } from './shot-files.js';
+import { stepsOf } from './composite/steps.js';
+import { getProject, listProjects, projectDir, saveProject } from './storage.js';
+import { outside } from '../public/composite/seat.js';
+import { eyesOf, whereOf } from '../public/composite/you.js';
 import { FFMPEG } from './video.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -56,9 +60,50 @@ export async function createRoadside({ uses = {}, eyes, title = 'Movement test a
   return saveProject(project);
 }
 
+// The opening that somebody has said yes to, in a video that follows a plan, see composite/steps.js: the newest one, or null.
+export function approvedOpening() {
+  for (const { id } of listProjects().slice(0, 80)) {
+    const project = getProject(id);
+    if (stepsOf(project)?.opening) return project;
+  }
+  return null;
+}
+// The same place, light, vehicle and thing as in that opening, all where they stand there. Only the viewer is no longer in their car: the measured way
+// begins where somebody stands who has just got out of it.
+export async function createFromOpening(opening, { eyes, title = 'Movement test at the roadside' }) {
+  const from = cleanScene(opening.scenes[0].composite);
+  const { you, things, front, background, sound, ...rest } = from;
+  const car = planOf(opening, from).you?.car;
+  const [side, back] = car ? outside(car) : [0, 0];
+  const project = await createComposite({ title });
+  const dir = projectDir(project.id);
+  try {
+    project.kit = {};
+    for (const id of new Set([background.asset, ...things.map((t) => t.asset)].filter(Boolean))) {
+      project.kit[id] = structuredClone(opening.kit[id]);
+      fs.cpSync(kitDir(projectDir(opening.id), id), kitDir(dir, id), { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+    }
+    for (const { file } of front) { fs.mkdirSync(mediaDir(project.id), { recursive: true }); fs.copyFileSync(path.join(mediaDir(opening.id), file), path.join(mediaDir(project.id), file)); }
+    const { nearer, ...place } = background; // painted for another way through it
+    const still = things.map(({ from: comes, to: goes, ...t }) => ({ ...t, keys: t.keys.slice(0, 1) }));
+    project.scenes[0].composite = cleanScene({ ...rest, background: place, front, things: still, seconds: eyes.length / LED_FPS, camera: { kind: 'led', eyes: eyes.map(([x, y, z, ...turns]) => [x + side, y, z - back, ...turns]) } });
+    project.scenes[0].title = 'Out of the car, and a look at the can';
+    return saveProject(project);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+// Who is in the picture at the first and at the last moment, by the ids of their files: { first, last }.
+export function seenIn(project) {
+  const plan = planOf(project, cleanScene(sceneOf(project).composite));
+  const at = (t) => plan.things.filter((x) => { const p = toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, x, t), above: x.tall / 2 }, 9 / 16); return p.away > 0.1 && p.x > 0.02 && p.x < 0.98 && p.y > 0 && p.y < 1; }).map((x) => x.asset);
+  return { first: at(0), last: at(plan.seconds) };
+}
+
 export const sceneOf = (project) => project.scenes[0];
 export const lookOf = (project) => drawnKey(project, sceneOf(project)); // another one as soon as anything in the picture is another one
-export const firstPicture = (project, target, { width, height, check }) => stillAt(project, 0, target, { width, height, check, sceneId: sceneOf(project).id });
+export const firstPicture = (project, target, { width, height, check }) => stillAt(project, 0, target, { width, height, check, sceneId: sceneOf(project).id, ...finely() });
 
 // The two films that the video model is shown. rough: the scene as it is, along the way, with the own hands and legs. depth: only how far away
 // everything is, without them. small: for the tests.

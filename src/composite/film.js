@@ -6,16 +6,18 @@
 // the video keeps its own copies of the files in its kit: project.kit[id of the file].
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { viewKey } from '../../public/composite/nearer.js';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { cutByMarks } from '../cut-out.js';
 import { drawClip } from '../draw.js';
 import { FILM, videoCodec } from '../film.js';
-import { measurePicture, readClip } from '../imports.js';
+import { measurePicture, readClip, thumbOf } from '../imports.js';
 import { needProfile } from '../library.js';
 import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
 import { copyAsset, kitDir } from '../shelf.js';
 import { cameraFor, withItsFilm } from './follow.js';
-import { newId, projectDir, saveProject } from '../storage.js';
+import { newId, projectDir, readJson, saveProject } from '../storage.js';
 import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { soundKey } from './sound.js';
 
@@ -23,6 +25,9 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 // width, height, pictures a second, and how many moments each picture is the average of, so that what moves is soft where it moves. Twice the
 // pictures of a usual film, because everything in it can be drawn at every moment. NOSTALGIA_SCENES, for the tests: smaller ones.
 const size = () => { const [width, height, fps, passes] = (process.env.NOSTALGIA_SCENES || `${FILM.width}x${FILM.height}x48x6`).split('x').map(Number); return { width, height, fps, passes }; };
+
+// For stillAt(): as often as every picture of the film, with the same smooth edges. Whoever says yes to a picture gets exactly that in the film.
+export const finely = () => ({ passes: size().passes });
 
 // ---------- What a video has ----------
 // Its own copy of a file from the library. Gives what the scene needs to know about it. again: bring the copy up to date.
@@ -43,11 +48,41 @@ export async function bringFilm(project, file, { name = 'Film', hushed = true } 
   project.kit = { ...project.kit, [id]: { id, kind: 'clip', name, original: [{ file: kept, name: path.basename(file), bytes: fs.statSync(file).size }], loop: 'once', ...found, ...(found.speaks && hushed && { hushed: true }) } };
   return project.kit[id];
 }
+// The places that came with the app, see public/composite/places. Each is a folder with its pictures and place.json: its name, that an AI model has painted
+// it (painted), its light, how somebody sees it (view), and spots where a vehicle or something small can stand.
+const PLACES = fileURLToPath(new URL('../../public/composite/places/', import.meta.url));
+export const placesHere = () => fs.readdirSync(PLACES).map((id) => { const place = readJson(path.join(PLACES, id, 'place.json'), null); return place && { id, ...place }; }).filter(Boolean);
+// One of them for a video. It is a picture like any other there, and can be exchanged for one from the library. Gives { asset, place }.
+export async function bringPlace(project, name) {
+  const place = placesHere().find((p) => p.id === name);
+  if (!place) throw fail('That place is not there any more.', 404);
+  const had = Object.values(project.kit ?? {}).find((a) => a.place === name);
+  if (had) return { asset: had, place };
+  const id = newId().slice(0, 8);
+  const dir = kitDir(projectDir(project.id), id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, place.picture);
+  fs.copyFileSync(path.join(PLACES, name, place.picture), file, fs.constants.COPYFILE_FICLONE);
+  await thumbOf(['-i', file], path.join(dir, 'thumb.png'));
+  const { sheet, turned, ...found } = await measurePicture(file);
+  const asset = { id, kind: 'picture', name: place.name, original: [{ file: place.picture, name: place.picture, bytes: fs.statSync(file).size }], ...found, thumb: 'thumb.png', place: name, ...(place.painted && { painted: place.painted }) };
+  Object.assign(asset, alongWith(place, dir, id));
+  project.kit = { ...project.kit, [id]: asset };
+  return { asset, place };
+}
+// What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
+// and the road that runs through it (road, see public/composite/drive.js). It belongs to the view in which the place came.
+function alongWith({ id: name, view, nearer = [], road = null }, dir, asset) {
+  const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
+  const bring = (file) => { fs.copyFileSync(path.join(PLACES, name, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE); return file; };
+  for (const n of nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) bring(file);
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }) };
+}
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;
 
 // A new video with one scene in it. uses: [{ profile, asset }], asset can be left out. background: { profile, asset } from the library,
-// { file, seconds } for a film on the disk, or { colour }.
+// { place } for one that came with the app, { file, seconds } for a film on the disk, or { colour }.
 export async function createComposite({ title = 'My scene', uses = [], background = null, seconds = null } = {}) {
   const now = new Date().toISOString();
   const project = { id: newId(), title: String(title).slice(0, 80), idea: String(title).slice(0, 300), options: sanitizeOptions({ kind: 'composite', captions: false }), scenes: [], cast: {}, exports: [], mode: 'composite', kit: {}, createdAt: now };
@@ -65,6 +100,9 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
       scene.background = { asset };
       if (film.seconds) scene.seconds = film.seconds;
       scene.camera = cameraFor(film, scene.camera);
+    } else if (background?.place) {
+      const { asset, place } = await bringPlace(project, background.place);
+      Object.assign(scene, { background: { asset: asset.id }, view: { ...scene.view, ...place.view }, light: { ...scene.light, ...place.light }, ...(place.sound && { sound: { ...scene.sound, place: place.sound } }) });
     } else if (background?.colour) scene.background = { colour: background.colour };
     if (seconds) scene.seconds = seconds;
     for (const { profile, asset } of uses) {
@@ -116,7 +154,8 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
-export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null } = {}) {
+// passes: how often it is drawn and averaged. See finely().
+export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null, passes = 1 } = {}) {
   let left = Math.max(0, at);
   let scene = project.scenes.find((s) => s.id === sceneId) ?? null;
   if (!scene) for (const s of project.scenes) { scene = s; if (left < secondsOf(s) - 1e-6) break; if (s !== project.scenes.at(-1)) left -= secondsOf(s); }
@@ -125,7 +164,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
-  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
   return target;
 }
 

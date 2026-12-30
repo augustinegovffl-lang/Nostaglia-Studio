@@ -44,15 +44,16 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
     const eyes = eyesOf(plan, t);
     const car = mine && carAt(plan, t);
     if (car && !car.near && cornersOf(car).some((p) => { const { x, y, away } = toPictureFrom(plan.view, eyes, p, aspect); return away > 0.3 && x > 0.02 && x < 0.98 && y > 0.02 && y < 0.98; })) note('own car', 'your own car', t, 0.35, 'Your own car would be in the picture here. It is only made to be seen from its seat and from right beside it, so from here it is left out.');
-    let moves = plan.background.kind === 'film' || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
+    let moves = plan.background.kind === 'film' || plan.background.wind > 0 || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
     for (const a of here) {
       const { thing, asset } = a;
       const who = nameOf(thing);
       const wide = widthOf(asset, a.tall, thing.look?.facing);
       const see = (p) => (mine || along ? toPictureFrom(plan.view, eyes, p, aspect) : toPicture(plan.view, p, aspect));
-      const left = see({ ...a, side: a.side - wide / 2 });
-      const right = see({ ...a, side: a.side + wide / 2 });
-      const top = mine || along ? see({ ...a, above: a.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
+      const stands = { ...a, above: (a.ground ?? 0) + a.above }; // the road below it may be higher than the ground of the picture
+      const left = see({ ...stands, side: a.side - wide / 2 });
+      const right = see({ ...stands, side: a.side + wide / 2 });
+      const top = mine || along ? see({ ...stands, above: stands.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
       const ahead = !(mine || along) || see(a).away > 0.1;
       if (ahead && right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
       if (asset?.frames > 1 || asset?.kind === 'model' || thing.sway) moves = true;

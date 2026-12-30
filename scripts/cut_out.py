@@ -13,7 +13,8 @@ Reads as JSON on stdin:
     {ffmpeg, file, target, old, keep, away}                                               a picture, with marks. old: what came out until now, or null
     {ffmpeg, film: [arguments that open it], target, inside, rate}                        a film
         target  where the picture with transparency goes, or the film with it
-        inside  whether places inside that look like the background go too, for example between an arm and the body. null: decide by the colour
+        inside  whether places inside that look like the background go too, for example between an arm and the body. null: decide by the colour.
+                In front of plain grey those go that have exactly its colour, because that is neither the white of an eye nor a light on metal
         taken   points in the places inside that somebody wants to have taken out, each as [x, y] in parts of the picture
         subject  the mask of the Mac: white is what stands out
         keep, away  pictures in the size of the file or smaller. What isn't black in them was painted over
@@ -99,6 +100,7 @@ class Ground:
         self.alike = float(np.clip(4.5 + 4 * self.noise, 6, 15))  # so far from it a colour still counts as the background
         middle = lab(np.clip(self.fit[:1], 0, 1)[None])[0, 0]
         self.strong = float(np.hypot(middle[1], middle[2])) > 42  # green, blue or pink as on a green screen, which nobody has in their eyes
+        self.grey = not self.strong and 40 < float(np.clip(self.fit[0], 0, 1).mean()) * 255 < 240 and self.noise < 1  # neither the white nor the black of an eye
 
     def off(self, fit):
         return np.linalg.norm(self.seen - lab(np.clip(self.at @ fit, 0, 1)[None])[0], axis=1)
@@ -116,7 +118,7 @@ class Ground:
 class Squares:
     """The two greys of a painted chessboard. How it goes on behind somebody doesn't matter, only which colour is right beside them."""
 
-    strong = False
+    strong = grey = False
 
     def __init__(self, image, edge):
         seen = edge.seen
@@ -180,6 +182,8 @@ def off_plain(image, ground, inside=None, taken=()):
     if inside is None:
         inside = ground.strong
     out = set(large) if inside else {marks[min(h - 1, int(y * h)), min(w - 1, int(x * w))] for x, y in taken or ()} - {0}
+    if not inside and ground.grey:
+        out |= {n for n in large if same_grey(image, behind, marks, about[n], n)}
     if out:
         away |= np.isin(marks, list(out))
     holes = [middle_of(marks == n, about[n], h, w) for n in sorted(set(large) - out, key=lambda n: -about[n, 4])[:12]]
@@ -190,6 +194,17 @@ def off_plain(image, ground, inside=None, taken=()):
     if ground.strong:
         clean = no_shine(clean, behind, solid, away)
     return solid, clean, holes, bool(inside)
+
+
+def same_grey(image, behind, marks, about, n):
+    """Whether a place inside is exactly the grey of the background, without any shading. That is a gap, because nobody paints an eye like that."""
+    x, y, wide, high = (int(v) for v in about[:4])
+    part = slice(y, y + high), slice(x, x + wide)
+    place = cv2.erode(np.uint8(np.pad(marks[part] == n, 1)), np.ones((3, 3), np.uint8))[1:-1, 1:-1] > 0
+    if np.count_nonzero(place) < 60:
+        return False
+    off = np.abs(image[part][place] - behind[part][place]).max(axis=1) * 255
+    return float(np.median(off)) < 2.3 and float(np.mean(off < 4.5)) > 0.75
 
 
 def middle_of(place, about, h, w):
@@ -212,6 +227,10 @@ def tidy(away, off, alike):
     faint = ~away & (cv2.distanceTransform(np.uint8(off < 2.5 * alike), cv2.DIST_L2, 5) > 2.5)
     _, marks, about, _ = cv2.connectedComponentsWithStats(np.uint8(faint), connectivity=8)
     small = about[:, 4] < least
+    # Only right beside the background. Further inside it is the white of an eye or a light on metal.
+    beside = np.zeros(len(about), bool)
+    beside[np.unique(marks[cv2.dilate(np.uint8(away), np.ones((7, 7), np.uint8)) > 0])] = True
+    small &= beside
     small[0] = False
     return away | small[marks]
 

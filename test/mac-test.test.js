@@ -171,7 +171,12 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
   // The stand-in for Gemma's eyes sees what was planned for the newest video, and the fisherman as he was painted, once and twice.
   const word = (looks) => kindsIn(looks)[0]?.word ?? 'man';
   const man = { who: 'man', looks: 'white beard, yellow raincoat, black hat', where: 'middle', size: 'large' };
-  const by = { '0 one': { living: [man], things: ['Yes.', 'No.'] }, '1 twice': { living: [man, { ...man, where: 'right' }] } };
+  // And the figure made of blocks as it is, a second time in the same picture, and the place without it.
+  const blocks = { who: 'robot', looks: 'grey blocks', where: 'middle', size: 'large' };
+  const by = {
+    '0 one': { living: [man], things: ['Yes.', 'No.'] }, '1 twice': { living: [man, { ...man, where: 'right' }] },
+    '0 began': { living: [blocks] }, '3 nobody': { living: [] }, ...Object.fromEntries([0, 1, 2].flatMap((k) => [[`1 as it is ${k}`, { living: [blocks] }], [`2 twice ${k}`, { living: [{ ...blocks, where: 'right' }, blocks] }]])),
+  };
   const folder = path.join(second.copyDir(), 'projects');
   let was = '';
   const feed = setInterval(() => {
@@ -214,6 +219,11 @@ test('the whole test with stand-ins: a video all by itself, a crash, the emergen
     const { facts: { meeting }, film: seen } = lastTest().stations.own;
     assert.ok(meeting.grips.length === 2 && meeting.grips[1] > meeting.grips[0] + 1 && meeting.seconds > meeting.grips[1], JSON.stringify(meeting));
     assert.match(seen.says, /meeting/);
+    // Gemma got it twice and not at all, and what it saw in the clips of the video AI stands in the report as well.
+    const { counting, ways } = lastTest().stations.own.facts;
+    assert.deepEqual([counting.said.as.length, counting.said.twice.length, counting.said.gone.length, counting.answers.length], [0, 1, 1, 8], JSON.stringify(counting));
+    assert.equal(lastTest().stations.own.notes.find((n) => /twice, or gone/.test(n.name)).says, 'It noticed the second one, and it noticed that it was gone. About the film as it is it said nothing, and that is right.');
+    assert.deepEqual(ways.versions.map((v) => v.saw?.length ?? null), [null, 4, 4], 'its first picture and three moments of each clip');
     const { facts } = lastTest().stations.inspect;
     assert.ok(facts.faults.filter((f) => !f.left).length >= 5 && facts.faults.every((f) => f.left || f.found), JSON.stringify(facts.faults));
   } finally {

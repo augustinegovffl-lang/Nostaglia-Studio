@@ -29,6 +29,7 @@ import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
 import { asksPanel } from './approval-page.js';
 import { getsPanel } from './gets-page.js';
+import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
 
 let project = null;
@@ -346,7 +347,7 @@ const openTests = () => testsWindow($('#tests'), {
   connect: openVoices,
   open: safely(openProject),
 });
-for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
+$('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
@@ -356,16 +357,14 @@ $('#pilot-open').addEventListener('click', openPilot);
 $('#lab-open').addEventListener('click', () => openLab());
 // What a video that the Autopilot made is like now is only known to the server.
 $('#pilot').addEventListener('close', safely(loadProjects));
-// As long as somebody who has made videos before has not seen the tests, the page says that they are ready. The sizes that this Mac has
-// proved it can film can be chosen for every video.
-async function offerTests() {
-  const { next, running, sizes: { can } } = await api('/api/tests');
+// The sizes that this Mac has proved in its tests that it can film can be chosen for every video.
+async function offerSizes() {
+  const { sizes: { can } } = await api('/api/tests');
   const size = (s) => (can.length < 2 ? 'Best' : s.id === 'full' ? `Usual (${s.width}x${s.height})` : `Sharper (${s.width}x${s.height}), takes ${s.times} times as long`);
   $('#quality').replaceChildren(...can.map((s) => el('option', { value: s.id, textContent: size(s) })), el('option', { value: 'draft', textContent: 'Quick draft' }));
   $('#quality').value = project?.options.quality ?? 'full';
-  $('#tests-ready').hidden = !!running || !next.includes('gaming') || !document.querySelector('#project-list li');
 }
-$('#tests').addEventListener('close', () => offerTests().catch((err) => console.error(err)));
+$('#tests').addEventListener('close', () => offerSizes().catch((err) => console.error(err)));
 
 // The voices that can be chosen, and the one for each kind of video.
 async function takeVoices(choices) {
@@ -830,8 +829,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -1202,7 +1201,7 @@ function renderFilm(video, full, next = null) {
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
-      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: '32 checks and up to 100 points, for what can be checked' })])]),
+      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' })])]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
@@ -1327,7 +1326,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
-  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot,
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(), movements: () => openMoves('.move-test'),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};
@@ -1350,6 +1349,9 @@ async function newComposite(what = {}) {
   await openProject(made.id);
 }
 $('#shelf-open').addEventListener('click', safely(() => shelf.open()));
+// A meeting at the roadside, with one's own pictures. What the app has worked out about them is kept in the library.
+const meet = meetingWindow($('#meet'), { api, open: (made) => openProject(made.id), changed: () => newLibrary.reload().catch(() => {}) });
+$('#meet-open').addEventListener('click', safely(async () => { await flushSave(); await meet.open(); }));
 // guide: the movement that its first scene follows, or null. again: an empty one that nobody has touched is opened instead of one more.
 const newScenes = safely(async (guide = null) => {
   const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, again: true, options: { kind: 'scenes' } } });
@@ -1357,7 +1359,19 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 // One button for the three ways to animate: with one's own files, with the video AI, or both.
-$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) }));
+// at: the part of it that is shown first, as soon as it is there.
+function openMoves(at = null) {
+  const box = $('#move');
+  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
+  const found = () => { const part = box.querySelector(at); if (part?.children.length) part.scrollIntoView({ block: 'start' }); return !!part?.children.length; };
+  if (!at || found()) return;
+  const watch = new MutationObserver(() => { if (found()) watch.disconnect(); });
+  watch.observe(box, { childList: true, subtree: true });
+  box.addEventListener('close', () => watch.disconnect(), { once: true });
+}
+$('#animate').addEventListener('click', () => openMoves());
+// The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
+$('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 
 // ---------- One shot ----------
 const NAMES = {
@@ -1976,5 +1990,5 @@ function showUsual() {
   const id = location.hash.slice(1);
   if (id) await openProject(id).catch(() => { project = null; render(); });
   await loadProjects();
-  await offerTests().catch((err) => console.error(err));
+  await offerSizes().catch((err) => console.error(err));
 })().catch((err) => alert(err.message));
