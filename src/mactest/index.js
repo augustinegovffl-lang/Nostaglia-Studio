@@ -230,7 +230,7 @@ export async function wakeTest() {
 export function describeTest() {
   const r = lastTest();
   const mine = (s) => r?.stations[s.id];
-  const all = plan.map((s) => ({ id: s.id, name: s.name, about: s.about, yours: s.yours === true, minutes: s.minutes ?? null, state: at?.id === s.id || (s.within && at?.id === s.within && !mine(s)?.state) ? (mine(s)?.notes?.length || !s.within ? 'working' : 'waiting') : mine(s)?.state ?? 'waiting', step: at?.id === s.id ? at.step : null, says: mine(s)?.says ?? null, error: mine(s)?.error ?? null, notes: mine(s)?.notes ?? [], took: mine(s)?.took ?? null }));
+  const all = plan.map((s) => ({ id: s.id, name: s.name, about: s.about, yours: s.yours === true, minutes: s.minutes ?? null, state: at?.id === s.id || (s.within && at?.id === s.within && !mine(s)?.state) ? (mine(s)?.notes?.length || !s.within ? 'working' : 'waiting') : mine(s)?.state ?? 'waiting', step: at?.id === s.id ? at.step : null, says: mine(s)?.says ?? null, error: mine(s)?.error ?? null, notes: mine(s)?.notes ?? [], took: mine(s)?.took ?? null, film: mine(s)?.film ? { says: mine(s).film.says, url: `/files/mac-test/${mine(s).film.file}` } : null }));
   // Of the one that runs, the time that it had already doesn't come again.
   const spent = (s) => (at?.id === s.id && mine(s)?.began ? Math.min(s.minutes - 1, (Date.now() - new Date(mine(s).began)) / 60000) : 0);
   const left = Math.ceil(plan.filter((s) => s.minutes && !mine(s)?.state).reduce((n, s) => n + s.minutes - spent(s), 0));
@@ -239,7 +239,8 @@ export function describeTest() {
   return {
     state: r?.state ?? null, began: r?.began ?? null, ended: r?.ended ?? null, waits: !!waits, stations: all, left, minutes: plan.reduce((n, s) => n + (s.minutes ?? 0), 0),
     counted: { ok: yours.filter((s) => s.state === 'ok').length, of: yours.length, tried: yours.filter((s) => !['waiting', 'left', 'working'].includes(s.state)).length },
-    film: r?.stations.video?.film ? `/files/mac-test/${r.stations.video.film.file}` : null, saved: r?.saved ?? null, proof: describeProof(all),
+    // What stands at the top: the first-person film, and as long as there is none the first video.
+    film: ['film', 'video'].map((id) => all.find((s) => s.id === id)?.film).find(Boolean)?.url ?? null, saved: r?.saved ?? null, proof: describeProof(all),
   };
 }
 // The same in a few words, for the card under "Now".

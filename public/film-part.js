@@ -11,7 +11,7 @@ const DOES = { make: (n, again) => `Make scene ${n}${again ? ' again' : ''}`, lo
 
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
 const ORDER = ['found', 'open', 'fine'];
-export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map(({ state, text, at }) => ({ level: state === 'found' ? 'warn' : 'info', text: `${MARK[state]} ${text}${state === 'found' && at ? ` At ${at} s.` : ''}` }));
+export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map(({ state, text, at }) => ({ level: state === 'found' ? 'warn' : 'info', text: `${MARK[state]} ${text}${state === 'found' && at && !/\bseconds?\b/.test(text) ? ` At ${at} s.` : ''}` }));
 
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
 // on the page waits for somebody.   make(scene): has it made, or looked at.   only(what): 'film' or 'all'.

@@ -40,7 +40,7 @@ export function macTest({ api, lab }) {
     const battery = plugged === false ? el('p', { class: 'warn', textContent: 'This Mac runs on its battery. Plug it in first, or everything takes longer and may not reach its end.' }) : null;
     if (!state) return [
       el('h3', { textContent: 'Test this Mac' }),
-      el('p', { textContent: 'One press, and the app tries out here what it can really do. It makes a short video all by itself, is closed in the middle of it like in a crash, is ended by the emergency stop, and breaks a scene on purpose to repair it. Then it writes one report.' }),
+      el('p', { textContent: 'One press, and the app tries out here what it can really do. It makes a short video and a first-person film of seven scenes all by itself, is closed in the middle of its work like in a crash, is ended by the emergency stop, and breaks a scene on purpose to repair it. Then it writes one report.' }),
       el('ul', { class: 'plain-list' }, [`It takes ${about(minutes)}. Nobody has to do anything, so the night is a good time.`, 'It costs nothing, and nothing leaves this Mac.', 'Your own videos are not touched. The test has a folder of its own.', 'Leave the Mac plugged in and open. The screen may go dark.'].map((textContent) => el('li', { textContent }))),
       battery, el('div', { class: 'row' }, [button('Start the test', tell('start'), { class: 'primary big', disabled: plugged === false })]),
     ];
@@ -60,7 +60,7 @@ export function macTest({ api, lab }) {
         film ? el('video', { controls: true, playsInline: true, preload: 'metadata', src: `${film}#t=0.4`, title: 'The video that the test has made' }) : null,
         el('div', {}, [
           el('h3', { class: 'said', textContent: works(counted) }),
-          hint(`Tested ${when(began)}.${counted.tried < counted.of ? ` ${many(counted.of - counted.tried, 'thing')} could not be tried.` : ''}${film ? ' The video beside this was made without anybody\'s help. It is a test, not the final look.' : ''}`),
+          hint(`Tested ${when(began)}.${counted.tried < counted.of ? ` ${many(counted.of - counted.tried, 'thing')} could not be tried.` : ''}${film ? ` ${/\/film\.mp4$/.test(film) ? 'The app made the film beside this by itself, scene by scene, with plain figures of our own' : 'The video beside this was made without anybody\'s help'}. It is a test, not the final look.` : ''}`),
           el('div', { class: 'row' }, [save('Save the report for Claude', { class: 'button primary big' })]),
           hint('It goes to your Downloads folder. Drag that file into the chat with Claude. In it are times, numbers and the pictures of this test, but no key, no name and none of your own videos.'),
           el('div', { class: 'row' }, [button('Then make the first experiment', () => lab())]),
@@ -70,7 +70,8 @@ export function macTest({ api, lab }) {
     ];
   });
   const mark = (ok) => (ok === null ? '\u2013' : ok ? '\u2713' : '\u2717');
-  const list = part({ class: 'stations' }, (stations, state) => [
+  // top: the film that stands at the top of the page already.
+  const list = part({ class: 'stations' }, (stations, state, top) => [
     el('h3', { textContent: state ? 'What was tried' : 'What it tries' }),
     el('ul', { class: 'bare' }, stations.map((s) => {
       const said = SAYS[s.state];
@@ -80,6 +81,7 @@ export function macTest({ api, lab }) {
         el('summary', {}, head),
         el('ul', { class: 'bare' }, s.notes.map((n) => el('li', { class: n.ok === null ? 'left' : n.ok ? 'ok' : 'bad' }, [el('b', { textContent: mark(n.ok) }), el('div', {}, [n.name, el('small', { textContent: n.says })])]))),
         s.error ? el('p', { class: 'warn', textContent: `It broke off: ${s.error}` }) : null,
+        s.film && s.film.url !== top ? el('figure', { class: 'test-film' }, [el('video', { controls: true, playsInline: true, preload: 'metadata', src: `${s.film.url}#t=0.4`, title: s.film.says }), el('figcaption', { textContent: `${s.film.says}. It is a test, not the final look.` })]) : null,
       ].filter(Boolean))]);
     })),
   ]);
@@ -100,7 +102,7 @@ export function macTest({ api, lab }) {
   function draw() {
     if (!data) return;
     top.show({ ...data, plugged, stations: data.stations.map(({ id, name, state, step }) => ({ id, name, state, step })) });
-    list.show(data.stations.map(({ step, ...s }) => s), data.state);
+    list.show(data.stations.map(({ step, ...s }) => s), data.state, data.state === 'done' ? data.film : null);
     proof.show(data.proof);
   }
   return {
