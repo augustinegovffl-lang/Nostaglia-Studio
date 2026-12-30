@@ -56,6 +56,40 @@ export function nextOfStory(project) {
   composite.seconds = Math.ceil((Math.max(...planOf(project, composite).you.does.map((d) => d.to)) + (fade ? 0 : REST)) * 20) / 20;
   return { title: next.name, composite: cleanScene(composite) };
 }
+// ---------- When an earlier scene was changed afterwards ----------
+const apart = (a, b, keys, most) => keys.some((k) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) > most);
+// Whether scene i still begins where the one before it ends now: true, or false when somebody would see a jump there. At another place it is meant as a cut.
+export function goesOn(project, i) {
+  const [before, own] = [project.scenes[i - 1]?.composite, project.scenes[i]?.composite];
+  if (!before || !own?.you || own.background?.asset !== before.background?.asset) return true;
+  const from = onwardFrom(project, before);
+  const [a, b] = [own.you, from.you ?? {}];
+  if (apart(a.start, b.start, ['side', 'far'], 0.03) || apart(a.start, b.start, ['turn', 'yaw', 'pitch'], 1.5)) return false;
+  if (['right', 'left'].some((hand) => a.has?.[hand] !== b.has?.[hand]) || !!a.car?.out !== !!b.car?.out) return false;
+  if (from.things.some((t) => !own.things.some((x) => x.id === t.id))) return false; // it was put into the scene before, or taken out of this one
+  return own.things.every((t) => {
+    const was = from.things.find((x) => x.id === t.id);
+    return !was || !(apart(t.keys[0], was.keys[0], ['side', 'far', 'above'], 0.03) || apart(t, was, ['slope', 'yaw', 'tip', 'lean'], 1.5) || apart(t, was, ['tall'], 0.01 * was.tall));
+  });
+}
+// The same scene once more, from where the one before it ends now. What happens in it stays: the steps of the viewer, what somebody does there by themselves,
+// where they go, and whoever has only come in here. How everybody looks, and how large they are, comes from the scene before, so that nothing changes at once.
+export function goOnAgain(project, i) {
+  const [before, own] = [cleanScene(project.scenes[i - 1].composite), cleanScene(project.scenes[i].composite)];
+  const from = onwardFrom(project, before);
+  const here = from.things.map((was) => {
+    const { keys = [], way, turn, play, sway, glides, from: comes, to, acts, eyes } = own.things.find((t) => t.id === was.id) ?? {};
+    const [start, first] = [was.keys[0], keys[0]];
+    const moved = keys.slice(1).map((k) => ({ ...k, side: k.side + start.side - first.side, far: k.far + start.far - first.far }));
+    return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
+  });
+  const { does, wait, stay } = own.you;
+  return cleanScene({
+    ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
+    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
+  });
+}
+
 // Where one steps back to: towards the spot from which the hill with the road was painted, or else straight back to where one came from.
 const BACK = 2.4; // metres
 function awayFrom(project, { you, background }) {
