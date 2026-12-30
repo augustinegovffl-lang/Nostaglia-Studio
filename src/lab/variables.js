@@ -21,6 +21,7 @@ import { whyNotGuide } from '../guide.js';
 import { CAMERAS } from '../../public/composite/moves.js';
 import { PACE } from '../../public/composite/drive.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { restsAt } from '../../public/composite/stories.js';
 import { SAID } from '../../public/review-words.js';
 
 const AS_IT_IS = { label: 'As it is', change: {} };
@@ -82,7 +83,9 @@ function changeDoes(project, scene, edit, { first = false } = {}) { // first: th
   const you = structuredClone(scene.composite.you);
   edit(you, before);
   const after = planFor(project, { ...scene.composite, you }).you;
-  const longer = after.seconds - before.seconds;
+  // Where the head was at rest at the end it is at rest in every version. Somebody who walks faster has less time to look up again, and would stop at once.
+  const turnsOn = (composite) => { const c = cleanScene(composite); return restsAt(project, c) - planOf(project, c).you.seconds; };
+  const longer = after.seconds - before.seconds + (turnsOn(scene.composite) ? 0 : turnsOn({ ...scene.composite, you }));
   const seconds = round(Math.max(1, scene.composite.seconds + longer), 100);
   const to = first ? (t) => (t ? round(Math.max(0, t + longer), 100) : 0) : timesFrom(before, after);
   // In one scene of a film the one after it may be there already. That one stays as it is, so wind and breath have to be where they are at its beginning.

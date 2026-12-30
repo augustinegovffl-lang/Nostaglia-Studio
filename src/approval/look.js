@@ -107,6 +107,14 @@ export const isVersion = (project) => project.from === 'lab' && project.approval
 const isFilmed = (project, scene) => { const key = drawnKey(project, scene); return !!project.media?.[scene.id]?.clips.some((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file))); };
 export const hasYes = (project, scene) => { const look = looksOf(project)[scene.id]; return (look?.said === 'yes' && isCovered(look, project, scene)) || isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene) || onlyGoesOn(project, scene); };
 export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s));
+// The app has worked out once more where a scene begins, because a newer version of it moves the viewer a little otherwise, see src/composite/begins.js. Nobody can
+// see that, and everybody in it looks as before. So what somebody has said about it still counts.
+export function staysSaid(project, scene, change) {
+  const look = looksOf(project)[scene.id];
+  const holds = isCovered(look, project, scene);
+  change();
+  if (holds) Object.assign(look, { key: lookKey(project, scene), parts: partsOf(project, scene) });
+}
 // The picture that fits the scene as it is now, whatever was said about it. Null when there is none.
 export function currentLook(project, scene) {
   const look = looksOf(project)[scene.id];

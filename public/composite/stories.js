@@ -5,7 +5,7 @@
 // page they can be changed like those of any other scene. Only numbers, no page and no server.
 import { RAD } from './moves.js';
 import { onwardFrom } from './onward.js';
-import { cleanScene, planOf } from './plan.js';
+import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
 import { endsOf, youOf } from './you.js';
 
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
@@ -83,6 +83,11 @@ function turnsFor(plan) {
   let more = 0;
   while (more < 1 && turns(plan.you.seconds + more) > CALM) more = Math.round((more + 0.05) * 100) / 100;
   return more;
+}
+// The second at which a scene can end: everything in it has happened, and the head is at rest. In a scene that ends sooner the head stops at once instead.
+export function restsAt(project, composite) {
+  const { seconds } = planOf(project, composite).you;
+  return seconds + turnsFor(planOf(project, { ...composite, seconds: Math.min(MOST_SECONDS, seconds + 2) }));
 }
 // ---------- When an earlier scene was changed afterwards ----------
 const apart = (a, b, keys, most) => keys.some((k) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) > most);

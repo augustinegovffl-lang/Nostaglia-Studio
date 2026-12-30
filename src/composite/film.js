@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { viewKey } from '../../public/composite/nearer.js';
+import { onwardFrom } from '../../public/composite/onward.js';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { cutByMarks } from '../cut-out.js';
 import { drawClip } from '../draw.js';
@@ -196,7 +197,13 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
 
 // Every finished film of a scene is a version of its clip, with everything that it was made with, so nothing that was made before is written
 // over and every one can be brought back.
-export const madeWith = (project, scene) => ({ way: 'manual', settings: structuredClone(cleanScene(scene.composite)), kit: Object.fromEntries(filesOf(project, cleanScene(scene.composite)).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }])) });
+// ended: where the viewer stands and looks at its end. A newer version may work that out a little otherwise, and the next scene has to begin where this clip ends.
+const endOf = (project, c) => (c.camera.kind === 'you' ? onwardFrom(project, c).you?.start : undefined);
+export const madeWith = (project, scene) => {
+  const c = cleanScene(scene.composite);
+  const kit = Object.fromEntries(filesOf(project, c).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }]));
+  return { way: 'manual', settings: structuredClone(c), kit, ended: endOf(project, c) };
+};
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
 }
