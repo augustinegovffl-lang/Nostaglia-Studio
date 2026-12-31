@@ -103,5 +103,6 @@ export function playSign(film) {
   const sign = el('button', { type: 'button', class: 'play-sign', title: 'Play it', 'aria-label': 'Play it', onclick: () => film.play().catch(() => {}) });
   film.addEventListener('play', () => { sign.hidden = true; film.controls = true; });
   film.addEventListener('ended', () => { sign.hidden = false; });
+  film.addEventListener('click', () => { if (!film.controls) sign.click(); }); // anywhere in the picture. With its bar the browser does that by itself
   film.after(sign);
 }

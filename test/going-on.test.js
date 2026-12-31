@@ -254,7 +254,8 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
     const shows = [now()];
     for (const w of [ways[1], ways[0]]) { w.click(); shows.push(now()); }
     const middle = (r) => [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
-    return { all: f.top >= body.top && f.bottom <= body.bottom, height: Math.round(f.height), shape: Math.round((f.width / f.height) * 100) / 100, middles: [middle(f), middle(s)], low: s.top > f.top + f.height * 0.6 && s.bottom < f.bottom - 44, bars, played, signs, ways: ways.map((w) => w.textContent), shows, bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent) };
+    const clicks = [false, true].map((bar) => { film.controls = bar; const before = played; film.click(); return played - before; }); // into the picture itself
+    return { clicks, all: f.top >= body.top && f.bottom <= body.bottom, height: Math.round(f.height), shape: Math.round((f.width / f.height) * 100) / 100, middles: [middle(f), middle(s)], low: s.top > f.top + f.height * 0.6 && s.bottom < f.bottom - 44, bars, played, signs, ways: ways.map((w) => w.textContent), shows, bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent) };
   });
   assert.equal(seen.all, true, 'nothing of it lies below the edge of the window');
   assert.ok(seen.height > 330, `it is as large as there is room for, ${seen.height} points`);
@@ -262,7 +263,8 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.equal(seen.middles[0][0], seen.middles[1][0], 'the sign stands in the middle from left to right');
   assert.equal(seen.low, true, 'and low in the picture, so it never lies on the face that the question is about');
   assert.deepEqual(seen.bars, [false, true], "the browser's own bar, with a second sign in some of them, comes with the first play");
-  assert.deepEqual([seen.played, seen.signs], [3, [true, false, true]], 'gone while it plays, and there again when it is over');
+  assert.deepEqual([seen.played - 1, seen.signs], [3, [true, false, true]], 'gone while it plays, and there again when it is over');
+  assert.deepEqual(seen.clicks, [1, 0], 'a click into the picture plays it too, and with its bar the browser does that itself');
   assert.deepEqual([seen.ways, seen.shows], [['Only this scene', 'Your film up to here, 10 seconds'], [['none.mp4', true, false], ['up-to-here.mp4', false, true], ['none.mp4', true, false]]]);
   assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
   // In a window that stands beside another app it is smaller, but still beside the question.
