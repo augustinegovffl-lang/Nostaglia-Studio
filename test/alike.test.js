@@ -11,7 +11,7 @@ import { noBrowser, ownLibrary } from './own-library.js';
 const { dir, ok, over, add, painted } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
 const { measure, readNumbers } = await import('../src/sight/index.js');
-const { isOf, looksIn, looksThen, readAlike, wrongIn } = await import('../src/sight/alike.js');
+const { isOf, looksIn, looksThen, readAlike, saying, wrongIn } = await import('../src/sight/alike.js');
 const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
 const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
@@ -64,6 +64,17 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   assert.match(part.text, /^At 0\.5 seconds the upper part of Pip looks different from your picture, or something stands in front of it\.$/);
   assert.equal(readAlike(seen([wrong.unsure, wrong.unsure])).state, 'unsure');
   assert.match(readAlike(seen([wrong.unsure, wrong.unsure])).text, /too small, too little or too dark/);
+});
+test('Whoever sits in a vehicle gets a sentence of their own only when it says something that the one about the picture of both does not', () => {
+  const small = { size: 40 };
+  const said = (...all) => saying(all.map((a) => ({ a, r: readAlike(a) }))).map(({ a }) => a.name);
+  const both = (list) => seen(list, { asset: 'both', name: 'Pip in the cart' });
+  const pip = (list) => seen(list, { aboard: 'both' });
+  assert.deepEqual(said(both([{}, {}]), pip([small, small])), ['Pip in the cart'], 'Pip is too small to be compared alone, and looks like the picture together with the cart');
+  assert.deepEqual(said(both([small, small]), pip([small, small])), ['Pip in the cart'], 'one thing that nobody can tell is said once');
+  assert.deepEqual(said(both([{}, {}]), pip([small, {}, {}])), ['Pip in the cart', 'Pip'], 'from close by Pip was compared alone');
+  assert.deepEqual(said(pip([small, small])), ['Pip'], 'the picture of both was not seen here at all');
+  assert.deepEqual(said(both([{}, {}]), seen([small, small], { asset: 'can', name: 'The can' })), ['Pip in the cart', 'The can'], 'a can stands for itself');
 });
 
 test('In a clip of the video AI somebody may move, so only what lasts and cannot be a movement counts against it', () => {
