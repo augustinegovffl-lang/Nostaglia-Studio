@@ -460,10 +460,14 @@ function answerPictures(job, yes, words) {
   saveProject(project);
   answered(project, { rests });
 }
+// What somebody was asked about is another one now, because they have changed it themselves, so there is nothing left to answer. The job rests until they go on with
+// it, or until they have answered about what was drawn instead.
+const OVER = 'You changed it while it waited for your yes. When it goes on, it is drawn again first.';
+export const asksNoMore = (id) => edit('jobs', id, { state: 'paused', note: OVER });
 // Somebody has answered on the page of the video. After the last answer the job goes on where it was, and first draws what they wanted to be different.
 // rests: they want to change something in the video themselves. Then the job waits until they say that it goes on. Gives whether there is such a job.
 export function answered(project, { rests = false } = {}) {
-  const job = isThere() && one("SELECT * FROM jobs WHERE project = ? AND state = 'asking'", project.id);
+  const job = isThere() && (one("SELECT * FROM jobs WHERE project = ? AND state = 'asking'", project.id) ?? one("SELECT * FROM jobs WHERE project = ? AND state = 'paused' AND note = ?", project.id, OVER));
   if (!job || !kinds[job.kind]?.steps.some((s) => s.id === job.step && !s.asks)) return false;
   if (rests || (!asksOf(project).length && project.scenes.some((s) => ['no', 'change'].includes(project.approval?.looks?.[s.id]?.said)))) {
     edit('jobs', job.id, { state: 'paused', note: 'You wanted something else in it. Change it in the video, then press "Go on".' });

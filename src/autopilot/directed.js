@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { whatIsNext } from '../../public/composite/stories.js';
 import { whatIsBetter } from '../../public/older.js';
+import { asksOf } from '../approval/index.js';
 import { olderIn } from '../composite/film.js';
 import { stepsOf } from '../composite/steps.js';
 import { putNext } from '../composite/next.js';
@@ -27,7 +28,7 @@ import * as store from '../storage.js';
 import { all, edit, isThere, note, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
-import { addJob, answer, asksAnew, goOn, jobFirst, minute, register, stopJob, whyItWaits } from './engine.js';
+import { addJob, answer, asksAnew, asksNoMore, goOn, jobFirst, minute, register, stopJob, whyItWaits } from './engine.js';
 import { chooseVoice, linesOf, saysAgain, saysNothing } from './lines.js';
 import { MAKING, projectOf } from './making.js';
 
@@ -386,11 +387,13 @@ async function haveFilmed(project, which) {
   if (why) throw fail(why, 409);
   return scenes.map((s) => begin(project, { scene: s.id, n: numberOf(project, s.id), does: 'film' }))[0];
 }
-// Somebody has said yes to a scene somewhere else, in its review or on the page of the film. Then nobody has to be asked for it again.
+// Somebody has said yes to a scene somewhere else, in its review or on the page of the film, or has changed it instead of answering. Then nobody has to be asked for it again.
 export function answeredElsewhere() {
   if (!isThere()) return;
-  for (const { id, project, wants } of all("SELECT id, project, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'")) {
+  for (const { id, project, step, wants } of all("SELECT id, project, step, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'")) {
     const video = store.getProject(project ?? '');
+    // Before it is made, it can only wait for a yes to its first picture. Whoever changes the scene meanwhile has made that picture an old one.
+    if (step === 'film') { if (video && !asksOf(video).length) asksNoMore(id); continue; }
     const scene = video?.scenes.find((s) => s.id === wants.scene);
     const seen = one("SELECT gave FROM steps WHERE job = ? AND name = 'look'", id)?.gave?.file;
     if (scene && seen && stateOf(video, scene).state === 'kept' && currentClip(video, scene)?.file === seen) answer(id, { yes: true });
