@@ -121,7 +121,8 @@ export function staysAsItIs(project, scene) {
   const { state, files } = stateOf(project, scene);
   return state === 'kept' && !!files.clip;
 }
-export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s) || staysAsItIs(project, s));
+// For the versions of the AI Lab, see copyOf in src/lab/copies.js. All of them are drawn anew, a finished scene too, so what has become another one since then is shown first.
+export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s));
 // The app has worked out once more where a scene begins, because a newer version of it moves the viewer a little otherwise, see src/composite/begins.js. Nobody can
 // see that, and everybody in it looks as before. So what somebody has said about it still counts.
 export function staysSaid(project, scene, change) {

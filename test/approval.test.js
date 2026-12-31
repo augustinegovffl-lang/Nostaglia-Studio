@@ -9,16 +9,18 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, comfy, call, ok, painted, add } = await ownLibrary(test);
 const { asksOf, whatGoesIn } = await import('../src/approval/index.js');
-const { currentLook, hasYes, keepLook, lookKey, momentsOf, oddIn, partsOf, whyAgain } = await import('../src/approval/look.js');
+const { currentLook, hasYes, isVersion, keepLook, lookKey, momentsOf, oddIn, partsOf, whyAgain } = await import('../src/approval/look.js');
 const { piecesOfFiles } = await import('../src/approval/pieces.js');
 const { eyesAtTime, seedOf } = await import('../public/composite/eyes.js');
 const { planOf } = await import('../public/composite/plan.js');
 const { drawnKey } = await import('../src/composite/film.js');
 const { stepsOf } = await import('../src/composite/steps.js');
+const { copyOf } = await import('../src/lab/copies.js');
+const { oneScene } = await import('../src/lab/film.js');
 const { needProfile } = await import('../src/library.js');
 const { currentClip } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
-const { getProject, saveProject } = await import('../src/storage.js');
+const { deleteProject, getProject, saveProject } = await import('../src/storage.js');
 const DATA = process.env.NOSTALGIA_DATA_DIR;
 const who = await add('elias', 'fern', 'lamp', 'hill', 'robin');
 
@@ -402,7 +404,7 @@ test('in a film with a plan, a scene that only goes on from one with a yes isn\'
     const file = `clip-${n}.mp4`;
     fs.mkdirSync(mediaDir(id), { recursive: true });
     fs.writeFileSync(path.join(mediaDir(id), file), 'made');
-    addVersion(p, scene.id, 'clip', { key: compositeKey(p, scene), drawn: drawnKey(p, scene), file, seconds: 4 });
+    addVersion(p, scene.id, 'clip', { key: compositeKey(p, scene), drawn: drawnKey(p, scene), file, seconds: 4, settings: structuredClone(scene.composite) });
     say(p, scene, { state: 'kept' });
   };
   const asks = (n, edit = () => {}) => { const q = structuredClone(p); const scene = q.scenes[n - 1]; edit(scene.composite.things, scene, q); return !hasYes(q, scene); };
@@ -459,6 +461,9 @@ test('in a film with a plan, a scene that only goes on from one with a yes isn\'
   const now = () => getProject(id);
   const files = () => now().scenes.map((s) => currentClip(now(), s)?.file ?? null);
   assert.deepEqual([files(), stepsOf(now()).opening], [['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4', null], true]);
+  // The versions of the AI Lab are drawn anew, a finished scene too. So they are shown with the new pupils before that, and nobody is asked as long as nothing is new.
+  const needsNoYes = (film) => { const copy = copyOf(oneScene(film, film.scenes[1].id), { title: 'A version' }); deleteProject(copy.id); return isVersion(copy); };
+  assert.deepEqual([needsNoYes(p), needsNoYes(now())], [true, false]);
   await runFor(id, { kind: 'pictures' });
   assert.deepEqual([asksOf(now()).map((a) => a.name), files().slice(0, 3)], [['Scene 4'], ['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4']]);
   await sayYes(id);
