@@ -403,6 +403,28 @@ export class Viewer {
     return m;
   }
 
+  // Where the body stands in a moment, which way it looks, and how it holds itself.
+  standing({ walk, look, ground, crouch = 0, lean = 0 }) {
+    const [cos, sin] = [Math.cos(walk.turn), Math.sin(walk.turn)];
+    const [side, front] = [V(cos, 0, sin), V(sin, 0, -cos)];
+    // The hips follow the ground slowly, not every stone.
+    const land = (ground(walk.x, walk.z) * 2 + ground(walk.x + front.x * 0.4, walk.z + front.z * 0.4) + ground(walk.x - front.x * 0.4, walk.z - front.z * 0.4)) / 4;
+    const posture = postureOf({ walk, look, crouch, lean, land, size: this.size });
+    return { side, front, posture, trunk: new THREE.Matrix4().makeBasis(side, V(0, 1, 0), front.clone().negate()).setPosition(...posture.middle) };
+  }
+
+  // A leg, from the hip over the knee to the ankle.
+  leg(name, { walk, ground, side, front, trunk }) {
+    const [s, out] = [this.size, name === 'right' ? 1 : -1];
+    const foot = this.shoes[name].set(name === 'right' ? walk.right : walk.left, ground);
+    const top = V(out * 0.088 * s, (BODY.hip - 0.02) * s, 0.01).applyMatrix4(trunk);
+    const { joint, end } = between(top, foot.ankle, THIGH * s, SHIN * s, front.clone().addScaledVector(side, out * 0.12));
+    return { top, joint, end, foot };
+  }
+
+  // Where both legs are in a moment, without drawing it. The shoes are moved for it, so it is asked before set(), which puts them where they belong.
+  legsIn(state) { const it = { ...state, ...this.standing(state) }; return { right: this.leg('right', it), left: this.leg('left', it) }; }
+
   // Where a hand holds what it holds, in the world.
   fist(name) {
     const out = name === 'right' ? 1 : -1;
@@ -416,14 +438,8 @@ export class Viewer {
   // crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
   set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, aside = {}, crouch = 0, lean = 0 }) {
     const s = this.size;
-    const cos = Math.cos(walk.turn);
-    const sin = Math.sin(walk.turn);
-    const side = V(cos, 0, sin);
-    const front = V(sin, 0, -cos);
-    // The hips follow the ground slowly, not every stone.
-    const land = (ground(walk.x, walk.z) * 2 + ground(walk.x + front.x * 0.4, walk.z + front.z * 0.4) + ground(walk.x - front.x * 0.4, walk.z - front.z * 0.4)) / 4;
-    const { middle, bow, eye, yaw, pitch, roll } = postureOf({ walk, look, crouch, lean, land, size: s });
-    const trunk = new THREE.Matrix4().makeBasis(side, V(0, 1, 0), front.clone().negate()).setPosition(...middle);
+    const { side, front, trunk, posture } = this.standing({ walk, look, ground, crouch, lean });
+    const { bow, eye, yaw, pitch, roll } = posture;
     const body = trunk
       .clone()
       .multiply(new THREE.Matrix4().makeTranslation(0, BODY.hip * s, 0))
@@ -518,12 +534,9 @@ export class Viewer {
       this.hands[name].pose(pose);
       this.wrists[name] = end;
 
-      // The leg: from the hip to the ankle.
-      const foot = this.shoes[name].set(name === 'right' ? walk.right : walk.left, ground);
-      const hip = V(out * 0.088 * s, (BODY.hip - 0.02) * s, 0.01).applyMatrix4(trunk);
-      const knee = between(hip, foot.ankle, THIGH * s, SHIN * s, front.clone().addScaledVector(side, out * 0.12));
+      const { top, joint: knee, end: ankle, foot } = this.leg(name, { walk, ground, side, front, trunk });
       const toes = front.clone().multiplyScalar(0.6).addScaledVector(foot.front, 0.4);
-      this.legs[name].set(hip, knee.joint, knee.end, toes);
+      this.legs[name].set(top, knee, ankle, toes);
     }
     return { eye: this.eye, gaze: this.gaze };
   }

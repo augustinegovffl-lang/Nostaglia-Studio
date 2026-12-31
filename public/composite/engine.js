@@ -1200,7 +1200,7 @@ export async function createComposition(canvas, { width, height, clear = false }
 
     // The viewer's own body first: what a hand holds is where the hand is.
     const self = isYou(plan) && figures?.body ? youOf(plan).body(t) : null;
-    if (self) figures.body.set(self, youOf(plan).you);
+    if (self) figures.body.set(self, youOf(plan).you, { at: youOf(plan).body, from: 0, to: plan.seconds });
     // And then every 3D figure that was given something.
     if (figures) for (const x of plan.things) if (figures.of(x.id) && Object.keys(takesAt(plan, x.id, t)).length) figures.stand(x, whereOf(plan, x, t), t, plan, e);
     // The same for a flat picture with joints. Its card has to know how it is turned before.
