@@ -126,6 +126,37 @@ test('no part of a painted hand is redder than skin gets in that light', async (
   }
 });
 
+// The picture of the skin is in two pieces, the back of the hand and its inside. They meet along the sides of the fingers, and in a large picture one saw a line there.
+test('there is no line along the fingers where the two pieces of a painted skin meet', async () => {
+  const { geometry } = (await hands()).right.mesh;
+  const { position, uv } = geometry.attributes;
+  const size = 768;
+  const spot = (i) => [uv.getX(i) * size, uv.getY(i) * size];
+  const place = (i) => [position.getX(i), position.getY(i), position.getZ(i)].map((v) => Math.round(v * 1e5)).join(' ');
+  // Every edge of a triangle, with the triangles on both of its sides. Where their corners are at two spots of the picture, two pieces of it meet.
+  const edges = new Map();
+  for (let n = 0; n < geometry.index.count; n += 3) {
+    const corners = [0, 1, 2].map((k) => geometry.index.getX(n + k));
+    for (let k = 0; k < 3; k += 1) {
+      const ends = [corners[k], corners[(k + 1) % 3]].sort((a, b) => (place(a) < place(b) ? -1 : 1));
+      const key = ends.map(place).join(' / ');
+      edges.set(key, [...(edges.get(key) ?? []), [...ends, corners[(k + 2) % 3]]]);
+    }
+  }
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // A little inside of the piece, beside the middle of the edge.
+  const beside = ([a, b, c]) => { const [p, q, r] = [a, b, c].map(spot); const m = p.map((v, i) => (v + q[i]) / 2); const [ex, ey] = q.map((v, i) => (v - p[i]) / (apart(p, q) || 1)); const [x, y] = r.map((v, i) => v - m[i]); const k = x * ex + y * ey; const w = [x - k * ex, y - k * ey]; const long = Math.hypot(...w) || 1; return m.map((v, i) => v + (w[i] / long) * 2); };
+  const seam = [...edges.values()].filter((l) => l.length === 2 && apart(spot(l[0][0]), spot(l[1][0])) > 4 && apart(spot(l[0][1]), spot(l[1][1])) > 4).map((l) => l.map(beside));
+  assert.ok(seam.length > 200, `${seam.length} edges`);
+  for (const { name } of looks) {
+    const p = spawnSync(FF, ['-v', 'error', '-i', path.join(REAL, `${name}.webp`), '-vf', `scale=${size}:${size}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout;
+    const at = ([x, y]) => [0, 1, 2].map((c) => p[(Math.floor(y) * size + Math.floor(x)) * 3 + c]);
+    const steps = seam.map(([a, b]) => { const [u, v] = [at(a), at(b)]; return Math.max(...u.map((x, c) => Math.abs(x - v[c]))); }).sort((a, b) => a - b);
+    const [half, most] = [0.5, 0.9].map((k) => steps[Math.floor(k * steps.length)]);
+    assert.ok(half < 4.5 && most < 11, `${name}: a step of ${half} of 255 in the middle, and one in ten is over ${most}`);
+  }
+});
+
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 
