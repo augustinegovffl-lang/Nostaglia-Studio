@@ -20,11 +20,13 @@
     <button id="script-open" class="quiet">Check a script</button>
     <button id="record-open" class="quiet">What worked</button>
     <button id="tests-open" class="quiet">Tests</button>
+    <button id="update-open" class="quiet" title="Gets the newest version of this app">Update</button>
     <button id="quit" class="quiet">Quit</button>
   </header>
 
   <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
   <p id="updated" class="banner" hidden>Nostalgia Studio was updated. <button class="text" id="load-new">Load the new version</button></p>
+  <p id="newest" class="banner" role="status" hidden></p>
   <p id="missing" class="banner bad" hidden></p>
 
   <dialog id="pilot" class="card" aria-label="Nostalgia Autopilot"></dialog>
@@ -36,6 +38,7 @@
   <dialog id="script" class="card"></dialog>
   <dialog id="record" class="card"></dialog>
   <dialog id="tests" class="card"></dialog>
+  <dialog id="update" class="card" aria-label="The newest version of this app"></dialog>
   <dialog id="shelf" class="card" aria-label="My characters and things"></dialog>
   <dialog id="meet" class="card" aria-label="First-person meeting"></dialog>
 
