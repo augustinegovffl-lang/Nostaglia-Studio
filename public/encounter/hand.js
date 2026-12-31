@@ -253,8 +253,8 @@ export const HANDS = {
   walking: { index: [6, 17, 9], middle: [14, 25, 14], ring: [21, 32, 18], pinky: [26, 34, 19], thumb: [15, -20, 6, 6], spread: 2 },
   // open, before it takes something
   open: { index: [4, 14, 8], middle: [6, 14, 8], ring: [8, 16, 8], pinky: [8, 18, 10], thumb: [-8, 22, 6, 4], spread: 8 },
-  // around a handle as thick as a finger
-  grip: { index: [58, 78, 38], middle: [62, 82, 40], ring: [64, 82, 40], pinky: [64, 78, 38], thumb: [30, 4, 34, 36], spread: 0 },
+  // around a handle as thick as a finger, with the thumb over the ends of the first two fingers
+  grip: { index: [55, 90, 45], middle: [64, 92, 48], ring: [70, 92, 48], pinky: [74, 88, 46], thumb: [39, 40, 38, 48], spread: 0 },
   // four fingers behind something flat, to pull at it
   hook: { index: [30, 82, 46], middle: [32, 86, 48], ring: [36, 84, 46], pinky: [40, 78, 42], thumb: [8, 10, 14, 18], spread: 1 },
   // a finger that turns or presses something, the thumb against it
@@ -357,7 +357,8 @@ export class Hand {
 
   // The hand of the model ends two centimetres behind the wrist. Here its skin goes on into the sleeve and bends on its way there, so nobody sees where the
   // hand ends when the wrist is bent and the sleeve slides back. The colours are those of the hand right before, as in a mirror.
-  withArm() {
+  // room: [x, y, wide, high], a free part of the hand's own picture that shows this skin too. Then it has no colours of its own.
+  withArm({ room = null } = {}) {
     const { geometry: g, material } = this.mesh;
     const [p, uv, index, joint, share] = [g.attributes.position, g.attributes.uv, g.index, g.attributes.skinIndex, g.attributes.skinWeight];
     const middle = new THREE.Vector3().setFromMatrixPosition(this.centre).negate(); // the wrist, in the space of the model
@@ -418,22 +419,28 @@ export class Hand {
       if (in_) [[0, 'X', middle.x], [1, 'Z', middle.z]].forEach(([k, axis, from]) => { const v = p[`get${axis}`](i) - from; p[`set${axis}`](i, from + v + (end.at[k] - v) * in_); });
     }
     const rings = [-0.006, -0.002, 0.002, 0.006, 0.01, 0.015, 0.021, 0.028, 0.036, 0.046, 0.058, 0.072, 0.09, 0.11];
-    const [spots, colours, faces, joints, shares] = [[], [], [], [], []];
-    const colouring = rings.map((y) => outline(Math.max(-0.045, Math.min(LAST, 2 * LAST - y))).spots.map((s) => colourAt(s.uv)));
+    const [spots, colours, faces, joints, shares, places, mirror] = [[], [], [], [], [], [], []];
+    const W = AROUND + (room ? 1 : 0); // with a picture the last point of a ring lies where the first one is, or the picture couldn't go all the way around
+    const back = room && this.side === 'left'; // a left arm goes around the other way, so that it has the picture of the right one as in a mirror
+    const outlines = rings.map((y) => outline(Math.max(-0.045, Math.min(LAST, 2 * LAST - y))));
+    const colouring = outlines.map((o) => o.spots.map((s) => colourAt(s.uv)));
     rings.forEach((y, j) => {
       const u = smooth(LAST, 0.11, y);
       const inside = [0.95, 0.975, 0.993][j] ?? 1.003;
-      for (let n = 0; n < AROUND; n += 1) {
+      for (let k = 0; k < W; k += 1) {
+        const n = (back ? AROUND * 1.5 - k : k) % AROUND;
         const [c, s] = [Math.cos((n / AROUND) * 2 * Math.PI), Math.sin((n / AROUND) * 2 * Math.PI)];
         const arm = 1 / Math.hypot(c / 0.026, s / 0.032);
         const far = (end.spots[n].far * (1 - u) + arm * u) * inside;
+        if (room) { places.push(room[0] + (k / AROUND) * room[2], room[1] + ((y - rings[0]) / (rings.at(-1) - rings[0])) * room[3]); mirror.push(...outlines[j].spots[n].uv); }
         spots.push(middle.x + end.at[0] * (1 - u) + c * far, middle.y + y, middle.z + end.at[1] * (1 - u) + s * far);
         // Softly, over the neighbours: a line or a hair of the hand doesn't go on along the arm.
         const near = [-2, -1, 0, 1, 2].flatMap((dn) => [-1, 0, 1].map((dj) => colouring[Math.min(rings.length - 1, Math.max(0, j + dj))][(n + dn + AROUND) % AROUND]));
         colours.push(...['r', 'g', 'b'].map((k) => near.reduce((sum, x) => sum + x[k], 0) / near.length));
         joints.push(this.index.wrist, this.bones.length - 1, 0, 0);
         shares.push(1 - goes(y), goes(y), 0, 0);
-        if (j) { const [a, b, d, e] = [(j - 1) * AROUND + n, (j - 1) * AROUND + ((n + 1) % AROUND), j * AROUND + n, j * AROUND + ((n + 1) % AROUND)]; faces.push(a, d, b, b, d, e); }
+        const next = room ? k + 1 : (n + 1) % AROUND;
+        if (j && next < W) { const [a, b, d, e] = [(j - 1) * W + k, (j - 1) * W + next, j * W + k, j * W + next]; faces.push(...(back ? [a, b, d, b, e, d] : [a, d, b, b, d, e])); }
       }
     });
     const skin = new THREE.BufferGeometry();
@@ -441,9 +448,20 @@ export class Hand {
     skin.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
     skin.setIndex(faces);
     skin.computeVertexNormals();
-    const like = Object.assign(material.clone(), { map: null, bumpMap: null, vertexColors: true });
+    if (room) {
+      const { normal } = skin.attributes;
+      for (let j = 0; j < rings.length; j += 1) {
+        const [a, b] = [j * W, j * W + AROUND];
+        const v = new THREE.Vector3().fromBufferAttribute(normal, a).add(new THREE.Vector3().fromBufferAttribute(normal, b)).normalize();
+        for (const i of [a, b]) normal.setXYZ(i, v.x, v.y, v.z);
+      }
+      skin.setAttribute('uv', new THREE.Float32BufferAttribute(places, 2));
+      skin.setAttribute('mirror', new THREE.Float32BufferAttribute(mirror, 2)); // where the hand has the skin that it is like
+    }
+    const like = room ? material : Object.assign(material.clone(), { map: null, bumpMap: null, vertexColors: true });
     const mesh = Object.assign(new THREE.SkinnedMesh(skin, like), { frustumCulled: false, castShadow: true, receiveShadow: true });
     this.object.add(mesh);
+    this.armSkin = mesh;
     const skeleton = new THREE.Skeleton(this.bones, [...this.joints.map((j) => j.away), this.centre.clone()]);
     for (const x of [this.mesh, mesh]) x.bind(skeleton, new THREE.Matrix4());
     this.along([0, 1, 0]);

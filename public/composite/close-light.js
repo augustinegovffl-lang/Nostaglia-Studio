@@ -46,8 +46,9 @@ const usual = () => ({
 });
 
 // kind: what it is, because every kind is a program of its own. deep: how fast it gets dark in between for red, green and blue. Skin lets red light through.
-// cool: how much of the colour of the evening the side away from the sun keeps (1: all of it), and how bright it is. Skin never looks grey.
-export function closeLight(materials, kind, { deep = [1, 1, 1], cool = [0.5, 0.78] } = {}) {
+// warm, cool: how much of the colour of the evening the side towards the sun shows (1: all of it), and the side away from it, and how bright they are. Skin never
+// looks grey. A camera is set to the light of the evening, so in a photograph cloth keeps more of its own colour than paint would that is lit by a computer.
+export function closeLight(materials, kind, { deep = [1, 1, 1], warm = [1.05, 1.75], cool = [0.5, 0.78] } = {}) {
   const u = usual();
   u.bDeep.value.set(...deep);
   for (const material of materials) {
@@ -72,7 +73,7 @@ export function closeLight(materials, kind, { deep = [1, 1, 1], cool = [0.5, 0.7
         const l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
         to.set(...c.map((v, i) => (((v / l) * level) / [all.x, all.y, all.z][i]) * much));
       };
-      colour(1.05, 1.75, u.bWarm.value);
+      colour(...warm, u.bWarm.value);
       colour(...cool, u.bCool.value);
       u.bSun.value.set(towards.x, Math.max(0.3, towards.y), towards.z).normalize(); // the sky glows around a low sun, and higher up as well
     },
