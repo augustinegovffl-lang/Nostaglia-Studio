@@ -10,7 +10,7 @@ const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, shareOut, whatIsNext } =
 const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { lensOf, turnOf, viewKey } = await import('../public/composite/nearer.js');
-const { cornersAt } = await import('../public/composite/seen.js');
+const { cornersAt, pointsAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { facingAt, focal, RAD, thingAt, turned } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
@@ -161,6 +161,19 @@ test('wherever the vehicle and the can stand, the head never flies around, and n
       const wrong = checkPlan(plan).found.filter((f) => ['collision', 'through you', 'impossible', 'cut off'].includes(f.kind));
       assert.deepEqual(wrong.map((f) => f.text), [], `${rover}: scene ${i + 1}`);
     }
+  }
+});
+
+test('while the viewer begins to step back their body turns, and their eyes stay on the face that they are on', () => {
+  // Before, the eyes went along with the body for a moment and came back: the face slipped aside by up to a seventh of the picture right where one scene goes over into the next.
+  for (const [side, far] of [[-0.1, 9.3], [-1.8, 7], [1.5, 11]]) {
+    const project = opening();
+    project.scenes[0].composite.things[0].keys = [{ t: 0, side, far }];
+    const plan = plansOf(whole(project))[5];
+    assert.equal(plan.you.does[0].what, 'back');
+    const face = Array.from({ length: 28 }, (_, i) => pointsAt(plan, plan.things[0], i / 30, [[0.45, 0.3]])[0].x);
+    const by = Math.max(...face) - Math.min(...face);
+    assert.ok(by < 0.03, `${side}, ${far}: the face goes aside by ${by.toFixed(3)} of the picture`);
   }
 });
 

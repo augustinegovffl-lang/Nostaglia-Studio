@@ -110,6 +110,13 @@ test('Whoever opens the app finds their film there, and its button is the only b
   await comes('Next is the short test');
   assert.match(goingOn().picture, new RegExp(`^/files/${id}/media/`), 'their opening picture stands beside it');
   assert.equal(await page.run(async () => { await press('Go to the short test'); await until(() => document.querySelector('.move-test h2')); return document.querySelector('#move').open; }), true);
+  // Whoever opens that window without this button looks for their film there, too. So it comes first, and nothing below it is bright.
+  assert.deepEqual(await page.run(async () => {
+    document.querySelector('#move').close();
+    document.querySelector('#animate').click();
+    await until(() => document.querySelector('.move-library button'), 'the movements');
+    return [document.querySelector('#move h2').textContent, document.querySelectorAll('.move-ways .primary, .move-library .primary').length];
+  }), ['The short test of your film', 0]);
   await page.run(() => document.querySelector('#move').close());
 
   // With a yes to that one the scenes begin, and the button opens the one that is next.

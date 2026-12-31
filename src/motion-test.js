@@ -26,7 +26,7 @@ import { keepWorked } from './motions-worked.js';
 import { lookKey, staysSaid } from './approval/look.js';
 import { originalsOf } from './approval/pieces.js';
 import { approvedOpening, createRoadside, createShort, depthFilm, firstPicture, lookOf, ownFilm, placesIn, roughFilm, sceneOf, seenIn, SLOTS, wholeFilm } from './roadside.js';
-import { newerPlaces, usualAsset, withNewer } from './composite/film.js';
+import { GROUND, newerPlaces, usualAsset, withNewer } from './composite/film.js';
 import { bringInstead } from './composite/meeting.js';
 import { layScenes, putUnder } from './composite/sound.js';
 import { aboutThing, GAS_CAN, ownThing } from './composite/things.js';
@@ -162,7 +162,7 @@ export function describeMotionTest() {
     return {
       id, letter: v.letter, name: v.name, how: (t.short && SHORT[id]?.how) || v.how, scenes: v.scenes, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
       measured: made?.measured ?? null, size: made?.size ?? null, problems: [...(older ? [OLDER] : []), ...(made?.problems ?? [])], laid: made?.laid ?? null, motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: (t.short && SHORT[id]?.limits) || LIMITS[id], // what was measured is only told after somebody has said what they think
-      cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0, ...(v.drawn && { drawn: true }),
+      cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0, ...(v.drawn && { drawn: true, older: !!made?.film && (made.ground ?? 1) < GROUND }), // older: its ground still moved in the wind
     };
   });
   return {
@@ -333,7 +333,7 @@ async function drawVersion(project, { check, tell }) {
     const seen = await measure(raw).catch(() => null);
     check();
     fs.renameSync(raw, at(film));
-    change((t) => { t.versions[DRAWN] = { film, size: { width, height, fps }, problems: seen ? clipProblems(seen, { seconds: framesOf(t, project) / FPS }) : [], measured: { seconds, memory: null, swap: null, at: new Date().toISOString() } }; });
+    change((t) => { t.versions[DRAWN] = { film, ground: GROUND, size: { width, height, fps }, problems: seen ? clipProblems(seen, { seconds: framesOf(t, project) / FPS }) : [], measured: { seconds, memory: null, swap: null, at: new Date().toISOString() } }; });
   } finally { fs.rmSync(raw, { force: true }); }
 }
 // The wind, the door, the steps and whatever else is heard in this scene, as in every scene of a film.

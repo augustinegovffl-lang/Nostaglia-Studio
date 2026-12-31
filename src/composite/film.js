@@ -130,6 +130,10 @@ export function bringMore(project) {
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;
 
+// A place is a picture or a film. A 3D figure stands in one, and with a figure as its place a scene can't be shown at all.
+export function needPlace(who, asset) {
+  if (who.assets?.find((a) => a.id === asset)?.kind === 'model') throw fail(`"${who.name}" is a 3D figure. It can stand in a place, but a place needs a picture or a film.`);
+}
 // A new video with one scene in it. uses: [{ profile, asset }], asset can be left out. background: { profile, asset } from the library,
 // { place } for one that came with the app, { file, seconds } for a film on the disk, or { colour }.
 export async function createComposite({ title = 'My scene', uses = [], background = null, seconds = null } = {}) {
@@ -145,6 +149,7 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
     } else if (background?.profile) {
       const asset = background.asset ?? usualAsset(needProfile(background.profile))?.id;
       if (!asset) throw fail(`${needProfile(background.profile).name} has no picture or film yet.`);
+      needPlace(needProfile(background.profile), asset);
       const film = bringAsset(project, background.profile, asset);
       scene.background = { asset };
       if (film.seconds) scene.seconds = film.seconds;

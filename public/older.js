@@ -13,4 +13,6 @@ export function whatIsBetter(scenes) {
   const what = BETTER.filter(([id]) => old.some((s) => s.older.includes(id))).map(([, says]) => says).join(' ');
   return { n, says: `${what} ${n.length > 1 ? `Scenes ${inWords(n)} were` : `Scene ${n[0]} was`} made before that.`, button: `Make scene${n.length > 1 ? 's' : ''} ${inWords(n)} once more` };
 }
+// The short test of a film may be from before that, too. Nobody has to make it again: they have said yes to it, and their scenes are drawn with what is better.
+export const TEST_BEFORE = `${BETTER[0][1]} This test was made before that. Your film doesn't need a new one.`;
 export const STAYS = 'Everything else stays, and you see each scene before anything goes on. It costs nothing.';

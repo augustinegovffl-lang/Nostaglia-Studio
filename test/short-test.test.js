@@ -344,6 +344,11 @@ test('one button makes the short test, with the picture they have said yes to, a
   assert.ok(saidYes(kept));
   const then = await now();
   assert.deepEqual([then.saved.id, then.opening.taken, then.approved, then.opening.fuel.real], ['d', true, true, true]);
+  // One that an older version of the app has drawn, when the whole ground still moved in the wind, says so.
+  const written = JSON.parse(fs.readFileSync(path.join(folder, 'roadside.json'), 'utf8'));
+  delete written.versions.d.ground;
+  fs.writeFileSync(path.join(folder, 'roadside.json'), JSON.stringify(written));
+  assert.deepEqual([then.drawn.older, (await now()).drawn.older], [false, true]);
   assert.deepEqual((await ok('GET', `/api/projects/${film.id}`)).steps, { opening: true, movement: 'd', ready: true });
   // With their own can again: another test, and the one before stays to be looked at.
   await ok('POST', '/api/move/test', { what: 'prepare', opening: true, real: false });

@@ -156,7 +156,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
   let aside = [];
   let tab = 'all';
   let open = null; // { id, asset }: what is shown on the right
-  let choose = null; // { use, only }: a scene asks for one
+  let choose = null; // a scene asks for one, see open below
   let busy = null; // what is arriving
   let problems = [];
   let showing = null; // what draws the large preview, to be closed again
@@ -277,7 +277,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
         el('strong', { textContent: p.name }),
         el('small', { textContent: best ? [files.length > 1 ? count(files.length, 'file') : whatItIs(best), p.type !== 'place' && p.tall ? `${twoFor(p.tall)} m tall` : null].filter(Boolean).join(' · ') : `Only ${count(p.pictures.length, 'reference picture')} for the AI` }),
       ]),
-      choose && best ? el('button', { type: 'button', class: 'primary wide', textContent: choose.label, onclick: () => pickOne(p, files.length === 1 ? best : p.id === open?.id ? which() : best) }) : null,
+      choose && files.some((a) => !choose.not?.(a)) ? el('button', { type: 'button', class: 'primary wide', textContent: choose.label, onclick: () => pickOne(p, [p.id === open?.id ? which() : best, ...files].find((a) => a && !choose.not?.(a))) }) : null,
     ]);
     dropOn(node, (dropped) => { if (!busy) bring(dropped, { profile: p.id }); });
     return node;
@@ -505,7 +505,8 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
       ]),
       ...(wanted ? cutParts(p, wanted) : []),
       ...(wanted ? [
-        choose ? el('button', { type: 'button', class: 'primary big wide', textContent: choose.label, onclick: () => pickOne(p, wanted) })
+        choose?.not?.(wanted) ? el('p', { class: 'hint', textContent: choose.not(wanted) })
+          : choose ? el('button', { type: 'button', class: 'primary big wide', textContent: choose.label, onclick: () => pickOne(p, wanted) })
           : el('button', { type: 'button', class: 'primary big wide', textContent: p.type === 'place' ? 'Make a scene in this place' : 'Put it in a new scene', onclick: safely(async () => { dialog.close(); await newScene(p.type === 'place' ? { background: { profile: p.id, asset: wanted.id } } : { uses: [{ profile: p.id, asset: wanted.id }] }); }) }),
         p.type === 'place' ? null : tallField(p),
         ...settings(p, wanted),
@@ -553,7 +554,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
 
   return {
     reload,
-    // choice: { title, label, type, use({ profile, asset, name }) } when a scene asks for one of them
+    // choice: { title, label, type, use({ profile, asset, name }), not } when a scene asks for one of them. not(asset): why that one can't be it, or null.
     open: async ({ choice: wanted = null, type = null, id = null } = {}) => {
       choose = wanted;
       tab = type ?? 'all';
