@@ -10,9 +10,10 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
+const { behindDoor, BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
 const { fadesOf, filmProblems } = await import('../src/checks.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
+const { carAt } = await import('../public/composite/you.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
 const video = { id: 'dark', kit: {} };
@@ -64,6 +65,20 @@ test('on a measured way the first picture stays as somebody has seen it, and onl
   for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.08, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
 });
 
+test('whoever still sits behind the shut door of their car sees the evening in its window as it was', () => {
+  // They look at the handle, open the door, and look down again on their way out.
+  const plan = planOf(video, sceneOf([{ what: 'look', at: 'ahead', seconds: 0.6 }, { what: 'out' }, { what: 'look', at: 'feet', seconds: 2 }], 8, { you: { wait: 0, car: { side: 'right' }, does: [{ id: 'a', what: 'look', at: 'ahead', seconds: 0.6 }, { id: 'b', what: 'out' }, { id: 'c', what: 'look', at: 'feet', seconds: 2 }] } }));
+  const all = Array.from({ length: 80 }, (_, i) => ({ t: i / 10, open: carAt(plan, i / 10).open, shut: behindDoor(plan, i / 10), used: usedTo(plan, i / 10) }));
+  const [handle, outside] = [all.filter((x) => x.open === 0), all.filter((x) => x.open > 50)];
+  assert.ok(Math.max(...handle.map((x) => x.used)) > 0.7 && handle.every((x) => x.shut === 1), 'the look at the handle');
+  assert.ok(Math.max(...outside.map((x) => x.used)) > 0.7 && outside.every((x) => x.shut === 0), 'and the one at their own shoes in the grass');
+  all.forEach((x, i) => assert.ok(!i || (x.shut <= all[i - 1].shut && all[i - 1].shut - x.shut < 0.5), `at ${x.t} s`));
+  // While the door opens and they look at their feet, the land outside gets brighter as well, but no faster than eyes get used to the dark anyway.
+  const land = all.map((x) => x.used * (1 - x.shut)), fastest = (of) => Math.max(...of.map((v, i) => (i ? Math.abs(v - of[i - 1]) : 0)));
+  assert.ok(fastest(land) <= fastest(all.map((x) => x.used)) + 0.01, `${fastest(land).toFixed(2)} at once`);
+  assert.equal(behindDoor(planOf(video, sceneOf(DOWN, 7)), 3), 0, 'without a car');
+});
+
 test('a camera is not the eyes of somebody', () => {
   const plan = planOf(video, sceneOf(DOWN, 7));
   assert.equal(usedTo({ ...plan, seen: { yaw: 0, pitch: -60, fov: 70 } }, 3), 0, 'whoever paints the place anew sees it as it is');
@@ -111,6 +126,7 @@ test('in the evening somebody who gets out, and who picks something up, always s
   const { getProject } = await import('../src/storage.js');
   const { scenesOf } = await import('../src/mactest/first-person.js');
   const { eyesOf } = await import('../public/composite/you.js');
+  const { focal, turned } = await import('../public/composite/moves.js');
   const server = createServer().listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   test.after(() => { server.close(); server.closeAllConnections(); });
@@ -126,6 +142,27 @@ test('in the evening somebody who gets out, and who picks something up, always s
   };
   const project = getProject((await call('POST', '/api/composites', { title: 'Evening', meeting: { vehicle: await bring('Block', 'vehicle', '406080', '600x360'), fuel: await bring('Tin', 'prop', '305070', '300x400') } })).id);
   const scenes = scenesOf(project);
+  // The land in the window of the shut door is as bright while they look at the handle as it was in the first picture.
+  project.scenes[0].composite = scenes.find((s) => s.title === 'Getting out').composite;
+  const out = planOf(project, project.scenes[0].composite), [W, H] = [324, 576];
+  const handle = Array.from({ length: 40 }, (_, i) => i / 10).filter((t) => carAt(out, t).open < 1).reduce((a, b) => (usedTo(out, b) > usedTo(out, a) ? b : a));
+  assert.ok(usedTo(out, handle) > 0.9, 'they look down at the handle');
+  const landAt = async (t) => {
+    const file = path.join(dir, 'land.png');
+    await stillAt(project, t, file, { width: W, height: H });
+    const { stdout } = spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1e8 });
+    const e = eyesOf(out, t), f = focal(out.view);
+    return [-2.5, -2, -1.5].flatMap((x) => [7, 7.5, 8, 8.5, 9].map((z) => {
+      const q = turned(e, [x - e.x, -(out.view.eye + e.y), e.z - z], true);
+      const [u, v] = [Math.round(W / 2 - ((q[0] / q[2]) * f * H)), Math.round(H * (out.view.horizon + (q[1] / q[2]) * f))];
+      let sum = 0;
+      for (let j = -5; j <= 5; j += 1) for (let i = -5; i <= 5; i += 1) sum += stdout[(v + j) * W + u + i];
+      return sum / 121;
+    }));
+  };
+  const [first, then] = [await landAt(0), await landAt(handle)];
+  const times = then.map((v, i) => v / first[i]).sort((a, b) => a - b);
+  assert.ok(first.every((v) => v > 8) && times[2] > 0.92 && times[12] < 1.08, `the land outside, so many times as bright: ${times.map((v) => v.toFixed(2)).join(' ')}`);
   // How bright it is, as the app's own check of a finished film measures it: all of it, and the brightest tenth. A quarter of a second is too long.
   for (const name of ['Getting out', 'The can']) {
     const scene = scenes.find((s) => s.title === name);
