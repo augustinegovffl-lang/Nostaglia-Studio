@@ -66,7 +66,7 @@ test('in a film that sounds as planned every single sound is found, at its momen
   assert.equal(r.late, 0.008);
   assert.ok(r.all.length >= 6 && r.all.some((x) => x.name === 'car-door-open' && x.n === 1 && x.at === 0.8) && r.all.filter((x) => x.name.startsWith('step-')).length >= 4, JSON.stringify(r.all));
   for (const x of r.all) assert.ok(Math.abs(x.there - 1) < 0.12 && Math.abs(x.late) <= 0.002 && x.over > 3, JSON.stringify(x));
-  assert.deepEqual(r.moving.map((m) => [m.n, m.name]).sort(), [[2, 'engine'], [2, 'engine-start']]);
+  assert.deepEqual(r.moving.map((m) => [m.n, m.name]).sort(), [[2, 'engine'], [2, 'engine-start'], [2, 'starter']]);
   assert.deepEqual(r.place.map((p) => [p.n, p.name, Math.round(p.there * 10) / 10]), [[1, 'wind-soft', 1], [2, 'wind-soft', 1]]);
   const engine = r.moving.find((m) => m.name === 'engine');
   assert.ok(engine.to > 9.5 && engine.to <= 11.1, JSON.stringify(engine));

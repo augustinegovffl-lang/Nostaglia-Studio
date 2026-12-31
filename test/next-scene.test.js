@@ -217,6 +217,22 @@ test('whoever stands beside the open door and walks off sees sharp meadow in bot
   }
 });
 
+test('the starter turns the engine over a few times before it catches, and what is in the can sloshes softly until it is poured out', () => {
+  const heard = plansOf(whole(opening())).map((p) => soundsOf(p));
+  const [turns, starts, runs] = ['starter', 'engine-start', 'engine'].map((name) => heard[5].moving.find((m) => m.name === name));
+  assert.ok(starts.from - turns.from > 1 && !turns.skip, `it turns over for ${(starts.from - turns.from).toFixed(2)} seconds`);
+  assert.ok(turns.to > starts.from + 0.3 && turns.to < runs.from + 0.1 && turns.gain < runs.gain, 'and it is over when the engine runs');
+  // Whoever starts it sooner hears fewer strokes of it, and none of them before the scene begins.
+  const soon = (engine) => soundsOf({ ...plansOf(whole(opening()))[5], things: [{ ...plansOf(whole(opening()))[5].things.find((x) => x.engine !== undefined), engine }] }).moving.find((m) => m.name === 'starter');
+  assert.deepEqual([soon(0.8).from > 0, soon(0.8).skip > 0.3, soon(0.1)], [true, true, undefined]);
+  const [steps, sloshes] = ['step', 'slosh'].map((name) => heard[4].hits.filter((h) => h.name.startsWith(name)));
+  const poured = heard[4].hits.find((h) => h.name === 'pour');
+  const carried = steps.filter((s) => s.at < poured.at).length;
+  assert.equal(sloshes.length, Math.floor(carried / 2), `${carried} steps with the can`);
+  assert.ok(sloshes.every((h) => h.at < poured.at && h.gain < Math.min(...steps.map((s) => s.gain)) + 1.5 && h.near), JSON.stringify(sloshes));
+  assert.equal(heard.slice(5).flatMap((s) => s.hits).filter((h) => h.name.startsWith('slosh')).length, 0, 'an empty can is silent');
+});
+
 test('the engine is turned on once and runs until it is out of sight, the glance comes a second later, and then it drives off at once', () => {
   const project = whole(opening());
   const plans = plansOf(project);
