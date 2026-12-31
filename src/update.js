@@ -38,7 +38,7 @@ export const numberOf = (bytes) => createHash('sha1').update(`blob ${bytes.lengt
 const stateFile = () => path.join(store.dataDir(), 'update.json');
 
 let now = { step: 'idle' }; // looking, same, newer, getting, trying, ready, closing, failed
-let found = null; // what was found: { commit, at, files, gone }
+let found = null; // what was found: { commit, at, tree, files, gone }
 
 // For the page. last: how the last update ended, { step: 'done' or 'back', commit, at }, until somebody has read it.
 export const describeUpdate = () => ({ ...now, last: store.readJson(stateFile(), null) });
@@ -86,8 +86,9 @@ export async function lookForUpdate() {
   try {
     const { sha, commit } = await askFor(`${API}/repos/${OWN}/commits/${BRANCH}`);
     const { tree } = await askFor(`${API}/repos/${OWN}/git/trees/${commit.tree.sha}?recursive=1`);
-    const { files, gone } = whatDiffers(ROOT, tree.filter((f) => f.type === 'blob'));
-    found = { commit: sha, at: commit.committer.date, files, gone };
+    const all = tree.filter((f) => f.type === 'blob');
+    const { files, gone } = whatDiffers(ROOT, all);
+    found = { commit: sha, at: commit.committer.date, tree: all, files, gone };
     now = { step: files.length + gone.length ? 'newer' : 'same', at: found.at, commit: sha.slice(0, 7), files: files.length, bytes: files.reduce((sum, f) => sum + (f.size ?? 0), 0) };
   } catch (err) { failed(err); }
   return describeUpdate();
@@ -140,7 +141,7 @@ export function getUpdate() {
   if (isBusy()) throw say('The app is making something right now. Get the new version when that is done.');
   const { bavail, bsize } = fs.statfsSync(path.dirname(ROOT));
   if (bavail * bsize < ROOM) throw say('There is too little free space on this Mac for a new version. It needs half a gigabyte for a moment.');
-  const { commit, at, files, gone } = found;
+  const { commit, at, tree, files, gone } = found;
   const { bytes } = now;
   under('getting');
   readUpdate(); // how the one before has ended
@@ -154,6 +155,8 @@ export function getUpdate() {
       const left = [...files];
       await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let f; (f = left.shift());) { await one(f, commit, next).catch((err) => { left.length = 0; throw err; }); now.done += 1; } }));
       fs.writeFileSync(path.join(next, NAMED), `${commit.slice(0, 7)} ${at.slice(0, 10)}\n`);
+      const still = whatDiffers(next, tree); // it has to be that version to the last file, whatever has happened to the folder meanwhile
+      if (still.files.length + still.gone.length) throw say('The new version isn\'t complete. Try again in a moment.');
       if (files.some((f) => f.path === 'package-lock.json')) {
         await run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'], next).catch((err) => { console.error(err); throw say('A part of the new version could not be fetched. Try again in a moment.'); });
       }
