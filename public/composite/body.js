@@ -101,15 +101,18 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   const grass = inTheGrass(Object.values(parts), { size: viewer.size });
   // Everything that takes light away from something close to it, as round bars.
   const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
+  const near = { right: [], left: [] }; // the same for what is close to a hand, see near-you.js
   function shade() {
     const { size } = viewer;
     const bars = { arms: [], hands: [], legs: [], shoes: [] };
     for (const side of ['right', 'left']) {
       const hand = viewer.hands[side];
       const spots = hand.bones.map((b) => V().setFromMatrixPosition(b.matrix).applyMatrix4(hand.object.matrix));
-      light[side].bars(FINGERS.map(([a, b, r, s]) => [spots[hand.index[a]], spots[hand.index[b]], r * size, s * size]));
+      const fingers = FINGERS.map(([a, b, r, s]) => [spots[hand.index[a]], spots[hand.index[b]], r * size, s * size]);
+      light[side].bars(fingers);
       const [arm, thigh] = [viewer.arms[side].at, viewer.legs[side].at];
       bars.arms.push([arm.top, arm.joint, 0.058 * size, 0.05 * size], [arm.joint, arm.end, 0.05 * size, 0.04 * size]);
+      near[side] = [...fingers, ...bars.arms.slice(-2)];
       bars.hands.push([spots[hand.index.wrist], spots[hand.index['middle-finger-phalanx-intermediate']], 0.03 * size, 0.026 * size]);
       bars.legs.push([thigh.top, thigh.joint, 0.082 * size, 0.062 * size], [thigh.joint, thigh.end, 0.06 * size, 0.062 * size]);
       const foot = viewer.shoes[side].object.children.find((o) => o.isBone).matrix;
@@ -237,7 +240,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   }
 
   return {
-    object, viewer, set, tall, real,
+    object, viewer, set, tall, real, near,
     // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
     light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
     // The grass around the shoes, see in-the-grass.js.
