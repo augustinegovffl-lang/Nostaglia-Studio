@@ -9,9 +9,9 @@ import { ownLibrary } from './own-library.js';
 const { base, ok, call, add } = await ownLibrary(test);
 const { nextOfStory } = await import('../public/composite/stories.js');
 const { lookKey } = await import('../src/approval/look.js');
-const { add: write, newId, one } = await import('../src/autopilot/db.js');
+const { add: write, edit, newId, one } = await import('../src/autopilot/db.js');
 const { describeFilm, makeNext } = await import('../src/autopilot/directed.js');
-const { stopJob } = await import('../src/autopilot/engine.js');
+const { addJob, stopJob } = await import('../src/autopilot/engine.js');
 const { goingOn } = await import('../src/autopilot/going-on.js');
 const { keepClip } = await import('../src/composite/film.js');
 const { heardInAll, nameOf } = await import('../src/composite/sound.js');
@@ -60,8 +60,13 @@ test('A film that was joined before the app had some sounds gets them with one p
     bright: ['Watch your film'], wide: true, sent: [{ join: true, of: id }],
   });
 
-  // That joins it once more, and says so until it is there.
+  // That joins it once more, and says so until it is there. Whatever has joined the film before may still wait for its look at it, and that is another piece of work.
+  const look = addJob({ kind: 'joined', title: p.title, project: id, wants: {} });
+  edit('jobs', look, { step: 'joined', later: '2999-01-01T00:00:00.000Z' });
+  assert.equal(film().joins, null);
   const job = await makeNext({ join: true });
+  assert.notEqual(job, look);
+  stopJob(look);
   assert.deepEqual([one('SELECT kind FROM jobs WHERE id = ?', job).kind, film().whole, film().joins?.state, film().sounds], ['joined', true, 'waiting', null]);
   assert.match(goingOn().says, /they are joined to one film now\.$/);
   stopJob(job);

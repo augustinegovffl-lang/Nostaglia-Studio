@@ -156,7 +156,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   const [joining, speaking] = [jobs.find(isJoining), jobs.find((j) => j.kind === 'lines')];
   return {
     project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, better: why ? null : whatIsBetter(scenes), next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
-    sounds: whole && !jobs.some((j) => j.kind === 'joined') ? soundsSince(project, filmIn(project)) : null,
+    sounds: whole && !joining ? soundsSince(project, filmIn(project)) : null,
     ends, voice: voice && { ...voice, job: speaking ? { id: speaking.id, state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films, asksWords: why || whole ? null : asksWords(project),
   };
 }
@@ -193,13 +193,15 @@ function filmsNext(films) {
   const one = films.scenes.find((s) => s.n === films.open[0]);
   return { scene: one.scene, n: one.n, does: 'film', many: films.took.film ? films.open.length : 1 };
 }
-const JOINS = ['whole', 'film', 'joined']; // the steps until the film is there, see below. After them the same job looks at it.
+const JOINS = ['whole', 'film']; // the steps until the film is there, see below. After them the same job looks at it, and may wait long for the room that an AI model needs.
 const isJoining = (job) => job.kind === 'joined' && (!job.step || JOINS.includes(job.step));
 const filmIn = (project) => (project.exports ?? []).find((x) => x.film && !x.preview);
 // It can also be joined from the check scene by scene, after a line was said once more there. They choose between the two takes of that line when the film is there already.
 const isJoined = (project) => { const film = filmIn(project); return !!film && project.scenes.every((s) => currentClip(project, s) && stateOf(project, s).state === 'kept') && film.scenes === filesIn(project); };
 // Whether that film is all of it, as it is now. As soon as somebody changes a scene or writes another line, it isn't.
 export const isWhole = (project, voice = linesOf(project)) => isJoined(project) && !voice?.open.length;
+// Whether there is no use any more in looking at the film that a piece of work has joined: something in it was changed meanwhile, or it was joined once more. The next one gets its own look.
+const isOver = (project, file) => !isWhole(project) || (!!file && filmIn(project).file !== file);
 
 // ---------- One scene ----------
 const film = {
@@ -352,8 +354,7 @@ const joined = {
 };
 const of = (id) => MAKING.find((s) => s.id === id);
 // Only the look at the whole film may take an AI model. Everything before it puts files together, and nothing in such a film is repaired without its person, so the steps after it only write down what was seen.
-// When something in the film was changed meanwhile, there is no use in looking at it: the next one is looked at.
-const LOOKS = ['inspect', 'repair', 'compare', 'finish'].map(of).map((step) => ({ ...step, skip: (me) => !isWhole(projectOf(me)) || !!step.skip?.(me) }));
+const LOOKS = ['inspect', 'repair', 'compare', 'finish'].map(of).map((step) => ({ ...step, skip: (me) => isOver(projectOf(me), me.gave('joined')?.file) || !!step.skip?.(me) }));
 register('joined', { name: 'Your whole film', light: ['whole', 'film', 'joined', 'repair', 'compare', 'finish'], looks: ['inspect'], steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...LOOKS] });
 // The film is finished again as it was, because they took the scene from before back. The app may have left the look at it out by then.
 function looksAtIt(project) {
@@ -422,7 +423,8 @@ export async function makeNext({ scene = null, film = null, join = false, voice 
 }
 function begin(project, next) {
   const wants = jobFor(project, next);
-  const there = jobsOf(project.id, `'${wants.kind}'`).find((j) => j.wants.scene === wants.wants.scene);
+  // One that has joined the film already and only looks at it is not the one that joins it again.
+  const there = jobsOf(project.id, `'${wants.kind}'`).find((j) => j.wants.scene === wants.wants.scene && (j.kind !== 'joined' || isJoining(j)));
   if (!there) return addJob(wants);
   if (there.state !== 'asking') goOn(there.id);
   return there.id;
@@ -511,10 +513,12 @@ export function answeredElsewhere() {
     const another = () => state === 'failed' && !!wants.asked && wants.asked !== voiceOf(video);
     if (state === 'asking' ? !video?.scenes.some(hasWords) : video && step !== 'lines-ok' && (!linesOf(video)?.open.length || another())) stopJob(id);
   });
-  // The scenes were to be joined, or the app was looking at the film, and that has stopped. Since then one of them was changed, or has new words. So that comes first, and there is nothing to join yet.
-  each(all("SELECT id, project FROM jobs WHERE kind = 'joined' AND state IN ('paused', 'failed')"), ({ id, project }) => {
-    const video = store.getProject(project ?? '');
-    if (video && (scenesNow(video).some((s) => s.state !== 'kept') || linesOf(video)?.open.length)) stopJob(id);
+  // The scenes were to be joined, and that has stopped. Since then one of them was changed, or has new words. So that comes first, and there is nothing to join yet. And whatever still waits for
+  // its look at a film that is another one by now has nothing to do any more.
+  each(all("SELECT id, project, kind, state, step FROM jobs WHERE kind = 'joined' AND state IN ('waiting', 'paused', 'failed')"), (job) => {
+    const video = store.getProject(job.project ?? '');
+    if (!video) return;
+    if (!isJoining(job)) { if (isOver(video, one("SELECT gave FROM steps WHERE job = ? AND name = 'joined'", job.id)?.gave?.file)) closeJob(job.id, null); } else if (job.state !== 'waiting' && (scenesNow(video).some((s) => s.state !== 'kept') || linesOf(video)?.open.length)) stopJob(job.id);
   });
   // The same for a film of the video AI that somebody has taken in the review. When the scene is another one by now, there is nothing left to choose.
   each(all("SELECT id, project, wants FROM jobs WHERE kind = 'along' AND state = 'asking'"), ({ id, project, wants }) => {

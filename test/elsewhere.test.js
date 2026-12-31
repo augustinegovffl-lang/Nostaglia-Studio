@@ -15,6 +15,7 @@ const { addJob, quiet, stopEverything } = await import('../src/autopilot/engine.
 const { goingOn } = await import('../src/autopilot/going-on.js');
 const { describeAutopilot, inShort } = await import('../src/autopilot/index.js');
 const { GROUND, keepClip } = await import('../src/composite/film.js');
+const { filesIn } = await import('../src/composite/made.js');
 const { currentClip } = await import('../src/media.js');
 const { say } = await import('../src/review.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
@@ -165,28 +166,48 @@ test('Whether a finished film is any good is only asked for as long as it is fin
 });
 
 test('The app still looks at a finished film, and they change something in it: that comes first, and nobody looks at the old one any more', async () => {
-  const { id, second, now, change, keep } = await film('Betsy waits for nobody', { asks: false });
+  const { id, second, now, make, change, keep } = await film('Betsy waits for nobody', { asks: false });
   await keep();
-  const p = getProject(id);
-  p.exports = [{ file: 'film.mp4', film: true, preview: false, scenes: p.scenes.map((s) => currentClip(p, s).file).join(' '), createdAt: new Date().toISOString() }];
-  saveProject(p);
-  // The film is joined, and what comes after that has not begun yet.
-  const job = addJob({ kind: 'joined', title: p.title, project: id, wants: {} });
-  const state = () => one('SELECT state, step, later FROM jobs WHERE id = ?', job);
-  edit('jobs', job, { step: 'joined', later: '2999-01-01T00:00:00.000Z' });
-  for (const name of ['whole', 'film']) write('steps', { job, name, state: 'done', gave: {} });
-  assert.deepEqual([describeFilm(getProject(id)).joins?.state, describeFilm(getProject(id)).whole], ['waiting', true], 'until the film is written down it is still being joined');
-  write('steps', { job, name: 'joined', state: 'done', gave: {} });
-  edit('jobs', job, { step: 'inspect' });
-  const card = () => { const { whole, joins, next } = describeFilm(getProject(id)); return [whole, joins, next && [next.does, next.scene]]; };
-  assert.deepEqual(card(), [true, null, null]);
+  const card = () => { const { whole, joins, next } = describeFilm(getProject(id)); return [whole, joins?.state ?? null, next && [next.does, next.scene]]; };
+  // Every scene has a yes, they are joined, and the piece of work that has joined them waits long before it looks at the film, because an AI model needs more room than there is.
+  const joinedAs = (file) => {
+    const p = getProject(id);
+    p.exports = [{ file, film: true, preview: false, scenes: filesIn(p), createdAt: new Date().toISOString() }];
+    const job = addJob({ kind: 'joined', title: p.title, project: id, wants: {} });
+    edit('jobs', job, { step: 'film', later: '2999-01-01T00:00:00.000Z' });
+    assert.deepEqual(card().slice(0, 2), [true, 'waiting'], 'until the scenes are joined it says so');
+    saveProject(p);
+    for (const name of ['whole', 'film', 'joined']) write('steps', { job, name, state: 'done', gave: name === 'joined' ? { file } : {} });
+    edit('jobs', job, { step: 'joined' });
+    assert.deepEqual(card(), [true, null, null], 'and then the film is there, however long nobody has looked at it yet');
+    return { job, state: () => one('SELECT state FROM jobs WHERE id = ?', job).state };
+  };
+  const first = joinedAs('film-1.mp4');
   await change(0.4);
   assert.deepEqual(card(), [false, null, ['make', second]], 'the card of the film doesn\'t say that it is being joined');
-  assert.match((await now()).strip.says, CHANGED);
-  edit('jobs', job, { later: null });
+  // Its turn comes while no page is open.
+  edit('jobs', first.job, { later: null });
   addJob({ kind: 'joined', title: 'Another one', project: 'nowhere', wants: {} }); // wakes the engine up
-  for (let i = 0; i < 100 && state().state !== 'done'; i += 1) await new Promise((r) => { setTimeout(r, 20); });
-  assert.deepEqual([state().state, all('SELECT name, gave FROM steps WHERE job = ? AND name IN (\'inspect\', \'finish\') ORDER BY name', job).map((s) => [s.name, s.gave])], ['done', [['finish', { left: true }], ['inspect', { left: true }]]]);
+  for (let i = 0; i < 100 && first.state() !== 'done'; i += 1) await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual([first.state(), all('SELECT name, gave FROM steps WHERE job = ? AND name IN (\'inspect\', \'finish\') ORDER BY name', first.job).map((s) => [s.name, s.gave])], ['done', [['finish', { left: true }], ['inspect', { left: true }]]]);
+  assert.match((await now()).strip.says, CHANGED);
+
+  // The next film, with a page open: its look waits for its turn as long as it is the film as it is now, and not a moment longer.
+  make();
+  await keep();
+  const next = joinedAs('film-2.mp4');
+  await now();
+  assert.equal(next.state(), 'waiting');
+  await change(0.2);
+  await now();
+  assert.equal(next.state(), 'done');
+
+  // And the same scenes joined once more, for new sounds in them: the film from before needs no look any more, and the new one has its own.
+  make();
+  await keep();
+  const [before, after] = [joinedAs('film-3.mp4'), joinedAs('film-4.mp4')];
+  await now();
+  assert.deepEqual([before.state(), after.state()], ['done', 'waiting']);
 });
 
 test('What has stopped doesn\'t stand in the way once something else comes first, or once it is done in another way', async () => {
@@ -202,7 +223,7 @@ test('What has stopped doesn\'t stand in the way once something else comes first
   // The same when the app could not look at a film that is another one since then.
   const seen = stopped('joined', 'inspect');
   await now();
-  assert.equal(seen(), 'stopped');
+  assert.equal(seen(), 'done', 'it was joined, and there is nothing left to look at');
   // A line that no voice could say yet, and then they record it themselves.
   await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: second, narration: 'Here we are.' }] });
   const said = stopped('lines', 'speak');
