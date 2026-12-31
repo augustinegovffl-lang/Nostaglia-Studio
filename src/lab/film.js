@@ -11,7 +11,7 @@ import { note } from '../autopilot/db.js';
 import { showsAnother, theFilm } from '../autopilot/directed.js';
 import { comesAfter } from '../composite/begins.js';
 import { checkVersion } from '../inspect/scene.js';
-import { currentClip, currentSpeech } from '../media.js';
+import { chooseVersion, currentClip, currentSpeech } from '../media.js';
 import { stateOf } from '../review.js';
 import { addVersion, mediaDir, mediaOf, openAgain } from '../shot-files.js';
 import * as store from '../storage.js';
@@ -84,12 +84,17 @@ export function inTheFilm({ wants }, versions) {
   const has = versions.find((v) => same(sceneOf(v), film.scenes[i]))?.id ?? null;
   return { ...of, n: i + 1, name: nameOf(film.scenes[i], i), has, kept: stateOf(film, film.scenes[i]).state === 'kept', why: has ? null : 'You have changed this scene in your film since then, so these versions don\'t fit it any more.' };
 }
+// The clip of a version that they have watched. After an update the app may draw such a scene in another way, and it is still this one that they choose.
+function watched(made) {
+  const { clips, clip } = mediaOf(made, made.scenes[0].id);
+  return currentClip(made, made.scenes[0]) ?? clips.find((c) => c.file === clip) ?? null;
+}
 // Puts a version into the film: from now on the scene is the way it is there, with the very clip that they have watched. Everything else in the film stays. Their
 // yes was for another clip, so this one is laid next to their own pictures and waits for a new one, see showsAnother() in src/autopilot/directed.js.
 export function takeIntoFilm(x, versions, id) {
   const version = versions.find((v) => v.id === id && !v.error);
   const made = version && store.getProject(version.project ?? '');
-  const clip = made && currentClip(made, made.scenes[0]);
+  const clip = made && watched(made);
   if (!clip) throw fail('This version is not there any more.', 404);
   const { n, has, why } = inTheFilm(x, versions);
   if (why) throw fail(why, 409);
@@ -100,14 +105,14 @@ export function takeIntoFilm(x, versions, id) {
   Object.assign(scene, { composite: structuredClone(from.composite), durationSec: from.durationSec }, from.sayAt !== undefined && { sayAt: from.sayAt });
   const [there, here] = [made, film].map(({ id: video }) => (file) => path.join(mediaDir(video), file));
   const shots = mediaOf(film, scene.id);
-  if (shots.clips.some((v) => v.file === clip.file) && fs.existsSync(here(clip.file))) shots.clip = clip.file; // the one from before the experiment
-  else {
+  if (!shots.clips.some((v) => v.file === clip.file) || !fs.existsSync(here(clip.file))) { // the one from before the experiment is there already
     const { beside, seen, ...rest } = clip; // what was measured beside it belongs to the scenes around it
     const strip = seen?.moments; // its moments side by side, for the review
     fs.mkdirSync(mediaDir(film.id), { recursive: true });
     for (const file of [clip.file, strip].filter((f) => f && fs.existsSync(there(f)))) fs.copyFileSync(there(file), here(file), fs.constants.COPYFILE_FICLONE);
     addVersion(film, scene.id, 'clip', structuredClone({ ...rest, ...(strip && fs.existsSync(here(strip)) && { seen }) }), neededFiles(film));
   }
+  chooseVersion(film, scene, 'clip', clip.file);
   store.saveProject(film);
   note(`Scene ${n} of "${film.title}" is version ${version.letter} of "${x.title}" now. It waits for your yes.`, { level: 'good' });
   showsAnother(film, scene.id);
