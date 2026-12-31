@@ -33,7 +33,7 @@ export function sentenceOf(a, name = (id) => id) {
     case 'give': return `Give ${thing} to ${to ?? 'nobody yet'}`;
     case 'pour': return `Fill up ${to ?? 'nothing yet'} with ${thing}`;
     case 'put': return `Put ${thing} down`;
-    case 'touch': return `Lay your hand on ${to}`;
+    case 'touch': return `Lay your hand on ${to ?? 'nothing yet'}`;
     case 'wave': return to ? `Wave to ${to}` : 'Wave';
     case 'back': return 'Take a step back';
     case 'closer': return 'Lean closer to see better';
@@ -42,7 +42,7 @@ export function sentenceOf(a, name = (id) => id) {
     case 'out': return 'Open the door and get out of your car';
     case 'starts': return `The engine of ${thing} starts`;
     case 'drives': return `${thing} drives ${a.way === 'road' ? ALONG : WAYS[a.way ?? 'right']}`;
-    case 'looks': return `${thing} looks ${LOOKS[a.at ?? 'you']}`;
+    case 'looks': return `${thing} looks ${a.at === 'ahead' ? 'ahead again' : LOOKS[a.at ?? 'you']}`; // the story says so after the glance to the side
     case 'comes': return `${thing} appears`;
     case 'goes': return `${thing} disappears`;
     default: return '';
@@ -254,7 +254,7 @@ export function youPart(ui) {
           ...(road ? [slider('How fast it drives', a.pace ?? PACE, [1.5, 8, 0.1], set('pace', PACE), { as: (v) => `${two(v)} m a second${v < 2.3 ? ', slowly' : v > 4.6 ? ', in a hurry' : ''}` }), tick('You look after it', !a.still, (on) => change(a.id, (x) => { x.still = on ? undefined : true; }))] : [last(4.5, 15)]),
         ];
       },
-      looks: () => [some((x) => x.looks, 'Who', 'thing'), choice('Where to', Object.entries(LOOKS), a.at ?? 'you', set('at', 'you')), tick('With half closed eyes', (a.lid ?? 0) > 0, (on) => change(a.id, (x) => { x.lid = on ? 0.45 : undefined; })), last(1.6)],
+      looks: () => [some((x) => x.looks, 'Who', 'thing'), choice('Where to', Object.entries(LOOKS), a.at === 'ahead' ? 'picture' : a.at ?? 'you', set('at', 'you')), tick('With half closed eyes', (a.lid ?? 0) > 0, (on) => change(a.id, (x) => { x.lid = on ? 0.45 : undefined; })), last(1.6)],
       comes: () => [some(everybody, 'What', 'thing')],
       goes: () => [some(everybody, 'What', 'thing')],
     }[a.what]?.() ?? [];

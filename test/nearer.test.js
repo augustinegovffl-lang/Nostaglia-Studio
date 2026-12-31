@@ -17,6 +17,7 @@ const { getProject } = await import('../src/storage.js');
 const { toGroundFrom, turned } = await import('../public/composite/moves.js');
 const { lensOf, mirrorOf, MOST_NEARER, spotsFor, turnOf, viewKey } = await import('../public/composite/nearer.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const { turnsOf } = await import('../public/composite/steady.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 
@@ -157,7 +158,7 @@ test('every painting lies where it belongs, and one goes over into the other', {
   const draw = async (name, at, more = {}, size = [w, h]) => { const file = path.join(dir, `${name}.png`); await stillAt(project, at, file, { width: size[0], height: size[1], sceneId: scene.id, only: 'place', ...more }); return pixelsOf(file); };
   const alone = { seat: await draw('seat-alone', 0.5), there: await draw('there-alone', 5.5) };
   scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer } });
-  const both = { seat: await draw('seat', 0.5), way: await draw('way', 3), there: await draw('there', 5.5), on: await draw('on', 7.5) };
+  const both = { seat: await draw('seat', 0.5), way: await draw('way', 4), there: await draw('there', 5.5), on: await draw('on', 7.5) };
   assert.deepEqual(both.seat, alone.seat, 'before the viewer moves nothing is changed, to the last point');
   // Every point of the ground shows the pattern of exactly that spot, whichever painting it comes from.
   const rightly = (pixels, eyes, what, { rows = [0.1, 0.95], by }) => {
@@ -178,7 +179,7 @@ test('every painting lies where it belongs, and one goes over into the other', {
   const now = rightly(both.there, eyes, 'the second one', { by: 5 });
   assert.ok(before < 60, `without the second painting it is the first one: ${before}`);
   assert.ok(now > 180, `where it was painted the second one shows the ground: ${now}`);
-  const way = rightly(both.way, { x: 0.75, z: 2.5, yaw: 6, pitch: -14 }, 'on the way', { by: 7 });
+  const way = rightly(both.way, { x: 1.125, z: 3.75, yaw: 9, pitch: -26 }, 'on the way', { by: 7 });
   assert.ok(way > 45 && way < 190, `on the way both are seen: ${way}`);
   assert.ok(rightly(both.on, { x: 1.25, z: 5.3, yaw: 2, pitch: -34 }, 'a little further', { by: 7 }) > 150);
   // Seen from its own spot through its own lens the second painting is the picture itself.
@@ -188,6 +189,10 @@ test('every painting lies where it belongs, and one goes over into the other', {
   for (let y = 80; y < 560; y += 1) for (let x = 60; x < 300; x += 1) { const i = (y * 360 + x) * 3; for (const e of [0, 1]) off += Math.abs(itself[i + e] - was[i + e]) / 2; blue += itself[i + 2]; n += 1; }
   assert.ok(off / n < 1, `it is off by ${off / n}`);
   assert.ok(blue / n > 188, `and hardly anything of the first one is seen there: ${blue / n}`);
+  // At its edges it goes over softly into what lies behind it: beyond them there may be no painting that fits, and one would see its corner on the ground.
+  let soft = 0;
+  for (let y = 200; y < 440; y += 1) for (let x = 0; x < 60; x += 1) { const v = itself[(y * 360 + x) * 3 + 2]; if (v > 80 && v < 160) soft += 1 / 240; }
+  assert.ok(soft > 12, `its edge is only ${soft} points wide`);
   // The outermost one can go on beyond its edge as in an upright mirror, where nothing else was painted. On its other side it ends as before.
   const outermost = { ...nearer[0], on: 'right' };
   scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [outermost] } });
@@ -208,6 +213,33 @@ test('every painting lies where it belongs, and one goes over into the other', {
   assert.ok(behind.n > 300 && behind.off / behind.n < 4, `behind the mirror it is off by ${behind.off / behind.n} at ${behind.n} points`);
   assert.ok(behind.blue / behind.n > 180, `there only ${behind.blue / behind.n} of it is seen`);
   assert.ok(left.n > 300 && left.blue / left.n < 60, `to the left there is ${left.blue / left.n} of it`);
+  // Two that meet close to the viewer: beside the strip where they do, only the better one of them is seen. With a little of the other one over it grass looks soft.
+  const pair = [{ x: 0.7, blue: 200 }, { x: 2.3, blue: 100 }].map(({ x, blue: its }, i) => {
+    const from = { ...spot, x, yaw: 12, file: `nearer-pair-${i}.png`, of: nearer[0].of };
+    picture(path.join(media, from.file), spot.width, spot.height, seenFrom({ horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, from, aspect, its));
+    return from;
+  });
+  scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: pair } });
+  const meets = await draw('meets', 5.5);
+  rightly(meets, eyes, 'where two meet', { by: 5 });
+  const seen = { one: 0, other: 0, both: 0 };
+  for (let y = 100; y < 460; y += 3) for (let x = 8; x < w - 8; x += 3) { const v = meets[(y * w + x) * 3 + 2]; seen[v >= 188 ? 'one' : v <= 112 ? 'other' : 'both'] += 1; }
+  const all = seen.one + seen.other + seen.both;
+  assert.ok(seen.one / all > 0.25 && seen.other / all > 0.25, `each has its side: ${JSON.stringify(seen)}`);
+  assert.ok(seen.both / all < 0.1, `both are seen at once in ${seen.both / all} of the picture`);
+  // Only while somebody turns their head quickly one goes over softly into the other there as well: that is when the paintings change places, see steady.js.
+  const { composite } = scene;
+  scene.composite = cleanScene({ ...composite, seconds: 4, camera: { kind: 'you' }, you: { wait: 0, start: { side: 1.5, far: 5, turn: 12 }, does: [{ id: 'a', what: 'look', at: 'ahead', seconds: 1 }, { id: 'b', what: 'look', at: 'feet', seconds: 2.6 }] } });
+  const [turns] = turnsOf(planOf(project, scene.composite));
+  const softly = async (t) => {
+    const pixels = await draw(`turns-${t.toFixed(2)}`, t);
+    const blues = [];
+    for (let y = 240; y < 460; y += 3) for (let x = 8; x < w - 8; x += 3) blues.push(pixels[(y * w + x) * 3 + 2]);
+    return blues.filter((v) => v > 112 && v < 188).length / blues.length;
+  };
+  const [turning, calm] = [await softly((turns.from + turns.to) / 2), await softly(turns.to + 0.5)];
+  assert.ok(turning > 1.5 * calm, `both are seen at once in ${turning} of the picture while the head turns, and in ${calm} of it afterwards`);
+  scene.composite = composite;
   // For another view of the place it isn't used.
   scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [{ ...nearer[0], of: 'something else' }] } });
   assert.deepEqual(await draw('other', 5.5), alone.there);

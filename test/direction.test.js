@@ -7,6 +7,8 @@ import { sandbox } from './helpers.js';
 sandbox();
 const { measuredByScene } = await import('../src/inspect/by-scene.js');
 const { checkDirection, directionOf, DIRECTIONS, inOneGo, openFindings, takenOver } = await import('../src/inspect/direction.js');
+const { plannedFor } = await import('../src/inspect/gather.js');
+const { sayHeld } = await import('../src/inspect/held.js');
 const { scenesNow } = await import('../src/inspect/scene.js');
 const { oddIn } = await import('../src/approval/look.js');
 const { compositeKey, GROUND } = await import('../src/composite/film.js');
@@ -310,4 +312,33 @@ test('The report says scene by scene what was measured, and nothing of a clip th
   assert.deepEqual(seen[1].rows.map((r) => r.state), ['found', 'open']);
   assert.deepEqual(seen[2].rows.map((r) => [r.state, r.text]), [['open', 'It was changed since it was made, so what was measured before doesn\'t count any more.']]);
   assert.deepEqual(measuredByScene({ ...project, media: {} }).map((s) => [s.url, s.rows]), [[null, []], [null, []], [null, []]]);
+});
+
+test('Who has what in the film: from when to when a hand has something, also over the border of two scenes', () => {
+  const held = (project) => {
+    let at = 0;
+    const starts = project.scenes.map((s) => { const one = { id: s.id, at }; at += s.composite.seconds; return one; });
+    return { ...plannedFor(project, { file: 'film.mp4', film: true, durationSec: at, starts }).held, starts };
+  };
+  const project = film();
+  const { all, lost, told, starts } = held(project);
+  const [take] = planOf(project, project.scenes[1].composite).you.holds;
+  assert.deepEqual([all.length, lost, told], [1, [], true]);
+  assert.ok(Math.abs(all[0].from - starts[1].at - take.from) < 0.06, `${all[0].from}`);
+  assert.equal(sayHeld(all), `Your right hand takes the Fuel can at ${all[0].from} seconds, and has it until the end.`, 'one sentence, though it has it in two scenes');
+  assert.equal(rulesOf(project).can.how, `It stands on the ground until ${all[0].from} seconds, and is picked up once.`, 'the direction names the same second');
+
+  // It is put down in the second scene, and nobody has it in the third.
+  const put = held(film({ steps: [DO('s', 'back'), DO('p', 'put', { thing: 't2' }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }));
+  assert.match(sayHeld(put.all), /^Your right hand takes the Fuel can at [\d.]+ seconds, and puts it down at [\d.]+\.$/);
+  assert.ok(put.all[0].to > put.all[0].from && put.all[0].to < put.starts[2].at && !put.lost.length);
+
+  // Somebody has changed the last scene so that it begins without it, or the first one so that it begins with it.
+  const gone = film(); const c = structuredClone(gone.scenes[2].composite); delete c.you.has; gone.scenes[2].composite = cleanScene(c);
+  assert.deepEqual(held(gone).lost.map((l) => [l.n, l.at, l.text]), [[3, held(gone).starts[2].at, 'The Fuel can is no longer in your right hand when scene 3 begins.']]);
+  const had = film(); const d = structuredClone(had.scenes[0].composite); d.you.has = { right: 't2' }; had.scenes[0].composite = cleanScene(d);
+  assert.match(sayHeld(held(had).all), /^Your right hand has the Fuel can from the beginning, and has it until the end\./);
+  // A film without a direction says it itself, the others leave it to their direction.
+  delete gone.direction;
+  assert.equal(held(gone).told, false);
 });

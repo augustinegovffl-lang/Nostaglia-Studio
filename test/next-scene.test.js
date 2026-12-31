@@ -14,6 +14,7 @@ const { cornersAt, pointsAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { facingAt, focal, RAD, thingAt, turned } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
+const { sentenceOf } = await import('../public/composer-you.js');
 const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
 const { cleanWords, putNext } = await import('../src/composite/next.js');
 const { checkDirection } = await import('../src/inspect/direction.js');
@@ -55,6 +56,10 @@ test('one after the other all scenes of the story are there, each with only what
   assert.deepEqual(names, ['Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
   assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['say', 'look', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
   assert.equal(nextOfStory(project), null, 'and then there is nothing left to add');
+  // Beside its picture every step of a scene stands in words.
+  const said = project.scenes.slice(1).flatMap((s) => s.composite.you.does.map((d) => sentenceOf(d, (id) => ({ t1: 'The rover', t2: 'the can' })[id])));
+  assert.deepEqual(said.filter((x) => !x || /undefined|null/.test(x)), []);
+  assert.deepEqual(said.slice(-4, -2), ['The rover looks at you', 'The rover looks ahead again']);
   assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
   // Nobody stands around: a scene is over as soon as everything in it has happened. And it gets dark only at the very end.
   for (const [i, plan] of plansOf(project).slice(1).entries()) {
