@@ -26,7 +26,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, nextJobOf, onlyJoins, QUIET, saidYes, soFar, theFilm } from './directed.js';
+import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, isWhole, nextJobOf, onlyJoins, QUIET, saidYes, soFar, theFilm } from './directed.js';
 import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
@@ -194,7 +194,8 @@ function needs(jobs) {
     if (!project) continue;
     const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
     if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
-    else if (['video', 'filmed', 'joined'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: `${j.kind === 'joined' ? 'All its scenes are joined now. ' : ''}Is it any good? What you say counts for the next one.` });
+    // A film in which something is another one since then isn't finished any more, and its next step comes first.
+    else if (['video', 'filmed', 'joined'].includes(j.kind) && (j.kind !== 'joined' || anyway('Whether a film is finished', () => isWhole(project), true)) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: `${j.kind === 'joined' ? 'All its scenes are joined now. ' : ''}Is it any good? What you say counts for the next one.` });
   }
   return needed;
 }

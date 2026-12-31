@@ -13,8 +13,9 @@ const { add: write, edit, one } = await import('../src/autopilot/db.js');
 const { askingOf, describeFilm, wishOf } = await import('../src/autopilot/directed.js');
 const { addJob, quiet, stopEverything } = await import('../src/autopilot/engine.js');
 const { goingOn } = await import('../src/autopilot/going-on.js');
-const { inShort } = await import('../src/autopilot/index.js');
+const { describeAutopilot, inShort } = await import('../src/autopilot/index.js');
 const { GROUND, keepClip } = await import('../src/composite/film.js');
+const { currentClip } = await import('../src/media.js');
 const { say } = await import('../src/review.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
@@ -147,6 +148,42 @@ test('What went wrong with a scene is over once it is made on its page, but not 
   const { job: asked } = await now();
   assert.deepEqual([asked.id, asked.state, asked.error, seenBy(asked)], [next, 'asking', null, file]);
   assert.ok(job !== next && file !== files[1]);
+});
+
+test('Whether a finished film is any good is only asked for as long as it is finished', async () => {
+  const { id, second, now, keep } = await film('Betsy says goodbye', { asks: false });
+  await keep();
+  const p = getProject(id);
+  p.exports = [{ file: 'film.mp4', film: true, preview: false, scenes: p.scenes.map((s) => currentClip(p, s).file).join(' '), createdAt: new Date().toISOString() }];
+  saveProject(p);
+  const job = addJob({ kind: 'joined', title: p.title, project: id, wants: {} });
+  edit('jobs', job, { state: 'done', step: null, ended: new Date().toISOString(), result: {} });
+  const asked = async () => (await describeAutopilot()).needs.filter((x) => x.project === id).map((x) => x.what);
+  assert.deepEqual([await asked(), (await now()).strip.says], [['judge'], 'Your film is finished.']);
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: second, narration: 'Goodbye, then.' }] });
+  assert.deepEqual([await asked(), describeFilm(getProject(id)).whole], [[], false], 'they have written another line, and that needs a voice first');
+});
+
+test('What has stopped doesn\'t stand in the way once something else comes first, or once it is done in another way', async () => {
+  const { id, second, now, change, keep } = await film('Betsy and the wind', { asks: false });
+  const stopped = (kind, step) => { const job = addJob({ kind, title: 'Betsy', project: id, wants: {} }); edit('jobs', job, { state: 'failed', step, error: 'No room', ended: new Date().toISOString() }); return () => one('SELECT state FROM jobs WHERE id = ?', job).state; };
+  // Every scene has a yes, and joining them didn't work.
+  await keep();
+  const joined = stopped('joined', 'film');
+  assert.deepEqual([(await now()).strip.says, joined()], ['Every scene has your yes. Joining them to one film has stopped.', 'failed']);
+  await change(0.4);
+  assert.match((await now()).strip.says, CHANGED);
+  assert.equal(joined(), 'stopped');
+  // A line that no voice could say yet, and then they record it themselves.
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: second, narration: 'Here we are.' }] });
+  const said = stopped('lines', 'speak');
+  await now();
+  assert.equal(said(), 'failed');
+  const p = getProject(id);
+  p.media[second].recording = { file: 'own.wav' };
+  saveProject(p);
+  await now();
+  assert.equal(said(), 'stopped');
 });
 
 test('A scene that they take out of the film takes its question with it', async () => {
