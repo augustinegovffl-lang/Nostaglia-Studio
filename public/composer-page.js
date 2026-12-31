@@ -134,7 +134,7 @@ export function composerPage(box, hooks) {
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
-  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, and how much the head of the viewer sways, are the same in all scenes, so
+  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, how much the head of the viewer sways, and their hands, are the same in all scenes, so
   // that nothing changes where one goes on from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
   function alikeEverywhere(was) {
     const also = (s, change) => {
@@ -143,8 +143,9 @@ export function composerPage(box, hooks) {
       const steps = past.get(s.id);
       if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => { const d = JSON.parse(text); change(d); return JSON.stringify(d); });
     };
-    const { kind, much } = c().camera;
-    if (kind === 'you' && was.camera.kind === 'you' && was.camera.much !== much) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') d.camera.much = much; });
+    const now = c().camera;
+    const others = now.kind === 'you' && was.camera.kind === 'you' ? ['much', 'hands'].filter((k) => was.camera[k] !== now[k]) : [];
+    if (others.length) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') for (const k of others) d.camera[k] = now[k]; });
     for (const x of c().things) {
       const before = was.things.find((y) => y.id === x.id);
       const other = before ? ['cap', 'flat'].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(x[k])) : [];
@@ -196,7 +197,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive, !!x.cap]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && plan.you.tall]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive, !!x.cap]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && [plan.you.tall, plan.camera.hands]]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();

@@ -240,7 +240,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   }
 
   return {
-    object, viewer, set, tall, real, near,
+    object, viewer, set, tall, skin: kind, real, near,
     // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
     light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
     // The grass around the shoes, see in-the-grass.js.

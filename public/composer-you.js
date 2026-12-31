@@ -288,7 +288,7 @@ export function youPart(ui) {
 
   // How the scene begins for the viewer: they stand there, or sit in their own car, at one of its doors. When the scene goes on from the one before,
   // that is already so.
-  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: d.camera.kind === 'you' ? d.camera.much ?? 1 : 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
+  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: d.camera.kind === 'you' ? d.camera.much ?? 1 : 1, hands: d.camera.hands }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
   function begins() {
     const { start, car } = ui.scene().composite.you ?? {};
     if (start) return car && !car.out ? el('p', { class: 'hint', textContent: 'You still sit in your car, as at the end of the scene before.' }) : null;
@@ -318,6 +318,7 @@ export function youPart(ui) {
       // In a film that is one single movement the next scene goes on at once, see stories.js.
       all.length ? slider('And after the last one', ui.scene().composite.you.stay ?? 0, [Math.min(0, ui.scene().composite.you.stay ?? 0), 8, 0.1], (v, hold) => edit((d) => { d.you.stay = Math.abs(v) < 0.01 ? undefined : v; }, hold), { as: (v) => (v > 0.01 ? `${seconds(v)} more` : v < -0.01 ? 'The next scene goes on at once' : 'It ends') }) : null,
       slider('How your head sways, in all scenes', ui.scene().composite.camera.much ?? 1, [0, MOST_SWAY, 0.25], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: swayInWords }),
+      choice('Your hands, in all scenes', [['real', 'Like in a photo'], ['drawn', 'Drawn, for a cartoon']], ui.scene().composite.camera.hands ?? 'real', (v) => edit((d) => { d.camera.hands = v === 'drawn' ? v : undefined; })),
     ].filter(Boolean);
   }
   // What can be done with whoever is selected, as buttons.

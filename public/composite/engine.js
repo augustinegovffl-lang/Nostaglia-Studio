@@ -1037,7 +1037,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     // edges: who has approved the first moment of a film gets it as it was, and nobody sits in the car later on.
     await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, way: behind, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
-      if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
+      const skin = next.camera.hands ?? 'real';
+      if (figures.body?.tall !== next.you.tall || figures.body.skin !== skin || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall, skin }));
     } else figures?.wear(null);
     // Edges of 3D shapes are drawn four times as fine. Flat pictures have their soft edge already.
     const fine = figures?.size || inCar ? 4 : 0;
