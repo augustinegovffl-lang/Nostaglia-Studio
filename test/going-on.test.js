@@ -214,11 +214,13 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
 
 test('Beside another app the button for the yes to a first picture is in sight, however much stands above it, and then the film goes on where it is made', { skip: noBrowser || noPage }, async (t) => {
   const who = await add('betsy', 'can');
-  const { id } = await ok('POST', '/api/composites', { title: 'Beside each other', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  const { id, scenes: [{ id: opening }] } = await ok('POST', '/api/composites', { title: 'Beside each other', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  await ok('POST', `/api/projects/${id}/composite/scene`, { after: opening });
+  const second = getProject(id).scenes[1].id;
   const page = await openPage(`${base}/`);
   t.after(() => page.close());
   await page.size(746, 800);
-  const [short, long, after] = await page.run(async (film) => {
+  const [short, long, after] = await page.run(async (film, first, next) => {
     // The app asks about the first picture of its second scene, and shows it beside four originals. rows: how much was measured in it. waits: whether the Autopilot waits for that yes.
     let [rows, waits, asked] = [1, false, true];
     const said = [];
@@ -232,11 +234,11 @@ test('Beside another app the button for the yes to a first picture is in sight, 
       if (/\/api\/autopilot$/.test(url) && waits) return json({ ...await answer.json(), jobs: [{ id: 'j1', kind: 'scene', project: film, state: 'waiting', title: 'Scene 2 of a film', steps: [] }] });
       if (!asked || !new RegExp(`/api/projects/${film}$`).test(url)) return answer;
       const measured = Array.from({ length: rows }, () => ({ state: 'same', text: 'Sam in Old cart looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them darker and redder.' }));
-      const ask = { id: 'look-2', about: 'look', scene: 's2', moment: true, name: 'The can', made: 'composited', originals, says: 'Your files stand in it as they are. What was newly made is marked.', result: { url: drawn(360, 640), more: [{ at: 4, shows: ['Red can'], url: drawn(360, 640) }] }, measured, choices: ['yes', 'no', 'change'], pieces: [{ name: 'Sam', made: 'composited', says: 'It stands there.', originals: [] }] };
-      return json({ ...await answer.json(), asks: [ask] });
+      const ask = { id: 'look-2', about: 'look', scene: next, moment: true, name: 'The can', made: 'composited', originals, says: 'Your files stand in it as they are. What was newly made is marked.', result: { url: drawn(360, 640), more: [{ at: 4, shows: ['Red can'], url: drawn(360, 640) }] }, measured, choices: ['yes', 'no', 'change'], pieces: [{ name: 'Sam', made: 'composited', says: 'It stands there.', originals: [] }] };
+      const now = await answer.json(); // with a yes to its opening, and to the short test
+      return json({ ...now, asks: [ask], steps: { ...now.steps, opening: true, movement: 'd', ready: true }, review: { ...now.review, scenes: [{ id: first, state: 'kept' }] } });
     };
-    const seen = [];
-    const after = [];
+    const [seen, after, bright] = [[], [], []];
     for (rows of [1, 7]) {
       asked = true;
       document.querySelector('#new').click();
@@ -244,10 +246,13 @@ test('Beside another app the button for the yes to a first picture is in sight, 
       (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes('Beside each other')), 'the film in the list')).click();
       const yes = await until(() => [...document.querySelectorAll('#asks .primary')].find((b) => b.textContent === 'Yes, film it' && b.getBoundingClientRect().width && document.querySelectorAll('#asks .measured li').length === rows), 'the question');
       await Promise.all([...document.querySelectorAll('#asks img')].map((i) => i.decode()));
+      document.querySelector('.strip .tile').click(); // they look at the opening once more meanwhile
+      await until(() => document.querySelector('.strip .tile').classList.contains('open'), 'the opening');
       document.querySelector('#asks').scrollIntoView({ block: 'start', behavior: 'instant' });
       const [b, title, picture] = [yes, document.querySelector('#asks h2'), document.querySelector('#asks .side-result > img')].map((x) => x.getBoundingClientRect());
       const over = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       seen.push([title, picture, b].map((r) => r.top >= 0 && r.bottom <= innerHeight).concat(yes.contains(over), title.right <= picture.left, document.querySelector('#asks .side-left').scrollHeight > innerHeight));
+      bright.push([...document.querySelectorAll('button.primary')].filter((x) => x.checkVisibility()).map((x) => x.textContent));
       // After that yes the Autopilot goes on with the scene, if it was the one that waited, and its window shows how far it is.
       waits = rows > 1;
       yes.click();
@@ -255,11 +260,12 @@ test('Beside another app the button for the yes to a first picture is in sight, 
       await new Promise((r) => { setTimeout(r, 300); });
       after.push(document.querySelector('#pilot').open);
     }
-    return [...seen, [after, said]];
-  }, id);
+    return [...seen, [after, said, bright]];
+  }, id, opening, second);
   assert.deepEqual(short, [true, true, true, true, true, false], 'the question, the picture and the yes, without scrolling');
   assert.deepEqual(long, [true, true, true, true, true, true], 'the same when there is more to read than fits into the window');
-  assert.deepEqual(after, [[false, true], ['yes', 'yes']], 'whoever made it on the page of the film stays there');
+  assert.deepEqual(after.slice(0, 2), [[false, true], ['yes', 'yes']], 'whoever made it on the page of the film stays there');
+  assert.deepEqual(after[2], [['Yes, film it'], ['Yes, film it']], 'and below the question no other button leads away from it');
 });
 
 test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
