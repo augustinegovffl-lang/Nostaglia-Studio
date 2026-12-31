@@ -8,9 +8,9 @@ import path from 'node:path';
 export const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 export const noPage = !BROWSER && 'there is no browser here that could open the page';
 
-// Gives { go, run, paint, size, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
+// Gives { go, run, first, paint, size, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
 // use press() and until() from below, and import() takes the modules of the page. paint(points): a stroke with the mouse, along points of the window.
-// size(width, height): a window of that size from now on.
+// size(width, height): a window of that size from now on. first(fn, ...args): runs in every page that is opened from now on, before its own scripts.
 export async function openPage(url) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-page-'));
   const child = spawn(BROWSER, ['--headless=new', '--no-sandbox', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
@@ -22,7 +22,12 @@ export async function openPage(url) {
   from.on('data', (text) => {
     const all = (rest + text).split('\0');
     rest = all.pop();
-    for (const { id, result, error } of all.map((x) => JSON.parse(x))) { const one = open.get(id); open.delete(id); if (error) one?.reject(new Error(error.message)); else one?.resolve(result); }
+    for (const { id, result, error, method, sessionId: where } of all.map((x) => JSON.parse(x))) {
+      // Whoever leaves the page while something is being made is asked whether they want to, and nobody is there to answer. See first().
+      if (method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }, where).catch(() => {});
+      const one = open.get(id); open.delete(id);
+      if (error) one?.reject(new Error(error.message)); else one?.resolve(result);
+    }
   });
   for (const pipe of [to, from]) pipe.on('error', () => {});
   child.once('exit', () => { for (const one of open.values()) one.reject(new Error('The browser has closed.')); open.clear(); });
@@ -47,10 +52,11 @@ export async function openPage(url) {
     for (const p of points.slice(1)) await mouse('mouseMoved', p);
     await mouse('mouseReleased', points.at(-1));
   }
+  const first = async (fn, ...args) => { await send('Page.enable', {}, sessionId); await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${fn})(...${JSON.stringify(args)})` }, sessionId); };
   await go(url);
   const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   return {
-    go, run, paint, size,
+    go, run, first, paint, size,
     async close() {
       const over = child.exitCode === null && child.signalCode === null ? new Promise((r) => { child.once('exit', r); }) : null;
       await send('Browser.close').catch(() => {});

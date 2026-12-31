@@ -15,7 +15,7 @@ import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { planNow } from '../approval/does.js';
-import { hasOldBody, olderIn, showsBody } from '../composite/film.js';
+import { hasOldBody, olderIn, secondsOf, showsBody } from '../composite/film.js';
 import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
@@ -39,7 +39,7 @@ export const DIRECTIONS = {
       still: 'The driver stays seated and does not move', face: 'The face of the driver keeps its shape', silent: 'Only you speak', away: 'Your eyes stay up, and go down to the ground only for a moment', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', found: 'The can is large enough in the picture when you find it', cap: 'You open its fuel cap before you pour',
       joins: 'Every scene goes on exactly where the one before ended', shown: 'The film shows every scene the way you said yes to it', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
       lines: 'Your lines, each one once', silence: 'Silence between the lines', sounds: 'The door, your steps and clothes, the can, the gasoline, the engine and the wind can be heard', quiet: 'In the end its engine fades away, and only the wind is left', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
-      alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
+      ground: 'The ground stands still, and only blades of grass sway', alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
     },
   },
 };
@@ -468,6 +468,32 @@ function seenIn(project, direction, e, findings) {
   return answers;
 }
 
+// ---------- In the clips ----------
+// Whether the soil stands still, as it was measured in the clip of every scene right after that was drawn, see ground.js. Neither the plan nor the finished film
+// tells that. Null for a film that the video AI has made out of these scenes: it goes its own ways.
+const inScenes = (list) => `scene${list.length > 1 ? `s ${list.slice(0, -1).join(', ')} and` : ''} ${list.at(-1)}`;
+function groundNow(project) {
+  let from = 0;
+  const all = project.scenes.flatMap((scene, i) => {
+    const clip = scene.composite ? currentClip(project, scene) : null;
+    const one = { scene, n: i + 1, from, clip, row: clip?.beside?.rows?.find((r) => r.id === 'ground') ?? null };
+    from += secondsOf(scene) ?? 0;
+    return clip && !clip.along ? [one] : [];
+  });
+  if (!isPlayed(project)) return null;
+  const answer = (state, how, items = []) => ({ state, items, how, by: 'clips' });
+  if (!all.length) return answer('open', 'The app measures it in every scene that it draws, as soon as that is made.');
+  const has = (state) => all.filter((x) => x.row?.state === state);
+  const moves = has('found');
+  if (moves.length) return answer('found', null, moves.map(({ scene, n, from: begins, row }) => ({ text: row.text, scene: scene.id, n, at: row.at === null ? null : once(begins + row.at) })));
+  // Drawn before the ground stood still. Whoever has scenes like that is offered to have them made once more, see makeBetter() in src/autopilot/directed.js.
+  const old = all.filter(({ scene, clip }) => olderIn(project, scene, clip)?.includes('ground'));
+  if (old.length) return { ...answer('open', `In ${inScenes(old.map((x) => x.n))} it still moves in the wind, as the app drew it before. Have ${old.length > 1 ? 'them' : 'it'} made once more.`), old: true };
+  const [still, rest] = [has('fine'), all.filter((x) => x.row?.state !== 'fine')];
+  if (!still.length) return answer('open', 'The app could not measure it. Look at the grass and the soil yourself.');
+  return answer('fine', `Measured in ${inScenes(still.map((x) => x.n))}, right after ${still.length > 1 ? 'they were' : 'it was'} drawn: no piece of the soil moves.${rest.length ? ` In ${inScenes(rest.map((x) => x.n))} that could not be measured.` : ''}`);
+}
+
 // What goes along with a film when the video AI takes its scenes over: what was planned in them, and what everybody is called. direction: of the film as it is now.
 export function takenOver(project) {
   const direction = directionOf(project);
@@ -487,6 +513,8 @@ export function checkDirection(project, report = null) {
   if (!direction) return null;
   const { name, rules } = DIRECTIONS[direction.id];
   const now = isPlayed(project) ? plannedNow(project, direction) : asPlanned(direction.planned);
+  const ground = groundNow(project);
+  if (ground) now.ground = ground;
   const then = report ? seenIn(project, direction, report.evidence, report.findings) : {};
   return { id: direction.id, name, rules: Object.entries(rules).map(([id, text]) => {
     // What is wrong in the scenes is wrong, also when the film was made before that.
@@ -502,7 +530,7 @@ export function checkDirection(project, report = null) {
 //   report   the newest one of its finished film, { evidence, findings }, or null
 export function openFindings(project, report = null) {
   const direction = checkDirection(project, report);
-  const rules = (direction?.rules ?? []).filter((r) => r.state !== 'fine').flatMap(({ id, name, state, items, how }) => (items.length ? items : [{ text: how, scene: null, n: null, at: null }]).map((i) => ({ id, name, state, text: i.text, scene: i.scene ?? null, n: i.n ?? null, at: i.at ?? null, from: 'direction' })));
+  const rules = (direction?.rules ?? []).filter((r) => r.state !== 'fine' && !r.old).flatMap(({ id, name, state, items, how }) => (items.length ? items : [{ text: how, scene: null, n: null, at: null }]).map((i) => ({ id, name, state, text: i.text, scene: i.scene ?? null, n: i.n ?? null, at: i.at ?? null, from: 'direction' })));
   // What the direction says itself isn't said a second time.
   const TOLD = { jump: 'cuts', zoom: 'zoom', alike: 'alike' };
   const found = Object.values(report?.findings ?? {}).filter((f) => f.state === 'found' && !(direction && TOLD[f.id])).flatMap((f) => f.items.slice(0, 5).map((i) => ({ id: f.id, name: f.name, state: 'found', text: i.text, scene: i.scene ?? null, n: i.n ?? null, at: i.at ?? null, from: 'report' })));
@@ -515,7 +543,7 @@ export function openFindings(project, report = null) {
   const hands = before.length < seen.length ? before.map(({ s, n }) => ({
     id: 'hands', name: 'Your hands and clothes look the same in every scene', state: 'found', text: `Scene ${n} still shows your hands, sleeves and shoes as they were before an update of the app. Other scenes show the new ones. Open it, and have it made with the new hands.`, scene: s.id, n, at: null, from: 'scenes',
   })) : [];
-  // And the same for the ground: in some of them it still moves in the wind, in others it stands still.
+  // And the same for the ground: in some of them it still moves in the wind, in others it stands still. That is said here, and not with the rules (old).
   const made = project.scenes.map((s, i) => ({ s, n: i + 1, clip: currentClip(project, s) })).filter(({ s, clip }) => clip && s.composite);
   const moves = made.filter(({ s, clip }) => olderIn(project, s, clip)?.includes('ground'));
   const ground = moves.length < made.length ? moves.map(({ s, n }) => ({

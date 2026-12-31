@@ -9,7 +9,7 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const { cleanScene } = await import('../public/composite/plan.js');
 const { around } = await import('../src/around.js');
-const { heardInAll, movingBy } = await import('../src/composite/sound.js');
+const { heardInAll, layScenes, movingBy } = await import('../src/composite/sound.js');
 const { comesLate, fft, richOf, soundsHeard, soundsIn, standsOut } = await import('../src/inspect/sounding.js');
 const { speechKey } = await import('../src/media.js');
 const { decode, RATE, SOUNDS, writeWav } = await import('../src/mix.js');
@@ -45,7 +45,9 @@ async function filmOf(name, change = () => {}, over = null, said = []) {
   return file;
 }
 const at = (t, text) => `${t === null ? '-' : Math.round(t * 10) / 10} ${text}`;
-const heard = async (...how) => soundsIn(project, await filmOf(...how), planned);
+// The list that a finished film keeps of the sounds that were put into it.
+const { laid } = await layScenes(project, project.scenes, path.join(dir, 'laid.wav'));
+const heard = async (...how) => soundsIn(project, await filmOf(...how), planned, { laid });
 
 test('the tones of a sound are the right ones, and it is found where it is, also under a louder one', () => {
   const [re, im] = [Float64Array.from({ length: 1024 }, (_, i) => Math.cos((2 * Math.PI * 37 * i) / 1024)), new Float64Array(1024)];
@@ -101,6 +103,27 @@ test('each mistake is found, and nothing else with it', async () => {
   // Something is heard where only the wind should be.
   const { quiet } = soundsHeard(await heard('end', (l) => { l.hits.push({ name: 'dog', at: 13.5, gain: 0 }); }), at);
   assert.match(quiet.items.join(), /Something else than the wind can be heard in the last seconds\.$/);
+});
+
+test('a film that was joined before the app had some of its sounds has no mistake because of that', async () => {
+  const isNew = (name) => ['car-door-open', 'engine-start', 'starter'].includes(name);
+  assert.deepEqual(laid.filter(([name]) => isNew(name) || name === 'engine').map(([name]) => name).sort(), ['car-door-open', 'engine', 'engine-start', 'starter'], 'the list has the single sounds, and what drives');
+  assert.deepEqual(laid.find(([name]) => name === 'car-door-open'), ['car-door-open', 0.8]);
+  const before = laid.filter(([name]) => !isNew(name));
+  const older = await filmOf('older', (l) => { l.hits = l.hits.filter((h) => !isNew(h.name)); l.moving = l.moving.filter((m) => !isNew(m.name)); });
+  // Its list says what was put into it. The rest is looked for as always, and what the app has learned since then is told.
+  const r = await soundsIn(project, older, planned, { laid: before });
+  assert.deepEqual([r.known, r.newer.map((x) => [x.n, x.name]).sort()], [true, [[1, 'car-door-open'], [2, 'engine-start'], [2, 'starter']]]);
+  const { sounds } = soundsHeard(r, at);
+  assert.equal(sounds.state, 'fine', JSON.stringify(sounds.items));
+  assert.match(sounds.how, new RegExp(`^The app looked for all ${before.length} sounds .* The app has 3 more for these scenes by now: your car door and the engine when it starts\\. They come in when the film is joined anew\\.$`));
+  // Without that list nobody knows it, and nothing is claimed.
+  const open = soundsHeard(await soundsIn(project, older, planned), at).sounds;
+  assert.equal(open.state, 'open', JSON.stringify(open));
+  assert.match(open.how, /^The app didn't find your car door at 0\.8 seconds and the engine when it starts at [\d.]+ seconds\. An older version of the app has joined this film, so these sounds may be newer than it\./);
+  // What is in it, but at the wrong moment, is a mistake all the same.
+  const late = soundsHeard(await soundsIn(project, await filmOf('older and late', (l) => { l.hits = l.hits.filter((h) => !isNew(h.name)); l.hits.find((h) => h.name === 'cap-off').at += 0.15; }), planned), at).sounds;
+  assert.deepEqual([late.state, late.items], ['found', ['5.4 The metal at the tank is heard 0.2 seconds too late, at 5.4 seconds.']]);
 });
 
 test('only for films out of own scenes, and it stops when somebody says so', async () => {

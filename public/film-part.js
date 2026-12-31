@@ -42,7 +42,7 @@ export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.st
 
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
 // on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
-// film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are.   speak(): the voice that stands there says their words.
+// film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are, or once more with new sounds.   speak(): the voice that stands there says their words.
 // silent(yes): the film is made without them, or with them after all.   voices(what): opens the window with all voices, or with 'connect' only what connects their account.
 // again(): has the scenes made once more in which the app draws something better by now, see older.js.
 export function filmCard({ make, put, open, only, film: shoot, join, speak, silent, voices, again }) {
@@ -54,7 +54,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, better, next, comes, whole, joins, ends, voice, films } = film;
+    const { title, why, scenes, better, next, comes, whole, joins, sounds, ends, voice, films } = film;
     const filmed = (s) => { const x = s.state === 'kept' && films?.scenes.find((y) => y.scene === s.scene); return x ? (x.why ? `Its film waits. ${x.why}` : FILMED[x.state]) : null; };
     const state = (s) => (s.job?.said ? SAYS.kept : s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? (s.longer ? 'Your words need more time in it, so it is made again' : SAYS[s.state]));
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
@@ -86,6 +86,10 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
       shoots ? hint(takes(next.minutes)) : null,
       // The question about a scene says it already, with the bright button. And whoever has pressed it sees above how far that is.
       better && !scenes.some((s) => s.older && AT_WORK.includes(s.job?.state)) ? canBeBetter(better, { again }) : null,
+      sounds && !why && !better ? el('div', { class: 'can-be-better' }, [
+        el('p', { textContent: `The app has ${many(sounds.many, 'new sound')} for this film by now: ${inWords(sounds.kinds)}.` }),
+        el('div', { class: 'row' }, [button(`Put ${sounds.many === 1 ? 'it' : 'them'} into the film`, () => join(), { class: 'big' }), hint('Your scenes stay exactly as they are. They are joined once more, and the film that you have now stays too.')]),
+      ]) : null,
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
       speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,
       next?.does === 'join' && !voice ? hint('Nobody says anything in it yet. If you want to, write your words into the scenes first, under "What you say".') : null,

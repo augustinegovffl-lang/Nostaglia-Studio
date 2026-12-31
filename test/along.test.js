@@ -56,6 +56,8 @@ test('Why a scene can\'t be filmed is said in one sentence, before anything is b
 
   const why = () => whyNotAlong(project(), first());
   assert.equal(why(), 'First choose the best way in the movement test.');
+  choose('one that this version of the app doesn\'t know');
+  assert.equal(why(), 'First choose the best way in the movement test.');
   choose('a');
   assert.match(why(), /^You chose version A in the movement test\. With it your scenes stay as the app draws them\. The video AI moves its camera as it likes/);
   choose('b');

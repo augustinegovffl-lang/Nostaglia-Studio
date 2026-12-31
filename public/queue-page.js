@@ -9,10 +9,10 @@ export function queueList(box, { runs, left, openId, act, open, stop, time, pilo
   const names = left.map((job) => job.title).join(', ');
   const item = (run, i) => {
     const waiting = run.status === 'queued';
-    const about = waiting ? 'Waits for its turn' : [run.step, run.secondsLeft && `${time(run.secondsLeft)} left`].filter(Boolean).join(', ');
+    const about = waiting ? 'Waits for its turn' : [run.step !== run.title && run.step, run.secondsLeft && `${time(run.secondsLeft)} left`].filter(Boolean).join(', ');
     return el('li', {}, [
       el('button', { type: 'button', class: run.projectId && run.projectId === openId ? 'link active' : 'link', textContent: run.title, onclick: () => (run.projectId ? open(run.projectId) : pilot()) }),
-      el('p', { class: 'hint', textContent: about }),
+      ...(about ? [el('p', { class: 'hint', textContent: about })] : []),
       ...(waiting ? [] : [el('progress', { max: 1, 'aria-label': run.title, ...(run.total > 1 ? { value: run.done / run.total } : {}) })]),
       ...(run.auto ? [el('button', { type: 'button', class: 'quiet', textContent: 'By the Autopilot', onclick: pilot })] : []),
       ...(run.auto ? [] : [el('div', { class: 'row tight' }, [
@@ -23,8 +23,9 @@ export function queueList(box, { runs, left, openId, act, open, stop, time, pilo
     ]);
   };
   box.hidden = !runs.length && !left.length;
-  // The open video says how far it is itself. In a narrow window this list stands right above that, so it is left out there, see styles.css.
-  box.classList.toggle('only-open', !left.length && runs.every((run) => run.projectId && run.projectId === openId));
+  // The open video says how far it is itself, and that the app is looking at it. In a narrow window this list stands right above that, so it is left out there, see
+  // styles.css.
+  box.classList.toggle('only-open', !left.length && !!openId && runs.every((run) => (run.projectId ?? run.about) === openId));
   box.replaceChildren(
     ...(left.length ? [el('div', { class: 'banner', role: 'status' }, [
       el('p', { textContent: `${count(left.length)} not finished when the app was closed: ${names}` }),

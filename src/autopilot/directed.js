@@ -14,12 +14,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { whatIsNext } from '../../public/composite/stories.js';
 import { whatIsBetter } from '../../public/older.js';
+import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
 import { olderIn } from '../composite/film.js';
 import { stepsOf } from '../composite/steps.js';
 import { putNext } from '../composite/next.js';
 import { onlyForWords } from '../composite/words.js';
 import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
+import { soundsSince } from '../inspect/index.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
 import { currentClip, currentSpeech, hasWords, mediaOf } from '../media.js';
 import { say, stateOf } from '../review.js';
@@ -81,10 +83,11 @@ export function whyNotYet(project) {
   return steps.opening ? 'First it needs your choice in the movement test.' : 'First it needs your yes to the opening picture.';
 }
 
-// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, joins, ends, voice, films }. next: { scene, n, does } or null when it
+// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, joins, sounds, ends, voice, films }. next: { scene, n, does } or null when it
 // waits for a person. does: 'make' a scene, 'look' at one that is there already, let a 'voice' say the words, 'film' a scene with the video AI, with many for how
 // many of them and minutes, or 'join' all of them. comes: { name, n } of the scene that has to be put together next, when every scene so far has its yes, see
-// public/composite/stories.js. whole: whether it is being joined, or is joined already. joins: { state, why } of its job as long as that isn't over. ends: whether
+// public/composite/stories.js. whole: whether it is being joined, or is joined already. joins: { state, why } of its job as long as that isn't over. sounds: { many, kinds }
+// of the ones that the app has for a finished film by now, and that aren't in it, see soundsSince in src/inspect/index.js. ends: whether
 // its last scene is there. Of a scene, sent: what somebody wrote when they sent it back. longer: that it has to be made again only because its words need more
 // time. In a job and in joins, why: what this Mac has too little of right now, so that it doesn't go on. said: somebody has said yes to it already, and that is only
 // written down when the app has finished what it is at work on. voice: who says the words, see linesOf() in lines.js, with
@@ -108,11 +111,20 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   // About how long the video AI takes for it, in minutes, or null as long as nobody can know that on this Mac.
   if (next?.does === 'film') next.minutes = alongMinutes(project, next.many > 1 ? films.open.map((n) => project.scenes[n - 1]) : [project.scenes[next.n - 1]]);
   const whole = isJoined(project) && !voice?.open.length;
-  const [joining, speaking] = [whole ? null : jobs.find((j) => j.kind === 'joined'), jobs.find((j) => j.kind === 'lines')];
+  // Once it is joined, the same job looks at the film. And a film that is there already can be joined once more, with new sounds.
+  const [joining, speaking] = [jobs.find((j) => j.kind === 'joined' && (!whole || !j.step || ['whole', 'film'].includes(j.step))), jobs.find((j) => j.kind === 'lines')];
   return {
     project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, better: why ? null : whatIsBetter(scenes), next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
+    sounds: whole && !jobs.some((j) => j.kind === 'joined') ? soundsSince(project, filmIn(project)) : null,
     ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films,
   };
+}
+// The same for a page. When something in there breaks, the window still opens, and it leads into the film.
+const LOST = 'The app can\'t tell right now how far it is. Everything that you have made is still there.';
+export function filmForPage() {
+  const project = theFilm();
+  const { id, title } = project ?? {};
+  return anyway('How far the film is', () => describeFilm(project), () => ({ project: id, title, name: null, why: LOST, scenes: [], better: null, next: null, comes: null, whole: false, joins: null, sounds: null, ends: false, voice: null, films: null }));
 }
 // The scene that has to be put together next: { name, n }, or null. open: whether one that is there still waits for a yes.
 export const comesNext = (project, open) => (open || whyNotYet(project) || hasItsEnd(project) ? null : whatIsNext(project));
@@ -140,7 +152,8 @@ function filmsNext(films) {
   const one = films.scenes.find((s) => s.n === films.open[0]);
   return { scene: one.scene, n: one.n, does: 'film', many: films.took.film ? films.open.length : 1 };
 }
-const isJoined = (project) => { const film = (project.exports ?? []).find((x) => x.film && !x.preview); return !!film && project.scenes.every((s) => currentClip(project, s)) && film.scenes === madeOf(project); };
+const filmIn = (project) => (project.exports ?? []).find((x) => x.film && !x.preview);
+const isJoined = (project) => { const film = filmIn(project); return !!film && project.scenes.every((s) => currentClip(project, s)) && film.scenes === madeOf(project); };
 // The files that a joined film is made of: the clip of every scene, and the voice in it.
 const madeOf = (project) => project.scenes.map((s) => { const voice = currentSpeech(project, s)?.file; return `${currentClip(project, s)?.file ?? ''}${voice ? `+${voice}` : ''}`; }).join(' ');
 
@@ -274,7 +287,7 @@ const joined = {
   id: 'joined', name: 'Remember it', says: 'Writing down what the film is made of',
   does(me) {
     const project = projectOf(me);
-    const made = project.exports.find((x) => x.film && !x.preview);
+    const made = filmIn(project);
     made.scenes = madeOf(project);
     store.saveProject(project);
     return { file: made.file };
@@ -311,9 +324,9 @@ export function isSettled(project) {
   return Date.now() - same.since >= QUIET * minute();
 }
 // Somebody presses the button of the next scene, or the one of a certain scene. film: the scene that the video AI shall film, or 'all' for every one that is
-// left. join: the film is joined as it is, also when scenes could still be filmed. voice: the voice that the page has named says their lines. silent: the film is
-// made without them, and false takes that back. A job that waits for it already goes on. Gives null when they have to say first who speaks, or whether the video AI films their scenes, and
-// nothing is begun then.
+// left. join: the film is joined as it is, also when scenes could still be filmed, and once more when the app has new sounds for it. voice: the voice that the page
+// has named says their lines. silent: the film is made without them, and false takes that back. A job that waits for it already goes on. Gives null when they have
+// to say first who speaks, or whether the video AI films their scenes, and nothing is begun then.
 export async function makeNext({ scene = null, film = null, join = false, voice = false, silent = null } = {}) {
   const project = theFilm();
   if (!project) throw fail('There is no film with a direction yet.', 409);
@@ -335,7 +348,7 @@ export async function makeNext({ scene = null, film = null, join = false, voice 
     const { next } = describeFilm(saysNothing(project));
     return next?.does === 'join' ? begin(project, next) : null;
   }
-  const next = scene ? { scene, n: numberOf(project, scene), does: 'make' } : join && now.next?.does === 'film' ? { scene: null, n: null, does: 'join' } : now.next;
+  const next = scene ? { scene, n: numberOf(project, scene), does: 'make' } : join && (now.next?.does === 'film' || now.sounds) ? { scene: null, n: null, does: 'join' } : now.next;
   if (!next) throw fail(now.scenes.some((s) => s.state !== 'kept') ? 'A scene waits for you already.' : now.films?.busy ? 'The video AI is still at work on a scene, or a scene waits for your choice.' : now.ends ? 'Every scene has your yes, and the film is joined.' : soFar(now.comes), 409);
   return THEIRS.includes(next.does) ? null : begin(project, next);
 }
@@ -395,22 +408,24 @@ async function haveFilmed(project, which) {
 // Somebody has said yes to a scene somewhere else, in its review or on the page of the film, or has changed it instead of answering. Then nobody has to be asked for it again.
 export function answeredElsewhere() {
   if (!isThere()) return;
-  for (const { id, project, step, wants } of all("SELECT id, project, step, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'")) {
+  // One question of which that can't be told stays open, and the others don't have to wait for it.
+  const each = (rows, work) => { for (const row of rows) anyway('Whether a question is answered already', () => work(row)); };
+  each(all("SELECT id, project, step, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'"), ({ id, project, step, wants }) => {
     const video = store.getProject(project ?? '');
     // Before it is made, it can only wait for a yes to its first picture. Whoever changes the scene meanwhile has made that picture an old one.
-    if (step === 'film') { if (video && !asksOf(video).length) asksNoMore(id); continue; }
+    if (step === 'film') { if (video && !asksOf(video).length) asksNoMore(id); return; }
     const scene = video?.scenes.find((s) => s.id === wants.scene);
     const seen = one("SELECT gave FROM steps WHERE job = ? AND name = 'look'", id)?.gave?.file;
     if (scene && seen && stateOf(video, scene).state === 'kept' && currentClip(video, scene)?.file === seen) answer(id, { yes: true });
-  }
+  });
   // When there are no words left in the film, nobody has to listen to them.
-  for (const { id, project } of all("SELECT id, project FROM jobs WHERE kind = 'lines' AND state = 'asking'")) if (!store.getProject(project ?? '')?.scenes.some(hasWords)) stopJob(id);
+  each(all("SELECT id, project FROM jobs WHERE kind = 'lines' AND state = 'asking'"), ({ id, project }) => { if (!store.getProject(project ?? '')?.scenes.some(hasWords)) stopJob(id); });
   // The same for a film of the video AI that somebody has taken in the review. When the scene is another one by now, there is nothing left to choose.
-  for (const { id, project, wants } of all("SELECT id, project, wants FROM jobs WHERE kind = 'along' AND state = 'asking'")) {
+  each(all("SELECT id, project, wants FROM jobs WHERE kind = 'along' AND state = 'asking'"), ({ id, project, wants }) => {
     const video = store.getProject(project ?? '');
     const scene = video?.scenes.find((s) => s.id === wants.scene);
     const seen = one("SELECT gave FROM steps WHERE job = ? AND name = 'film'", id)?.gave?.file;
     if (!scene || filmToSee(video, scene)?.file !== seen) stopJob(id);
     else if (stateOf(video, scene).state === 'kept' && currentClip(video, scene)?.file === seen) answer(id, { yes: true, pick: 'film' });
-  }
+  });
 }
