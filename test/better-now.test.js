@@ -8,7 +8,7 @@ import { sayYes } from './helpers.js';
 import { noPage, openPage } from './in-page.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
-const { base, call, ok, over, agreed, add } = await ownLibrary(test);
+const { base, call, ok, over, agreed, add, hold } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '180x320x8x1';
 process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
 const { goingOn, whereItStands } = await import('../src/autopilot/going-on.js');
@@ -158,6 +158,24 @@ test('Whoever has written down what is wrong with a scene gets the same offer, a
   assert.deepEqual(now.map((j) => [j.state, j.step, j.wants.wishes.slice(-2).filter((w) => w.pick === 'better').length]), [['asking', 'scene-ok', 1], ['asking', 'scene-ok', 1]], now.map((j) => j.error ?? j.note).join());
   assert.deepEqual([now[0].id, clips().map((c) => c?.ground)], [asked.id, [GROUND, GROUND, undefined]]);
   assert.deepEqual([(await pilot()).film.better, goingOn().button], [null, 'Look at it']);
+});
+
+test('A yes to the first one counts at once, also while the app is still at work on the second one', { skip: noBrowser }, async (t) => {
+  asBefore();
+  const [first, second] = getProject(id).scenes.map((s) => s.id);
+  await ok('POST', '/api/autopilot/film', { better: true });
+  const asked = await until(() => clips()[0]?.ground === GROUND && jobFor(first, "'asking'"), 'the first one was never there');
+  const goOn = hold(); // the second one takes as long as this needs
+  t.after(goOn);
+  await until(() => jobFor(second, "'working'"), 'the second one was never begun');
+  await ok('PUT', `/api/autopilot/jobs/${asked.id}`, { what: 'answer', yes: true, pick: 'next' });
+  // The app writes it down as soon as it has its hands free. Until then nothing sounds as if that scene was made again, and nobody can take their own yes out of the line.
+  const { film, jobs } = await pilot();
+  assert.deepEqual(film.scenes.slice(0, 2).map((s) => [s.job?.state, !!s.job?.said]), [['waiting', true], ['working', false]]);
+  assert.deepEqual([first, second].map((scene) => jobs.find((j) => j.id === jobFor(scene).id).answered), [true, false]);
+  goOn();
+  assert.deepEqual([(await over(asked.id)).state, (await agreed(jobFor(second).id)).state, (await pilot()).film.scenes.map((s) => s.state)], ['done', 'asking', ['kept', 'look', 'new']]);
+  assert.ok((await pilot()).film.scenes.every((s) => !s.job?.said));
 });
 
 test('In the question about such a scene the button for that is the bright one, also in a narrow window', { skip: noBrowser || noPage }, async (t) => {

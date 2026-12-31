@@ -69,6 +69,8 @@ export function wishOf(project) {
   }
   return null;
 }
+// Whether somebody has said yes to the scene of this job already. It is only written down when the app has finished what it is at work on, and nothing is made again for it.
+export const saidYes = (job) => job.kind === 'scene' && ['waiting', 'working'].includes(job.state) && (job.step === 'keep' || (job.step === 'scene-ok' && !!one("SELECT gave FROM steps WHERE job = ? AND name = 'scene-ok' AND state = 'done'", job.id)?.gave?.yes));
 // The scene whose question stands in the window of the Autopilot right now, for the page of the film: its id, or null.
 export const askingOf = (project) => (project.direction ? jobsOf(project.id, "'scene'") : []).find((j) => j.state === 'asking' && j.step === 'scene-ok')?.wants.scene ?? null;
 // Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.
@@ -97,7 +99,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
     const wish = s.state === 'kept' || job?.step !== 'film' || job.state !== 'paused' ? null : wishIn(job);
     const sent = wish?.pick === 'better' ? null : wish;
     const longer = s.state === 'changed' && onlyForWords(project, project.scenes.find((x) => x.id === s.scene));
-    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job), ...(job.step === 'keep' && { said: true }) }, sent: sent && sent.text, ...(longer && { longer }) };
+    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job), ...(saidYes(job) && { said: true }) }, sent: sent && sent.text, ...(longer && { longer }) };
   });
   const [why, ends, voice] = [whyNotYet(project), hasItsEnd(project), linesOf(project)];
   const comes = scenes.length ? comesNext(project, scenes.some((s) => s.state !== 'kept')) : null;
