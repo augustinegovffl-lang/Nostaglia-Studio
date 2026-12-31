@@ -73,10 +73,11 @@ export async function bringPlace(project, name) {
   return { asset, place };
 }
 // What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
-// the road that runs through it (road, see public/composite/drive.js), and what stands there (stands, see public/composite/stands.js). It belongs to the view in which the place came.
-function known({ view, nearer = [], road = null, stands = [] }, asset) {
+// the road that runs through it (road, see public/composite/drive.js), what stands there (stands, see public/composite/stands.js), and for how many degrees its picture runs back
+// beyond its left edge (edges.left, see wayAround in public/composite/surroundings.js). It belongs to the view in which the place came.
+function known({ view, nearer = [], road = null, stands = [], edges = null }, asset) {
   const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
-  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }), ...(edges && { edges: { ...edges, of } }) };
 }
 const along = ({ nearer = [], stands = [] }) => [...nearer.flatMap((n) => [n.file, n.front?.file]), ...stands.map((x) => x.file)].filter(Boolean);
 function alongWith(place, dir, asset) {

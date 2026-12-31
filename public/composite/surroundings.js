@@ -474,7 +474,9 @@ const chance = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; retur
 // back), and the same for the part that comes after it. Second: how much of that one is seen already, how much of its calm colours, which go over into
 // each other more slowly, and how high the lower two lines of the hills are there. Third: how much the right edge counts for the light, and how high the
 // upper line is, above which the sky begins, and how much of the second one is seen already in the sky.
-export function wayAround({ left, right }, columns) {
+// back: for how many degrees the picture runs back beyond its left edge before another part of it follows. A road at that edge simply goes on then, while in
+// another part it can lie elsewhere, and one would see a step in it. That much is put in the place of whole parts, and all others stay as they are without it.
+export function wayAround({ left, right }, columns, back = 0) {
   const own = right - left;
   const open = 2 * Math.PI - own; // what has to be filled
   const fade = Math.min(FADE, own * 0.18);
@@ -519,14 +521,17 @@ export function wayAround({ left, right }, columns) {
   const parts = [...first, ...half(-1, n - first.length).reverse()].map((from, k) => ({ from: k * (long - fade), to: k * (long - fade) + long, way: from, runs: 1 }));
   // At both edges it runs back like in a mirror. All that is small goes over into the next part within a few degrees. The colours behind it, see calmOf,
   // and the height of the hills do it more gently.
-  const all = [{ from: 0, to: fade, way: right, runs: -1 }, ...parts, { from: open - fade, to: open, way: left + fade, runs: -1 }];
+  const fewer = clamp(round((back * RAD) / (long - fade)), 0, n - 1);
+  const until = open - fewer * (long - fade);
+  const all = [{ from: 0, to: fade, way: right, runs: -1 }, ...parts.slice(0, n - fewer), { from: until - fade, to: open, way: left + open - until + fade, runs: -1 }];
   const gently = Math.min(16 * RAD, 0.9 * (long - fade));
   const rim = Math.min(EDGE, fade);
   const seen = (x, q) => { const way = x.way + (q - x.from) * x.runs; return way < left ? [2 * left - way, -x.runs] : way > right ? [2 * right - way, -x.runs] : [way, x.runs]; };
   const turns = all.slice(1).map((x, k) => {
     const middle = (x.from + all[k].to) / 2;
-    const during = (long) => (k === 0 ? [0, long] : k === all.length - 2 ? [open - long, open] : [middle - long / 2, middle + long / 2]);
-    return { quick: during(k === 0 || k === all.length - 2 ? rim : fade), slow: during(gently), sky: during(Math.min(CLOUDS, gently)) };
+    const atEdge = k === 0 || (k === all.length - 2 && !fewer);
+    const during = (long) => (k === 0 ? [0, long] : atEdge ? [open - long, open] : [middle - long / 2, middle + long / 2]);
+    return { quick: during(atEdge ? rim : fade), slow: during(gently), sky: during(Math.min(CLOUDS, gently)) };
   });
   const list = new Float32Array(TURNS * 12);
   const lineAt = (way, k) => { const x = clamp(((way - left) / own) * COLUMNS - 0.5, 0, COLUMNS - 1.001); return mix(columns[Math.floor(x)].lines[k], columns[Math.floor(x) + 1].lines[k], x - Math.floor(x)); };
@@ -544,8 +549,8 @@ export function wayAround({ left, right }, columns) {
 }
 
 // ---------- Everything of one background ----------
-// small: a small copy of all of it, near: its lower part as large as it is. Both as bytes, see above.
-export function surroundings(small, near, at, both = false) {
+// small: a small copy of all of it, near: its lower part as large as it is. Both as bytes, see above. back: see wayAround.
+export function surroundings(small, near, at, both = false, back = 0) {
   const reach = 0.075 * at.begin;
   const tones = tonesOf(small, at);
   const ground = softGround(small, at, reach);
@@ -554,7 +559,7 @@ export function surroundings(small, near, at, both = false) {
   const lookUp = (list) => (u, v) => list[clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)];
   const pieces = near ? (share ? [0, 1].map((k) => pieceOf(near, at, ((g) => (u, v) => (k ? g(u, v) : 1 - g(u, v)))(lookUp(share)), reach, k ? [...colours].reverse() : colours)) : [pieceOf(near, at, () => 1, reach)]) : [];
   const columns = columnsOf(small, tones, at);
-  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
+  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns, back), plain: back ? wayAround(at, columns) : null, lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
 }
 
 // ---------- The shader ----------

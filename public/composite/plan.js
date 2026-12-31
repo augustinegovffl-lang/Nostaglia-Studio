@@ -181,8 +181,8 @@ export function farOf(f, { background, view }, size, aspect = 9 / 16) {
 }
 
 const MOST_STANDS = 8; // things that stand at a place by themselves, see stands.js
-// What else is known about its place: further pictures of it, those of this scene and those that came with the place, the road through it, and what stands there. All of that
-// only fits the place as it was seen when it was measured, see viewKey.
+// What else is known about its place: further pictures of it, those of this scene and those that came with the place, the road through it, what stands there, and how its picture
+// goes on beyond its left edge. All of that only fits the place as it was seen when it was measured, see viewKey.
 function beyond(video, scene, back, at) {
   const key = viewKey(scene);
   const [own, came] = [scene.background.nearer, back?.nearer].map((list) => (list ?? []).filter((n) => n.of === key));
@@ -191,7 +191,7 @@ function beyond(video, scene, back, at) {
     ...came.map((n) => ({ ...n, url: at(back.id, n.file), ...(n.front && { front: { ...n.front, url: at(back.id, n.front.file) } }) })),
   ].slice(0, MOST_NEARER);
   const stands = (back?.stands ?? []).filter((x) => x.of === key).slice(0, MOST_STANDS).map((x) => ({ ...x, url: at(back.id, x.file) }));
-  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }) };
+  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }), ...(back?.edges?.of === key && { edges: back.edges }) };
 }
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
 // older: with the head as it was moved before clips said where they end. Only for whoever wants to know where such a clip ends, see src/composite/begins.js.

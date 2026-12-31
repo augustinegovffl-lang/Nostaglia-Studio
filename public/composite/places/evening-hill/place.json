@@ -7,6 +7,7 @@
   "light": { "side": 5, "high": 9, "shadow": 0.45, "blur": 0.6, "much": 0.9, "bright": -0.3, "haze": 0.04, "grain": 1, "car": { "much": 0.65, "bright": 0.3 } },
   "sound": "wind",
   "wind": 1,
+  "edges": { "left": 45 },
   "spots": {
     "vehicle": { "side": -0.05, "far": 9.3, "slope": 8.5 },
     "fuel": { "side": 2.4, "far": 5, "grass": 0.14 }

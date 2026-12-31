@@ -486,6 +486,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // The place itself, wherever one looks: see surroundings.js.
   const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
+  const behind = { value: nothing }; // the way around for the viewer's own car, see park below
   const [later, ONE] = [new THREE.Matrix4(), V3(1, 1, 1)];
   let nearer = { key: '[]', stack: null, squares: [] }; // the same place from other spots, see nearer.js and above.js
   // For what drives: what stands in front of it, see fronts.js, and the place alone as it is seen right now.
@@ -629,7 +630,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // somebody has changed the background or where its horizon is.
   function lookAround() {
     const { view } = plan;
-    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, asksForGrass(plan), nearer.key]);
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, asksForGrass(plan), nearer.key, plan.background.edges?.left]);
     if (key === around.key) return;
     around.key = key;
     for (const t of around.laid) t.dispose();
@@ -645,7 +646,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const lower = () => (k === 1 ? { data: rows(top, h - top), width: w, height: h - top } : smaller((y, many) => rows(top + y, many), w, h - top, Math.round(w * k), Math.max(2, Math.round((h - top) * k))));
     const near = plan.background.kind === 'colour' ? null : { ...lower(), x: 0, y: top * k, whole: [w * k, h * k] };
     const both = [true, false].every((grass) => nearer.squares.some((s) => s?.grass === grass));
-    const { tones, ground, share, colours, pieces: cut, patches, way, lines, calm } = surroundings(small, near, at, both);
+    const { tones, ground, share, colours, pieces: cut, patches, way, plain, lines, calm } = surroundings(small, near, at, both, plan.background.edges?.left);
     // Grass and earth from above, where somebody has painted them, instead of what lies at the lower edge of the picture.
     const pieces = cut.map((p, k) => squareFor(colours?.[k] ?? meanOf(ground.data, ground.line * ground.width), nearer.squares) ?? p);
     own.above.value = pieces.some((p) => p && nearer.squares.includes(p)) ? 1 : 0;
@@ -660,13 +661,14 @@ export async function createComposition(canvas, { width, height, clear = false }
     own.patches.value = patches;
     own.reach.value = at.reach;
     own.grains.value.set(...[0, 1].map((i) => pieces[i]?.grains ?? 0));
-    own.way.value = Object.assign(new THREE.DataTexture(way, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true });
+    [own.way.value, behind.value] = [way, plain].map((list) => list && Object.assign(new THREE.DataTexture(list, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }));
+    behind.value ??= own.way.value;
     own.lines.value = half(lines.flat(), lines.length, 1);
     own.calm.value = half(calm.data, calm.width, calm.height);
     const [a, b] = pieces.map((p) => p && half(p.data, p.points, p.points, null, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }));
     own.pieceA.value = a ?? nothing;
     own.pieceB.value = b ?? nothing;
-    around.laid = [own.tone.value, own.soil.value, own.way.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
+    around.laid = [own.tone.value, own.soil.value, own.way.value, plain && behind.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
     own.lens.value.set(at.wide, at.tall, at.horizon, at.eye);
     // What the wind moves in it, and what can be in front of somebody's feet.
     const leaves = asksForGrass(plan) ? leavesIn(picture, at.crop[1] + at.horizon * at.crop[3]) : null;
@@ -944,9 +946,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     const closed = next.things.filter((t) => t.cap && !loaded.get(t.asset)?.model); // what has a cap on its tank
     if (isYou(next) || inCar || closed.length) figures ??= figuresIn({ renderer, scene, shared });
     figures?.closed(new Set(closed.map((t) => t.id)));
-    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has: who has approved the first moment
-    // of a film gets it as it was, and nobody sits in the car later on.
-    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, many: { value: 0 } }, colour: COLOUR });
+    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has, and as it goes on by itself beyond its
+    // edges: who has approved the first moment of a film gets it as it was, and nobody sits in the car later on.
+    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, way: behind, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
       if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
     } else figures?.wear(null);
