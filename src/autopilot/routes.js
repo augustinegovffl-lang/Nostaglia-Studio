@@ -10,6 +10,7 @@ import { changePoints, describePoints } from '../inspect/points.js';
 import { needProfile } from '../library.js';
 import { filmToCompare } from '../lab/film.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, putIntoFilm, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import { describeChanges, makeOtherwise } from '../lab/otherwise.js';
 import { describeTest, startTest, stopTest, testInShort, testRuns } from '../mactest/index.js';
 import { reportText } from '../mactest/report.js';
 import { list } from '../production/words.js';
@@ -20,7 +21,7 @@ import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
-import { makeNext } from './directed.js';
+import { makeBetter, makeNext } from './directed.js';
 import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
@@ -66,12 +67,17 @@ export async function autopilotRoute(m, [a, b], query, read) {
     addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${nameOf(mode)}`, wants: { mode, ...who, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
     return everything();
   }
+  // What the app can change by itself in a scene that somebody isn't content with, see src/lab/otherwise.js.
+  if (a === 'film' && m === 'GET') return { changes: describeChanges(query.get('scene')) };
   // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
   // film: the scene that the video AI shall film, or 'all'. join: all scenes are joined as they are. voice: the voice that the page has named says their lines.
-  // silent: the film is made without them.
+  // silent: the film is made without them, and false takes that back. change: one of the changes above, and the scene is made again with it.
+  // better: every scene in which the app draws something better by now is made once more.
   if (a === 'film' && m === 'POST') {
-    const { scene, film, join, voice, silent } = await read();
-    await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, silent: silent === true });
+    const { scene, film, join, voice, silent, change, better } = await read();
+    if (better === true) makeBetter();
+    else if (change) makeOtherwise(String(scene ?? ''), String(change));
+    else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, silent: typeof silent === 'boolean' ? silent : null });
     return everything();
   }
   if (a === 'jobs' && b && m === 'PUT') {

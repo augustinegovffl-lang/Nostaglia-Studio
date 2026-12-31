@@ -2,6 +2,7 @@
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
 import { askAboutLines, askAboutScene, askWhichOne, filmCard } from './film-part.js';
+import { otherwise } from './otherwise.js';
 import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
@@ -19,7 +20,7 @@ const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment, take): opens the AI Lab, see
-// labWindow() for what take can be. voices(): opens the window with all voices.
+// labWindow() for what take can be. voices(what): opens the window with all voices, see film-part.js.
 export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   let data = null;
   let videos = null;
@@ -67,8 +68,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
+  const again = async () => { await act('/film', { better: true }, 'POST')(); body.scrollTop = 0; };
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }) })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }), again, changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
     'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
@@ -154,7 +156,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: act('/film', { silent: true }, 'POST'), voices, put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, again, put: putNext, open: go, only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {
@@ -385,11 +387,14 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     const asks = !!data.needs.length || (!!data.film && (!!data.film.comes || (!goesOn() && !!(data.film.next || data.film.why))));
     if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency });
     // As long as somebody works on their film, the test is only offered, and nothing on this page is brighter than the film.
-    // It stands below what is being made right now then, so that whoever has said yes to a scene sees how far the next one is.
+    // It stands below what is being made right now then, and that stands above the list of the scenes, which gets longer with each of them: whoever has said yes to a
+    // scene sees how far the next one is.
     if (tab === 'now') {
       card.show(data.test, !asks && !data.emergency && !data.film, !!data.film);
-      const above = data.film && !data.test?.state ? queue.node : film.node;
-      if (card.node.previousElementSibling !== above) above.after(card.node);
+      const offered = data.film && !data.test?.state;
+      const below = (it, { node }) => { if (it.node.previousElementSibling !== node) node.after(it.node); };
+      below(card, offered ? queue : film);
+      below(work, data.film && now?.project === data.film.project ? needs : offered ? film : card);
     }
     top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits,
       bright: tab === 'now' && !asks && (!!data.emergency || card.node.hidden) });

@@ -13,20 +13,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { whatIsNext } from '../../public/composite/stories.js';
+import { whatIsBetter } from '../../public/older.js';
+import { olderIn } from '../composite/film.js';
 import { stepsOf } from '../composite/steps.js';
 import { putNext } from '../composite/next.js';
 import { onlyForWords } from '../composite/words.js';
 import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
-import { currentClip, currentSpeech, hasWords } from '../media.js';
+import { currentClip, currentSpeech, hasWords, mediaOf } from '../media.js';
 import { say, stateOf } from '../review.js';
-import { alongMinutes } from '../runs.js';
+import { alongMinutes, joinUpTo } from '../runs.js';
 import * as store from '../storage.js';
-import { all, isThere, one } from './db.js';
+import { all, edit, isThere, note, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
-import { addJob, answer, asksAnew, goOn, minute, register, stopJob, whyItWaits } from './engine.js';
-import { chooseVoice, linesOf, saysNothing } from './lines.js';
+import { addJob, answer, asksAnew, goOn, jobFirst, minute, register, stopJob, whyItWaits } from './engine.js';
+import { chooseVoice, linesOf, saysAgain, saysNothing } from './lines.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -56,6 +58,16 @@ export const theFilm = () => store.getProject(directedFilms()[0] ?? '');
 const LIVE = "('working', 'waiting', 'asking', 'paused', 'failed')";
 const jobsOf = (id, kinds = "'scene', 'lines', 'joined'") => (isThere() ? all(`SELECT * FROM jobs WHERE project = ? AND kind IN (${kinds}) AND state IN ${LIVE} ORDER BY made DESC`, id) : []);
 const filmsOf = (project) => filming(project, jobsOf(project.id, "'along'"));
+// What somebody wrote when they sent a scene back, the newest of it: { text }, or null.
+const wishIn = (job) => (job.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
+// The scene that waits because of it, as long as it is still the one that they saw, for the page of the film: { scene, text }, or null.
+export function wishOf(project) {
+  for (const job of project.direction ? jobsOf(project.id, "'scene'") : []) {
+    const [scene, wish] = [project.scenes.find((s) => s.id === job.wants.scene), job.step === 'film' && job.state === 'paused' ? wishIn(job) : null];
+    if (scene && wish && wish.pick !== 'better' && currentClip(project, scene) && stateOf(project, scene).state !== 'kept') return { scene: scene.id, text: wish.text };
+  }
+  return null;
+}
 // Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.
 // When the video AI has taken the scenes over, somebody has decided that already.
 export function whyNotYet(project) {
@@ -78,7 +90,8 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   const scenes = scenesNow(project).map((s) => {
     const job = jobs.find((j) => j.wants.scene === s.scene) ?? null;
     // Once it was changed and is looked at again, that is over.
-    const sent = s.state === 'kept' || job?.step !== 'film' ? null : (job.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
+    const wish = s.state === 'kept' || job?.step !== 'film' || job.state !== 'paused' ? null : wishIn(job);
+    const sent = wish?.pick === 'better' ? null : wish;
     const longer = s.state === 'changed' && onlyForWords(project, project.scenes.find((x) => x.id === s.scene));
     return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job) }, sent: sent && sent.text, ...(longer && { longer }) };
   });
@@ -91,7 +104,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   const whole = isJoined(project) && !voice?.open.length;
   const [joining, speaking] = [whole ? null : jobs.find((j) => j.kind === 'joined'), jobs.find((j) => j.kind === 'lines')];
   return {
-    project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
+    project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, better: why ? null : whatIsBetter(scenes), next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
     ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films,
   };
 }
@@ -132,12 +145,15 @@ const film = {
     const said = me.sentBack();
     if (said) me.heard();
     const [project, scene] = [projectOf(me), sceneOf(me)];
-    // The same scene once more would look the same, so after a no it has to be another one first.
-    if (said && currentClip(project, scene)) me.pause(`You wanted something else in scene ${numberOf(project, scene.id)}${said.text ? `: "${said.text}"` : ''}. Change it in the scene, and then press "Go on".`);
-    if (!currentClip(project, scene)) await me.run(project.id, { kind: 'clip', sceneId: scene.id });
+    // The same scene once more would look the same, so after a no it has to be another one first. Unless they have pressed what is different: it may look like an earlier one again.
+    // Or the app draws something in it better now, and they want that.
+    const better = said?.pick === 'better' && !!olderIn(project, scene, currentClip(project, scene));
+    if (said && !['changed', 'better'].includes(said.pick) && currentClip(project, scene)) me.pause(`You wanted something else in scene ${numberOf(project, scene.id)}${said.text ? `: "${said.text}"` : ''}. Change it in the scene, and then press "Go on".`);
+    if (better || !currentClip(project, scene)) await me.run(project.id, { kind: 'clip', sceneId: scene.id, ...(better && { anew: true }) });
     const made = currentClip(projectOf(me), sceneOf(me));
-    if (!made) throw new Error('No clip came out of it that fits the scene.');
-    return { file: made.file };
+    if (made) return { file: made.file };
+    if (JSON.stringify(sceneOf(me).composite) !== JSON.stringify(scene.composite)) return me.back('film', 'The scene was changed while it was being made');
+    throw new Error('No clip came out of it that fits the scene.');
   },
 };
 const look = {
@@ -147,19 +163,37 @@ const look = {
     const clip = currentClip(projectOf(me), sceneOf(me));
     if (!clip) return me.back('film', 'The scene was changed meanwhile');
     if (!clip.beside) await me.think(`Comparing scene ${numberOf(projectOf(me), me.job.wants.scene)} with your pictures`, (run) => checkScene(store.getProject(id), me.job.wants.scene, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false });
-    return { file: currentClip(projectOf(me), sceneOf(me))?.file ?? null };
+    // A scene alone doesn't say how it follows the one before it, and its words come in only when the scenes are joined. So whoever is asked can see it that way too.
+    const scene = sceneOf(me);
+    const [said, later] = [currentSpeech(projectOf(me), scene), numberOf(projectOf(me), scene.id) > 1];
+    const joined = said || later ? await me.think('Putting your film together as far as it is', async (run) => {
+      const now = store.getProject(id);
+      const join = (says, how) => { me.say(says); return joinUpTo(run, now, scene.id, how); };
+      try {
+        return { alone: said && await join('Putting your words into it', { alone: true }), upTo: later ? await join('Putting your film together up to this scene') : null };
+      } catch (err) {
+        me.check();
+        if (run.stopping) throw err;
+        console.error(`Only the scene alone is shown: ${err.message}`);
+        return {};
+      }
+    }, { alone: false }) : {};
+    return { file: currentClip(projectOf(me), sceneOf(me))?.file ?? null, ...joined };
   },
 };
 const sceneOk = {
   id: 'scene-ok', name: 'Your OK for the scene', back: 'film', always: true,
+  told: ({ yes, pick, said }) => (yes ? 'Your OK: the scene.' : pick === 'better' ? 'You want it the way the app draws it now.' : pick ? `You want it another way: "${said}"` : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`),
   asks(me) {
     const project = projectOf(me);
     const { n, rows } = scenesNow(project).find((s) => s.scene === me.job.wants.scene);
     const found = rows.filter((r) => r.state === 'found').length;
     const scene = sceneOf(me);
-    // Whoever has written something for it would wait for it, and think that it is missing.
-    const quiet = hasWords(scene) && !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : '';
-    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${quiet} Only you can say whether it is right.`;
+    // Whoever has written something for it would wait for it, and think that it is missing. And whoever sees a scene once more for its words wants to know that.
+    const words = !hasWords(scene) || linesOf(project)?.out ? '' : !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : me.gave('look')?.alone ? ' Your words can be heard in it now.' : '';
+    const { text, after } = wishIn(me.job) ?? {}; // whoever wanted something else looks for exactly that
+    const wish = [after, text].filter(Boolean).join('", and then "');
+    return `Scene ${n} is made${mediaOf(project, scene.id).clips.length > 1 ? ' again' : ''}.${wish ? ` Last time you said: "${wish}".` : ''} ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${words} Only you can say whether it is right.`;
   },
 };
 const keep = {
@@ -272,9 +306,9 @@ export function isSettled(project) {
 }
 // Somebody presses the button of the next scene, or the one of a certain scene. film: the scene that the video AI shall film, or 'all' for every one that is
 // left. join: the film is joined as it is, also when scenes could still be filmed. voice: the voice that the page has named says their lines. silent: the film is
-// made without them. A job that waits for it already goes on. Gives null when they have to say first who speaks, or whether the video AI films their scenes, and
+// made without them, and false takes that back. A job that waits for it already goes on. Gives null when they have to say first who speaks, or whether the video AI films their scenes, and
 // nothing is begun then.
-export async function makeNext({ scene = null, film = null, join = false, voice = false, silent = false } = {}) {
+export async function makeNext({ scene = null, film = null, join = false, voice = false, silent = null } = {}) {
   const project = theFilm();
   if (!project) throw fail('There is no film with a direction yet.', 409);
   const why = whyNotYet(project);
@@ -282,6 +316,11 @@ export async function makeNext({ scene = null, film = null, join = false, voice 
   if ([scene, film !== 'all' && film].some((id) => id && !numberOf(project, id))) throw fail('This scene is not there any more.', 404);
   if (film) return haveFilmed(project, film);
   const now = describeFilm(project);
+  if (silent === false) {
+    if (!now.voice?.out) throw fail('Nobody has left your words out.', 409);
+    saysAgain(project);
+    return null;
+  }
   if (voice || silent) {
     if (now.next?.does !== 'voice') throw fail('There is nothing that a voice has to say right now.', 409);
     if (voice && now.voice.why) throw fail(`${now.voice.by} can't speak now, because ${now.voice.why}.`, 409);
@@ -306,6 +345,39 @@ export function showsAnother(project, scene) {
   if (whyNotYet(project)) return;
   const job = jobsOf(project.id, "'scene'").find((j) => j.wants.scene === scene);
   if (job?.state === 'asking') asksAnew(job.id, 'look'); else begin(project, { scene, n: numberOf(project, scene), does: 'look' });
+}
+// Somebody has pressed what the app shall change in a scene, see src/lab/otherwise.js. It is another one now, so it is made again, and then they are asked about that one.
+export function makesAgain(project, scene, says) {
+  const job = jobsOf(project.id, "'scene'").find((j) => j.wants.scene === scene);
+  if (job?.state === 'asking') { answer(job.id, { yes: false, words: says, pick: 'changed' }); return; }
+  // They have written something first, and found this on the page of the scene. The next question tells both.
+  const after = job?.state === 'paused' && job.step === 'film' ? wishIn(job)?.text : '';
+  const id = begin(project, { scene, n: numberOf(project, scene), does: 'make' });
+  const { wants } = one('SELECT * FROM jobs WHERE id = ?', id);
+  edit('jobs', id, { wants: { ...wants, wishes: [...(wants.wishes ?? []), { step: 'film', text: says, by: 'person', pick: 'changed', ...(after && { after }) }] } });
+  note(sceneOk.told({ pick: 'changed', said: says }), { job: id });
+}
+// The app draws something better now than when it made these scenes, see olderIn() in src/composite/film.js, and somebody wants that. All of them are made once more, the first
+// one first, because the next one begins where it ends. Everything in them stays as it is, and then they are asked about each of them, also when they had said yes to it before.
+export function makeBetter() {
+  const project = theFilm();
+  const why = project ? whyNotYet(project) : 'There is no film with a direction yet.';
+  if (why) throw fail(why, 409);
+  const old = scenesNow(project).filter((s) => s.older);
+  if (!old.length) throw fail('Every scene is made the way the app draws it now.', 409);
+  const jobs = old.map(({ scene, n }) => {
+    const job = jobsOf(project.id, "'scene'").find((j) => j.wants.scene === scene);
+    // That one is being made right now, or it waits for just this already, because somebody has pressed twice.
+    if (job?.state === 'working' || (job?.state === 'waiting' && wishIn(job)?.pick === 'better')) return null;
+    if (job?.state === 'asking') { answer(job.id, { yes: false, pick: 'better' }); return job.id; }
+    const id = begin(project, { scene, n, does: 'make' });
+    const { wants } = one('SELECT * FROM jobs WHERE id = ?', id);
+    edit('jobs', id, { wants: { ...wants, wishes: [...(wants.wishes ?? []), { step: 'film', text: '', by: 'person', pick: 'better' }] } });
+    note(sceneOk.told({ pick: 'better' }), { job: id });
+    return id;
+  }).filter(Boolean);
+  // Whatever is begun comes first in the queue, see nextJob(). All of these are made from their beginning, so none of them is begun, or the second scene would come before the first.
+  for (const id of jobs.reverse()) { edit('jobs', id, { began: null }); jobFirst(id); }
 }
 async function haveFilmed(project, which) {
   const { open } = filmsOf(project) ?? { open: [] };

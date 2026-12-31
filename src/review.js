@@ -52,8 +52,9 @@ export function stateOf(project, scene) {
   const files = filesNow(project, scene);
   const made = !!(files.clip || files.picture);
   if (!made) return { state: said && said.state !== 'kept' ? said.state : 'open', made, files };
-  // A yes only counts for what somebody saw.
+  // A yes only counts for what somebody saw. A no does too when the scene is moved from somebody's own files: nobody but them changes it, and then it is another one.
   if (said?.state === 'kept' && !sameFiles(said, files)) return { state: 'open', changed: true, made, files };
+  if (said?.state === 'wrong' && scene.composite && !sameFiles(said, files)) return { state: 'open', made, files };
   return { state: said?.state ?? 'open', made, files };
 }
 // The scenes that the app makes again when somebody presses "Fix". One that used up its tries waits for a person instead.

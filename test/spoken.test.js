@@ -35,6 +35,9 @@ test('A scene gets exactly the time that its words take, and everything after th
   near(voiceBegins(project, after), BEFORE + 1.1);
   assert.equal(looksOf(after) === looksOf(before), false);
   assert.equal(looksOf(before), looksOf({ ...before, sound: { place: 'field' } }), 'what is heard is nothing that is seen');
+  // It is written down like every other scene, so that nobody takes the same one for another one later.
+  assert.equal(JSON.stringify(after), JSON.stringify(cleanScene(after)));
+  assert.equal(looksOf(before), looksOf(Object.fromEntries(Object.entries(before).reverse())));
   // Without any words the place for them takes as long as it does by itself.
   assert.ok(timed(project, before, { words: '', long: 0 }).seconds < after.seconds);
   // A scene in which the viewer does nothing stays as it is.

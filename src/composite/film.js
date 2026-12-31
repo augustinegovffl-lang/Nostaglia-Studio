@@ -226,6 +226,16 @@ export const BODY = 2;
 const BY_HAND = ['walk', 'take', 'give', 'pour', 'put', 'touch', 'wave', 'back', 'out']; // what somebody does with a body that is seen
 export const showsBody = ({ composite: c }) => c?.camera?.kind === 'you' && !!c.you?.does?.some((d) => BY_HAND.includes(d.what));
 export const hasOldBody = (scene, clip) => !!clip && showsBody(scene) && (clip.body ?? 1) < BODY;
+// How well it draws a place. Since 2 the ground stands still in the wind and only the blades of grass on it move, and where the picture of a place ends, it goes on with
+// another painting beside the car door (joins, see public/composite/nearer.js) and no longer with its own mirror image. What the video AI has filmed isn't meant by it.
+export const GROUND = 2;
+const showsGround = (project, { composite: c }) => { const a = project.kit?.[c?.background?.asset]; return a?.kind === 'picture' && (c.background.wind > 0 || !!a.place); };
+const hasOldGround = (project, scene, clip) => !!clip && !clip.along && showsGround(project, scene) && (clip.ground ?? 1) < GROUND;
+// What of a finished scene the app draws better now: ['ground', 'body'], only one of them, or null. The words for it stand in public/older.js.
+export function olderIn(project, scene, clip) {
+  const older = [hasOldGround(project, scene, clip) && 'ground', hasOldBody(scene, clip) && 'body'].filter(Boolean);
+  return older.length ? older : null;
+}
 
 // Every finished film of a scene is a version of its clip, with everything that it was made with, so nothing that was made before is written
 // over and every one can be brought back.
@@ -234,7 +244,7 @@ const endOf = (project, c) => (c.camera.kind === 'you' ? onwardFrom(project, c).
 export const madeWith = (project, scene) => {
   const c = cleanScene(scene.composite);
   const kit = Object.fromEntries(filesOf(project, c).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }]));
-  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), settings: structuredClone(c), kit, ended: endOf(project, c) };
+  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), ...(showsGround(project, scene) && { ground: GROUND }), settings: structuredClone(c), kit, ended: endOf(project, c) };
 };
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);

@@ -15,7 +15,7 @@ import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { planNow } from '../approval/does.js';
-import { hasOldBody, showsBody } from '../composite/film.js';
+import { hasOldBody, olderIn, showsBody } from '../composite/film.js';
 import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
@@ -515,5 +515,11 @@ export function openFindings(project, report = null) {
   const hands = before.length < seen.length ? before.map(({ s, n }) => ({
     id: 'hands', name: 'Your hands and clothes look the same in every scene', state: 'found', text: `Scene ${n} still shows your hands, sleeves and shoes as they were before an update of the app. Other scenes show the new ones. Open it, and have it made with the new hands.`, scene: s.id, n, at: null, from: 'scenes',
   })) : [];
-  return [...rules, ...found, ...hands, ...old].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
+  // And the same for the ground: in some of them it still moves in the wind, in others it stands still.
+  const made = project.scenes.map((s, i) => ({ s, n: i + 1, clip: currentClip(project, s) })).filter(({ s, clip }) => clip && s.composite);
+  const moves = made.filter(({ s, clip }) => olderIn(project, s, clip)?.includes('ground'));
+  const ground = moves.length < made.length ? moves.map(({ s, n }) => ({
+    id: 'ground', name: 'The ground looks the same in every scene', state: 'found', text: `In scene ${n} the ground still moves in the wind, as the app drew it before. In other scenes it stands still. Have scene ${n} made once more.`, scene: s.id, n, at: null, from: 'scenes',
+  })) : [];
+  return [...rules, ...found, ...hands, ...ground, ...old].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
 }

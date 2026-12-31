@@ -95,11 +95,18 @@ async function loadProjects() {
   }))));
 }
 
+// In a narrow window the list waits behind one button, so that it doesn't push down what somebody is working on.
+const openList = (open) => { $('.sidebar').classList.toggle('open', open); $('#list-open').setAttribute('aria-expanded', String(open)); };
+$('#list-open').addEventListener('click', () => openList(!$('.sidebar').classList.contains('open')));
+
 async function openProject(id) {
   await flushSave();
+  const other = project?.id !== id;
   project = await api(`/api/projects/${id}`);
   location.hash = id;
+  openList(false);
   render();
+  if (other) scrollTo(0, 0); // whoever comes from further down on another page sees where this one begins
   await loadProjects();
 }
 
@@ -107,6 +114,7 @@ $('#new').addEventListener('click', safely(async () => {
   await flushSave();
   project = null;
   history.replaceState(null, '', '/');
+  openList(false);
   render();
   await loadProjects();
   $('#idea').focus();
@@ -320,7 +328,8 @@ $('#writer-open').addEventListener('click', () => writerWindow($('#writer'), {
   save: async (change) => { showWriter(await api('/api/writer', { method: 'PUT', body: change })); return writer; },
 }));
 
-const openVoices = safely(async () => voicesWindow($('#voices'), {
+const openVoices = safely(async (what) => voicesWindow($('#voices'), {
+  connects: what === 'connect',
   now: await api('/api/voices'),
   save: async (change) => { const state = await api('/api/voices', { method: 'PUT', body: change }); await takeVoices(); return state; },
   listen: (what) => api('/api/voices/listen', { method: 'POST', body: what }),
@@ -795,10 +804,13 @@ async function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   const { id, title, scenes, options, cast, lines, setup, direction } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction && newLines() } });
+  const sent = scenes.map(changesOf);
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: sent, part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction && newLines() } });
+  // As it was sent, because the scene on the page may be another one before the answer comes.
+  const own = sent.map((s) => [s.id, WORKED_OUT.filter((k) => s[k] !== undefined).map((k) => [k, JSON.stringify(s[k])])]);
   try {
     const saved = await saving;
-    if (project?.id === id) take(saved);
+    if (project?.id === id) { for (const [scene, parts] of own) Object.assign(known.get(scene) ?? {}, Object.fromEntries(parts)); take(saved); }
     $('#save-state').textContent = 'Saved';
   } catch (err) {
     saveTimer ??= setTimeout(() => {}, 0); // still unsaved, so the next save tries again
@@ -811,6 +823,9 @@ async function flushSave() {
 // The work on a video can change a scene while somebody types in it. So only what somebody changed here is sent, and everything that they
 // did not change is taken from the app.
 let known = new Map(); // scene id -> what the app has for it, each part as text
+// What the app works out by itself from a change, such as how long a scene of own files is. Whatever it makes of it is taken over, as long as nobody has changed it once
+// more here meanwhile.
+const WORKED_OUT = ['composite', 'durationSec', 'sayAt'];
 let stale = false; // the cards show something from before
 const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
 const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
@@ -1191,6 +1206,24 @@ function aboutCredits({ name, credits }) {
   api('/api/voices').then((now) => { spoken = now; line.append(` ${creditsLeft(now) || ''}`); }).catch((err) => console.error(err));
   return line;
 }
+// The app checks all of a video when somebody presses here. The Autopilot does that by itself right after it was joined, and then the button leads to what was found.
+function wholeCheck(video, open) {
+  const at = base();
+  const press = el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: open });
+  const says = el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' });
+  const look = async () => {
+    const { report, job } = await api(`${at}/inspect`);
+    if (report?.file === video.file) {
+      press.textContent = 'See what the app has found';
+      says.textContent = `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`;
+    } else if (['waiting', 'working'].includes(job?.state)) {
+      says.textContent = 'The app is checking it right now.';
+      setTimeout(() => { if (press.isConnected) look().catch(() => {}); }, 5000);
+    }
+  };
+  look().catch((err) => console.error(err));
+  return el('div', { class: 'row' }, [press, says]);
+}
 function renderFilm(video, full, next = null) {
   filmChange?.show(true, isActive(myRun()));
   filmNext?.show(next);
@@ -1235,7 +1268,7 @@ function renderFilm(video, full, next = null) {
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
-      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' })])]),
+      ...(small || earlier ? [] : [wholeCheck(video, () => { film.pause(); openReport(); })]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
@@ -1421,7 +1454,7 @@ function brightStart() {
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
-  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot() },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async () => { await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });

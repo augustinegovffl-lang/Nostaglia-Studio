@@ -49,7 +49,7 @@ test('A scene that shows the hands from before stays as it is until somebody wan
 
   for (const id of ids) await make(id);
   assert.deepEqual(ids.map((id) => clipOf(id).body), [undefined, BODY, BODY], 'a clip knows which hands it shows');
-  const about = async () => { const { shots } = await now(); return ids.map((id) => !!shots[id].oldBody); };
+  const about = async () => { const { shots } = await now(); return ids.map((id) => !!shots[id].older); };
   assert.deepEqual(await about(), [false, false, false]);
   assert.ok(!openFindings(getProject(made.id)).some((f) => f.id === 'hands'));
 
