@@ -172,10 +172,10 @@ test('In the question about such a scene the button for that is the bright one, 
     await press('Open the film', { inside: '#going' });
     const field = await until(() => document.querySelector('.composer-lines textarea'), 'the lines of the film');
     const again = await until(() => document.querySelector('.composer-makes .can-be-better .primary'), 'the same button there');
-    const { top, bottom } = again.getBoundingClientRect();
-    const opened = [again.textContent, top >= 0 && bottom <= innerHeight];
+    await until(() => { const { top, bottom } = again.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }, 'it never came into sight');
+    const opened = again.textContent;
     field.focus();
-    field.value = 'Oh. Is that really you?';
+    field.value = 'Hm. What is that there?';
     field.dispatchEvent(new Event('input', { bubbles: true }));
     await until(() => document.querySelector('#save-state').textContent === 'Saved', 'the words were never kept');
     field.blur();
@@ -186,8 +186,8 @@ test('In the question about such a scene the button for that is the bright one, 
   });
   assert.equal(seen.wide, 746);
   assert.match(seen.strip, /The ground stands still now, .* Scenes 1 and 2 were made before that\. Open the film Make scenes 1 and 2 once more$/);
-  assert.deepEqual(seen.opened, ['Make scenes 1 and 2 once more', true]);
-  assert.equal(getProject(id).scenes[0].narration, 'Oh. Is that really you?');
+  assert.equal(seen.opened, 'Make scenes 1 and 2 once more');
+  assert.equal(getProject(id).scenes[0].narration, 'Hm. What is that there?');
   assert.match(seen.says, /Make scenes 1 and 2 once more Everything else stays/);
   assert.deepEqual(seen.bright, ['Make scenes 1 and 2 once more']);
   assert.equal(seen.inSight, true);

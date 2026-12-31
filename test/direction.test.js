@@ -43,7 +43,7 @@ function film({ first = {}, second = {}, third = {}, options = {}, direction = {
   const next = (from, does, more = {}) => { const c = onwardFrom(project, from); return long(cleanScene({ ...c, seconds: 60, ...more, you: { ...c.you, does, ...more.you }, ...(more.things && { things: more.things(c.things) }) })); };
   const two = next(one, [DO('b', 'take', { thing: 't2', pace: 1.5 }), DO('c', 'pour', { thing: 't2', to: 't1', seconds: 1, pace: 1.5 }), ...steps], second);
   const three = next(two, [DO('e', 'starts', { thing: 't1', seconds: 1 }), DO('f', 'looks', { thing: 't1', at: 'left', seconds: 1.4 }), DO('g', 'looks', { thing: 't1', at: 'ahead', seconds: 0.4 }), DO('h', 'drives', { thing: 't1', way: 'road', pace: 5 }), DO('i', 'wait', { seconds: 4.6 })], { fade: { out: 2 }, ...third });
-  project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Wait... Pip?', 'Hang on.', ''][i] })));
+  project.scenes = sanitizeScenes([one, two, three].map((composite, i) => ({ title: `Scene ${i + 1}`, visual: 'a hill', composite, narration: ['Oh... Pip?', 'Look here.', ''][i] })));
   return project;
 }
 const rulesOf = (project, report) => Object.fromEntries(checkDirection(project, report).rules.map((r) => [r.id, r]));

@@ -256,8 +256,8 @@ test('After a yes the next scene is put together with the words that were writte
   await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === film && ['queued', 'running'].includes(r.status)), 'the picture never came');
   await sayYes(film);
   // As the page sends what somebody writes. The words for a scene that isn't there yet wait in the film.
-  await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It has been a while.', drives: 'Nobody says anything there.' } });
-  assert.deepEqual(getProject(film).direction.words, { walk: 'It has been a while.' });
+  await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It is getting dark now.', drives: 'Nobody says anything there.' } });
+  assert.deepEqual(getProject(film).direction.words, { walk: 'It is getting dark now.' });
   await ok('POST', '/api/autopilot/film', {});
   let job = await agreed(live().id);
   const then = async () => (await pilot()).jobs.find((j) => j.id === job.id).asks.then;
@@ -269,16 +269,16 @@ test('After a yes the next scene is put together with the words that were writte
     const drawn = async () => (await ok('GET', '/api/status')).runs.find((r) => r.projectId === film && r.workingOn?.what === 'clip')?.workingOn.sceneId;
     await until(async () => here()[1] && await drawn() === here()[1].id, 'it was never drawn');
     const project = getProject(film);
-    await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It has been a while. And I never came back to you, not even once in all of those years.' } });
+    await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It is getting dark now. And I left the coat at home again, as on every other evening here.' } });
     return project;
   };
   const [answered, first] = await Promise.all([goesOn(), writes()]);
   const [, second] = first.scenes; // as it was put together
-  assert.deepEqual([first.scenes.length, second.title, second.narration, second.composite.you.does.map((d) => d.what)], [2, 'Walking over', 'It has been a while.', ['say', 'walk']]);
+  assert.deepEqual([first.scenes.length, second.title, second.narration, second.composite.you.does.map((d) => d.what)], [2, 'Walking over', 'It is getting dark now.', ['say', 'walk']]);
   assert.ok(hasTime(first, second.composite, { words: second.narration, long: secondsToSay(second.narration) }), 'and those words have their time in it');
   job = answered;
   assert.deepEqual([job.title, job.step], ['Scene 2 of Wren waits again', 'scene-ok'], job.error ?? job.note);
-  assert.match(here()[1].narration, /^It has been a while\. And I never came back/);
+  assert.match(here()[1].narration, /^It is getting dark now\. And I left the coat/);
   assert.deepEqual([here()[1].composite, getProject(film).media[second.id].clips.length], [second.composite, 1]);
   assert.deepEqual(all('SELECT text FROM events WHERE job = ? AND text LIKE ?', job.id, '%tries again%'), []);
   assert.match((await pilot()).jobs.find((j) => j.id === job.id).asks.text, /^Scene 2 is made\. .* Your words can't be heard in it yet: they get their voice when every scene has your yes\. Only you can say whether it is right\.$/);
