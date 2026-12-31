@@ -590,6 +590,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 @media (min-width: 901px) { #pilot .side-result > :is(img, video) { height: calc(100cqh - 1.2rem); min-height: 280px; } }
 button.play-sign { padding: 0; border: 0; }
 button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
+#pilot .film-ways { flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
 /* What a voice has said: every line with its sound beside it, so that a short film's lines are all seen at once. The buttons stay in sight. */
 .said-lines { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .said-lines > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.7rem; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--line); }

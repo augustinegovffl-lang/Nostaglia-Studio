@@ -78,7 +78,8 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
       ].filter(Boolean)) : shoots ? el('div', { class: 'row' }, [button(DOES.film(next), () => shoot(next.many > 1 ? 'all' : next.scene), { class: bright ? 'primary big' : '' }), button('Join them as they are', () => join(), { class: 'quiet' })])
         : next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])
-          : why || waits || stuck ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
+          : why || waits || stuck ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })])
+            : whole ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
       shoots ? hint(takes(next.minutes)) : null,
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
       speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,
@@ -96,23 +97,34 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
 
 // The question about one scene. asks: { n, name, url, given, rows, then, byAi, compares, text }, see asksOf in src/autopilot/index.js. then: what comes after a
 // yes, { n } for the next scene, with look when it is made already and only waits for a yes, { n, name } for one that has to be put together first, { join } for the
-// whole film, or null.   goesOn: whether that happens by itself. Putting a scene together never does.   compare(): opens the AI Lab with this scene.
+// whole film, or null.   goesOn: whether that happens by itself. Putting a scene together never does.   compare(): opens the AI Lab with this scene.   upTo: { url,
+// seconds } the film from its beginning to the end of this scene, because a scene alone doesn't say how it follows the one before it.
 export function askAboutScene(asks, { goesOn, answer, compare }) {
-  const { n, name, url, given, rows, then, byAi, compares, text } = asks;
+  const { n, name, url, upTo, given, rows, then, byAi, compares, text } = asks;
   const next = then && (then.join ? 'join all scenes' : then.name ? `make the next one: ${then.name}` : `${then.look ? 'look at' : 'make'} scene ${then.n}`);
   const more = next && (!goesOn || !!then.name);
   const quiet = [
     more ? button('Only keep it', () => answer({ yes: true }), { class: 'text' }) : null,
     compares ? button('Not sure? Compare other versions of it', () => compare(), { class: 'text', title: 'In the AI Lab: you walk slower or faster, you look for a longer or a shorter moment, and more. Your film stays as it is until you take one of them.' }) : null,
   ].filter(Boolean);
+  const says = [text, ...(next && !more ? [`After your yes it goes on by itself: ${next}.`] : [])];
   const box = sideBySide({
-    question: `Is scene ${n} right? "${name}"`, says: [text, ...(next && !more ? [`After your yes it goes on by itself: ${next}.`] : [])],
+    question: `Is scene ${n} right? "${name}"`, says,
     made: byAi ? 'generated' : 'composited', originals: given, result: { url, kind: 'clip' }, checks: sceneChecks(rows),
     names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
     onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
     more: quiet.length ? [el('div', { class: 'also' }, quiet)] : [],
   });
-  playSign(box.querySelector('.side-result > video'));
+  const film = box.querySelector('.side-result > video');
+  playSign(film);
+  if (upTo) {
+    const ways = [['Only this scene', url], [`Your film up to here, ${Math.round(upTo.seconds)} seconds`, upTo.url]].map(([what, from]) => button(what, () => {
+      for (const w of ways) w.setAttribute('aria-pressed', String(w === ways[from === url ? 0 : 1]));
+      film.src = from;
+      film.play().catch(() => {});
+    }, { class: 'chip', 'aria-pressed': String(from === url) }));
+    box.querySelectorAll('.side-left > p')[says.length - 1].after(el('div', { class: 'row tight film-ways' }, ways));
+  }
   return box;
 }
 

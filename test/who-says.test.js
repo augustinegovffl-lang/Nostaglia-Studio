@@ -1,6 +1,7 @@
 // Who says the words in the film that somebody has a direction for. It is asked once every scene has a yes, it is said before what that takes, and no other voice ever
 // steps in. Then they hear every line. A scene whose words need more time than it has is made again, and all others stay as they are. ElevenLabs is a stand-in here.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { fakeEleven, KEY } from './fake-eleven.js';
@@ -23,7 +24,7 @@ const { voiceBegins } = await import('../public/composite/spoken.js');
 const { goesOn } = await import('../public/composite/stories.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
-const { mediaOf } = await import('../src/shot-files.js');
+const { mediaDir, mediaOf } = await import('../src/shot-files.js');
 const { dataDir, getProject, saveProject } = await import('../src/storage.js');
 const { noPython, choose } = await filming(comfy);
 const skip = noBrowser || noPython;
@@ -179,7 +180,15 @@ test('After their yes the longer scene is made again and shown to them, and then
   const [again] = jobs('scene');
   const row = await over(again.id);
   assert.deepEqual([row.title, row.state, row.step], ['Scene 2 of A can for Betsy', 'asking', 'scene-ok'], row.error ?? row.note);
-  assert.deepEqual((await asked(again.id)).then, { join: true });
+  const shown = await asked(again.id);
+  assert.deepEqual(shown.then, { join: true });
+  // They see it once more because of their words, so they hear them in it. The clip alone has none.
+  assert.match(shown.text, /^Scene 2 is made again\. .* Your words can be heard in it now\. Only you/);
+  const at = scene(2).sayAt + currentSpeech(project(), scene(2)).words[2].start + 0.05;
+  const tone = (file) => Number(/mean_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg', ['-hide_banner', '-ss', String(at), '-t', '0.2', '-i', path.join(mediaDir(id), file), '-vn', '-af', 'bandpass=f=300:width_type=h:w=60,volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
+  const [said, clip] = [shown.url.split('/').at(-1), currentClip(project(), scene(2)).file].map(tone);
+  assert.ok(said > clip + 10, `${said} dB at the third word, and ${clip} dB in the clip`);
+  assert.ok(shown.upTo.seconds > scene(2).composite.seconds + 1, 'and the film up to there');
   await answer(again.id, { yes: true, pick: 'next' });
   assert.deepEqual(kept(), [true, true, true]);
   assert.equal(aboutLines(project()).state, 'fine', JSON.stringify(aboutLines(project()).items));

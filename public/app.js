@@ -1198,6 +1198,24 @@ function aboutCredits({ name, credits }) {
   api('/api/voices').then((now) => { spoken = now; line.append(` ${creditsLeft(now) || ''}`); }).catch((err) => console.error(err));
   return line;
 }
+// The app checks all of a video when somebody presses here. The Autopilot does that by itself right after it was joined, and then the button leads to what was found.
+function wholeCheck(video, open) {
+  const at = base();
+  const press = el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: open });
+  const says = el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' });
+  const look = async () => {
+    const { report, job } = await api(`${at}/inspect`);
+    if (report?.file === video.file) {
+      press.textContent = 'See what the app has found';
+      says.textContent = `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`;
+    } else if (['waiting', 'working'].includes(job?.state)) {
+      says.textContent = 'The app is checking it right now.';
+      setTimeout(() => { if (press.isConnected) look().catch(() => {}); }, 5000);
+    }
+  };
+  look().catch((err) => console.error(err));
+  return el('div', { class: 'row' }, [press, says]);
+}
 function renderFilm(video, full, next = null) {
   filmChange?.show(true, isActive(myRun()));
   filmNext?.show(next);
@@ -1242,7 +1260,7 @@ function renderFilm(video, full, next = null) {
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
-      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' })])]),
+      ...(small || earlier ? [] : [wholeCheck(video, () => { film.pause(); openReport(); })]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),

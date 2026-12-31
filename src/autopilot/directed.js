@@ -18,9 +18,9 @@ import { putNext } from '../composite/next.js';
 import { onlyForWords } from '../composite/words.js';
 import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
-import { currentClip, currentSpeech, hasWords } from '../media.js';
+import { currentClip, currentSpeech, hasWords, mediaOf } from '../media.js';
 import { say, stateOf } from '../review.js';
-import { alongMinutes } from '../runs.js';
+import { alongMinutes, joinUpTo } from '../runs.js';
 import * as store from '../storage.js';
 import { all, isThere, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
@@ -148,7 +148,22 @@ const look = {
     const clip = currentClip(projectOf(me), sceneOf(me));
     if (!clip) return me.back('film', 'The scene was changed meanwhile');
     if (!clip.beside) await me.think(`Comparing scene ${numberOf(projectOf(me), me.job.wants.scene)} with your pictures`, (run) => checkScene(store.getProject(id), me.job.wants.scene, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false });
-    return { file: currentClip(projectOf(me), sceneOf(me))?.file ?? null };
+    // A scene alone doesn't say how it follows the one before it, and its words come in only when the scenes are joined. So whoever is asked can see it that way too.
+    const scene = sceneOf(me);
+    const [said, later] = [currentSpeech(projectOf(me), scene), numberOf(projectOf(me), scene.id) > 1];
+    const joined = said || later ? await me.think('Putting your film together as far as it is', async (run) => {
+      const now = store.getProject(id);
+      const join = (says, how) => { me.say(says); return joinUpTo(run, now, scene.id, how); };
+      try {
+        return { alone: said && await join('Putting your words into it', { alone: true }), upTo: later ? await join('Putting your film together up to this scene') : null };
+      } catch (err) {
+        me.check();
+        if (run.stopping) throw err;
+        console.error(`Only the scene alone is shown: ${err.message}`);
+        return {};
+      }
+    }, { alone: false }) : {};
+    return { file: currentClip(projectOf(me), sceneOf(me))?.file ?? null, ...joined };
   },
 };
 const sceneOk = {
@@ -158,9 +173,9 @@ const sceneOk = {
     const { n, rows } = scenesNow(project).find((s) => s.scene === me.job.wants.scene);
     const found = rows.filter((r) => r.state === 'found').length;
     const scene = sceneOf(me);
-    // Whoever has written something for it would wait for it, and think that it is missing.
-    const quiet = hasWords(scene) && !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : '';
-    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${quiet} Only you can say whether it is right.`;
+    // Whoever has written something for it would wait for it, and think that it is missing. And whoever sees a scene once more for its words wants to know that.
+    const words = !hasWords(scene) ? '' : !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : me.gave('look')?.alone ? ' Your words can be heard in it now.' : '';
+    return `Scene ${n} is made${mediaOf(project, scene.id).clips.length > 1 ? ' again' : ''}. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${words} Only you can say whether it is right.`;
   },
 };
 const keep = {

@@ -148,7 +148,10 @@ function asksOf(job) {
     const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
     const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
     const comes = comesNext(project, left);
-    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n, ...(left.state === 'look' && { look: true }) } : onlyJoins(project) ? { join: true } : comes ? { n: comes.n, name: comes.name } : null, byAi } : asks;
+    // What was joined to look at belongs to exactly this clip: the scene with its words in it, and the film up to here.
+    const { file, alone, upTo } = gave('look');
+    const joined = (x) => (x && file === at?.file ? urlOf(project.id, x.file) : null);
+    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: joined(alone) ?? urlOf(project.id, at.file), upTo: joined(upTo) && { url: joined(upTo), seconds: upTo.seconds }, given: givenFor(project, at.scene), then: left ? { n: left.n, ...(left.state === 'look' && { look: true }) } : onlyJoins(project) ? { join: true } : comes ? { n: comes.n, name: comes.name } : null, byAi } : asks;
   }
   // The two versions of a scene to choose from: the one that the app has drawn, and the film of the video AI with their own files on it.
   if (job.step === 'film-ok') {
