@@ -226,12 +226,14 @@ test('When the voice can\'t speak nobody else does. It is one try, and they can 
   const [asked, spoken] = [eleven.asked.length, jobs('lines').length];
   await ok('POST', '/api/autopilot/film', { silent: false });
   const after = await film();
-  assert.deepEqual([after.whole, after.next.does, after.voice.out, after.voice.open], [false, 'voice', false, [1]]);
+  assert.deepEqual([after.whole, after.next.does, after.voice.out, after.voice.open], [false, 'voice', false, [1]], 'what was said before counts again, and takes no credits a second time');
+  assert.deepEqual([after.voice.credits, after.voice.lines.map((l) => !!l.url)], [voice.credits, [false, true]]);
   assert.deepEqual([eleven.asked.length, jobs('lines').length, kept()], [asked, spoken, [true, true, true]]);
   assert.equal((await call('POST', '/api/autopilot/film', { silent: false })).status, 409);
   await ok('POST', '/api/autopilot/film', { silent: true });
   assert.deepEqual([(await film()).whole, (await film()).next], [true, null], 'and that film is there already');
   // With other words it is asked again.
   await ok('PUT', `/api/projects/${id}`, { scenes: project().scenes.map((s, i) => (i ? s : { ...s, narration: 'Is that really you?' })) });
-  assert.deepEqual((await film()).next?.does, 'voice');
+  const other = await film();
+  assert.deepEqual([other.next?.does, other.voice.open], ['voice', [1]]);
 });
