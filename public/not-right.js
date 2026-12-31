@@ -30,6 +30,7 @@ export function stopHere({ film, starts, project, open, notes }) {
     el('div', { class: 'row' }, [button('Something is wrong here', () => { film.pause(); const { id, at } = here(); open(id, at); })]), says, written.node,
   ]);
   box.show = () => written.show(notesOf(project(), starts));
+  box.into = (id, second) => { const begins = starts.find((s) => s.id === id)?.at; return begins === undefined || !Number.isFinite(second) ? null : Math.max(0, second - begins); }; // how many seconds into that scene
   return box;
 }
 // The notes as they are shown, out of the ones of the review. starts: where the scenes begin in the film, as far as it is known.

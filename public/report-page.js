@@ -10,14 +10,18 @@ const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.
 
 // Where something was found, unless its sentence says so itself.
 const inScene = ({ n, text }) => (n && !new RegExp(`\\bscene ${n}\\b`, 'i').test(text) ? `Scene ${n}: ${text}` : text);
+// One of them, with what somebody can do about it: see it in the film, and have that scene changed. show(at), change(item): see reportView.
+const told = (item, { show, change }) => el('p', {}, [
+  inScene(item), ...(show && Number.isFinite(item.at) ? [' ', button('Show me', () => show(item.at), { class: 'text' })] : []), ...(change && item.scene ? [' ', button(`Change scene ${item.n}`, () => change(item), { class: 'text' })] : []),
+]);
 
 // The rules that somebody has set for this one film, each kept, not kept or still open, see src/inspect/direction.js. Whoever sets rules wants to see them first.
 const KEPT = { fine: ['\u2713', 'Kept'], found: ['\u2715', 'Not kept'], open: ['?', 'Nobody can tell yet, or it is for you to look at'] };
-export function directionView({ name, rules }) {
+export function directionView({ name, rules }, can = {}) {
   const many_ = (state) => rules.filter((r) => r.state === state).length;
   const line = (r) => el('li', { class: r.state }, [
     el('span', { class: 'kept-sign', textContent: KEPT[r.state][0], title: KEPT[r.state][1], role: 'img', 'aria-label': KEPT[r.state][1] }),
-    el('div', {}, [el('strong', { textContent: r.name }), ...(r.state === 'found' ? r.items.slice(0, 4).map((i) => el('p', { textContent: inScene(i) })) : r.how ? [hint(r.how)] : [])]),
+    el('div', {}, [el('strong', { textContent: r.name }), ...(r.state === 'found' ? r.items.slice(0, 4).map((i) => told(i, can)) : r.how ? [hint(r.how)] : [])]),
   ]);
   const order = { found: 0, open: 1, fine: 2 };
   return el('section', { class: 'direction' }, [
@@ -36,15 +40,18 @@ function seen(url) {
 }
 
 // report: see describeInspection() in src/inspect/index.js. asked: [{ id, name }] that somebody can judge. say(body): sends what they say and
-// gives the new report. tools(): shows the free tools that could check more. scenes(): see askScenes() in scenes-part.js.
-export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null, scenes = null } = {}) {
+// gives the new report. tools(): shows the free tools that could check more. scenes(): see askScenes() in scenes-part.js. change({ scene, at }): leads to what can be changed in
+// a scene of a film that follows a plan, at being the second of the film, or null.
+export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null, scenes = null, change = null } = {}) {
   const found = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'found').map((f) => ({ ...f, by: g.by }))).sort((a, b) => b.stops - a.stops || (b.sure ?? 0) - (a.sure ?? 0));
   const fine = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'fine'));
   const open = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'open'));
   const shut = Math.round(100 - r.of);
+  const film = seen(r.url);
+  const can = { change, show: r.url && ((at) => { const video = film.querySelector('video'); video.currentTime = Math.max(0, at - 1); video.play().catch(() => {}); film.scrollIntoView({ block: 'nearest' }); }) };
   return el('div', { class: 'inspection' }, [
     el('div', { class: 'inspected' }, [
-      seen(r.url),
+      film,
       el('div', {}, [
         el('div', { class: 'score' }, [
           el('strong', { class: 'hero', textContent: r.percent === null ? '?' : String(Math.round(r.percent)) }),
@@ -60,13 +67,13 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
         r.old ? el('p', { class: 'warn', textContent: 'This was checked by older rules. Check it again before you compare it with others.' }) : null,
       ]),
     ]),
-    r.direction ? directionView(r.direction) : null,
+    r.direction ? directionView(r.direction, can) : null,
     el('h3', { textContent: found.length ? `${many(found.length, 'thing')} to look at` : 'Nothing wrong was found' }),
     found.length ? el('ul', { class: 'found' }, found.map((f) => el('li', { class: f.stops ? 'stops' : '' }, [
       el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : f.like ? 'compared with the picture that the clip began with, and nobody has counted yet how often that is right' : ''].filter(Boolean).join(', ') }),
-      ...f.items.slice(0, 6).map((i) => el('p', { textContent: inScene(i) })),
+      ...f.items.slice(0, 6).map((i) => told(i, can)),
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
-    found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
+    found.length && !mend && !r.direction ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
     scenes ? scenesPart(scenes) : null,
     el('details', {}, [
       el('summary', { textContent: `What was looked for and not found (${fine.length})` }),
@@ -133,7 +140,7 @@ export function askFirst({ report: r, asked = [] }, { say, show }) {
 }
 
 // The window for one video. load() gives what is there now, act(what) starts the check or the repair, say(body) sends an opinion.
-export function reportWindow(box, { title, load, act, say, scenes }) {
+export function reportWindow(box, { title, load, act, say, scenes, change = null }) {
   let timer = null;
   let was = '';
   const body = el('div');
@@ -156,7 +163,7 @@ export function reportWindow(box, { title, load, act, say, scenes }) {
       report && !working && later && may && speaks ? hint(`${speaks.name} takes about ${speaks.credits} of the credits that your ElevenLabs plan includes, and no money. With the free voice, that one says the whole video.`) : null,
       report && !working && mend ? hint('A repair makes only the faulty scenes again, at most three times each. Scenes that you kept are never touched, and the version from before stays.') : null,
       later && !may ? hint(`This is a test with the beginning of the story. ${many(later, 'scene')} more ${later === 1 ? 'is' : 'are'} written, and longer videos are switched off in the Autopilot.`) : null,
-      report ? reportView(now, { scenes, say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,
+      report ? reportView(now, { scenes, change: change && ((item) => { box.close(); change(item); }), say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,
     ].filter(Boolean));
   }
   const look = async () => { try { show(await load()); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };
