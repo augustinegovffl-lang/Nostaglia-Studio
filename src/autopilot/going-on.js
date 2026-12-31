@@ -51,7 +51,8 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   if (next?.does === 'look') return { says: `${called(scenes[next.n - 1])} is made. Look at it beside your originals, and say whether it is right.`, button: 'Go on with it', to: 'film', scene: next.scene };
   if (next?.does === 'make') {
     const s = scenes[next.n - 1];
-    return { says: s.state === 'changed' ? `${called(s)} was changed, so it is made again.` : `Next is scene ${s.n}, "${s.name}".`, button: 'Go on with it', to: 'film', scene: next.scene };
+    const why = s.longer ? 'needs a little more time for your words, so it is made once more' : 'was changed, so it is made again';
+    return { says: s.state === 'changed' ? `${called(s)} ${why}.` : `Next is scene ${s.n}, "${s.name}".`, button: 'Go on with it', to: 'film', scene: next.scene };
   }
   const THEN = { voice: 'Now your words need a voice.', film: 'Now you can see what the video AI makes of them.', join: 'Now they are joined to one film.' };
   return next ? { says: `Every scene has your yes. ${THEN[next.does]}`, button: 'Go on', to: 'pilot' } : { says: 'It waits for you.', button: 'Open it', to: 'film' };

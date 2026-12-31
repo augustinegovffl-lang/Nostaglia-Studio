@@ -1369,6 +1369,8 @@ export function composerPage(box, hooks) {
     // What gets better with one press comes before the question whether it is right.
     if (open && isMade && isOlder(now) && !busy) return [el('p', { textContent: `Scene ${n}, "${now.title}", is made.` }), ...madeBefore(now, busy, true), el('div', { class: 'row' }, [look()])];
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
+    // They have said yes to it already, and nothing else in it is another one now.
+    if (open && project().shots?.[now.id]?.longer) return said(`Scene ${n}, "${now.title}", needs a little more time for your words than there was, so it is made once more. Nothing else in it was changed. You see it beside your originals before it goes into the film.`, make('Make this scene once more', true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
     // Then their words get a voice, see src/autopilot/lines.js. The window of the Autopilot asks for that, and says before whose voice it is and what it takes.

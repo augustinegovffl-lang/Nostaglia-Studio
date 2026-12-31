@@ -41,6 +41,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     'it was sent back': [at([kept, scene(2, 'look', { sent: 'slower', job: { state: 'asking' } })]), 'Open that scene', 'film', 's2'],
     'a note on the page': [at([kept, scene(2, 'wrong')]), 'Open that scene', 'film', 's2'],
     'a changed one': [at([kept, scene(2, 'changed')], { next: { scene: 's2', n: 2, does: 'make' } }), 'Go on with it', 'film', 's2'],
+    'one whose words need more time': [at([kept, scene(2, 'changed', { longer: true })], { next: { scene: 's2', n: 2, does: 'make' } }), 'Go on with it', 'film', 's2'],
     'a picture of theirs waits': [at([kept, scene(2, 'new')], { next: { scene: 's2', n: 2, does: 'make' } }, { asks: [{}] }), 'Look at it', 'film'],
     'the next one is put together': [at([kept], { comes: { n: 2, name: 'Getting out' } }), 'Go on with it', 'film'],
     'the words need a voice': [at([kept], { next: { does: 'voice' } }), 'Go on', 'pilot'],
@@ -60,6 +61,8 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     assert.doesNotMatch(now.says, /undefined|null|NaN/, when);
     assert.equal(!!now.busy, button === 'Show me', `${when}: only what needs nobody has no bright button`);
   }
+  // Nobody has changed anything in a scene that is only made once more because the voice needs longer for its words, and so nothing says so.
+  assert.deepEqual(['a changed one', 'one whose words need more time'].map((when) => all[when][0].says), ['Scene 2, "Getting out", was changed, so it is made again.', 'Scene 2, "Getting out", needs a little more time for your words, so it is made once more.']);
   assert.match(all['the short test is made'][0].says, /^The short test/);
   assert.match(all['the larger test is made'][0].says, /^The movement test/);
   assert.equal(at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z' }), null, 'an old film doesn\'t stand there for ever');
