@@ -332,7 +332,7 @@ const heard = {
   id: 'heard', name: 'Go on with the film', says: 'Writing your yes down',
   does(me) {
     const next = me.gave('lines-ok')?.pick === 'next' && nextJobOf(projectOf(me), { but: me.job.id });
-    if (next) addJob(next);
+    if (next) addJob(next); else looksAtIt(projectOf(me));
     return { next: next ? next.kind : null };
   },
 };
@@ -366,7 +366,7 @@ const of = (id) => MAKING.find((s) => s.id === id);
 // Only the look at the whole film may take an AI model. Everything before it puts files together, and nothing in such a film is repaired without its person, so the steps after it only write down what was seen.
 const LOOKS = ['inspect', 'repair', 'compare', 'finish'].map(of).map((step) => ({ ...step, skip: (me) => isOver(projectOf(me), me.gave('joined')?.file) || !!step.skip?.(me) }));
 register('joined', { name: 'Your whole film', light: ['whole', 'film', 'joined', 'repair', 'compare', 'finish'], looks: ['inspect'], steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...LOOKS] });
-// The film is finished again as it was, because they took the scene from before back. The app may have left the look at it out by then.
+// The film is finished again as it was, because they took the scene from before back, or the take of a line that is in it. The app may have left the look at it out by then.
 function looksAtIt(project) {
   if (!isWhole(project) || jobsOf(project.id, "'joined', 'inspect'").length || one('SELECT 1 FROM inspections WHERE project = ? AND file = ?', project.id, filmIn(project).file)) return;
   addJob({ kind: 'inspect', title: `Check: ${project.title}`, project: project.id, wants: { file: null } });

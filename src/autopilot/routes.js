@@ -184,7 +184,7 @@ export async function labRoute(m, [a, b], query, read) {
 
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
 export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed', 'direction', 'seen', 'notes'];
-const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
+const jobFor = (id, states = ['working', 'waiting', 'asking', 'paused']) => (isThere() ? one(`SELECT * FROM jobs WHERE project = ? AND state IN (${states.map(() => '?')}) ORDER BY state = 'working' DESC, made DESC`, id, ...states) : null);
 // Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
 function restBy(project) {
   if (!project.later?.length || !isEleven(project.options.voice) || !canPerform()) return null;
@@ -219,10 +219,14 @@ export async function projectRoute(m, project, what, query, read) {
     lookAtScene(id, scene.id);
     return directionNow(project);
   }
-  const busy = () => { if (jobFor(id)) throw fail('The Autopilot is at work on this video already.', 409); };
+  // One thing at a time for one video. A question waits for its person and is no work, so a look, which changes nothing in the video, needn't wait for the answer.
+  const busy = (...states) => {
+    const job = jobFor(id, ...states);
+    if (job) throw fail(job.state === 'asking' ? 'The Autopilot has a question about this video. Answer that first.' : 'The Autopilot is at work on this video already.', 409);
+  };
   if (what === 'inspect' && m === 'POST') {
     const { file } = await read();
-    busy();
+    busy(['working', 'waiting']);
     filmIn(project, file ?? null);
     addJob({ kind: 'inspect', title: `Check: ${title}`, project: id, wants: { file: file ?? null } });
     return describeFor(store.getProject(id));
