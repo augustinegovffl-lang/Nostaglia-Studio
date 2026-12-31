@@ -1,7 +1,7 @@
 // The report of one finished video: the 100 points, what is wrong and how sure that is, what nobody could check, and what somebody says about
 // it. It never says that a video is good or that people will watch it.
 import { el } from './dom.js';
-import { badge, button, hint, long, many, meters, upper } from './pilot-parts.js';
+import { badge, button, hint, long, many, meters, playSign, upper } from './pilot-parts.js';
 import { scenesPart } from './scenes-part.js';
 
 const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
@@ -27,6 +27,14 @@ export function directionView({ name, rules }) {
   ]);
 }
 
+// The film itself, with a sign that plays it: one that stands still looks like a photo.
+function seen(url) {
+  const film = url ? el('video', { src: url, controls: true, playsInline: true, preload: 'auto' }) : el('div', { class: 'blank', textContent: 'This video is not there any more' });
+  const box = el('div', { class: 'seen' }, [film]);
+  if (url) playSign(film);
+  return box;
+}
+
 // report: see describeInspection() in src/inspect/index.js. asked: [{ id, name }] that somebody can judge. say(body): sends what they say and
 // gives the new report. tools(): shows the free tools that could check more. scenes(): see askScenes() in scenes-part.js.
 export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null, scenes = null } = {}) {
@@ -36,9 +44,7 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
   const shut = Math.round(100 - r.of);
   return el('div', { class: 'inspection' }, [
     el('div', { class: 'inspected' }, [
-      el('div', { class: 'seen' }, [
-        r.url ? el('video', { src: r.url, controls: true, playsInline: true, preload: 'metadata' }) : el('div', { class: 'blank', textContent: 'This video is not there any more' }),
-      ]),
+      seen(r.url),
       el('div', {}, [
         el('div', { class: 'score' }, [
           el('strong', { class: 'hero', textContent: r.percent === null ? '?' : String(Math.round(r.percent)) }),
@@ -121,7 +127,7 @@ export function yourWord(said, asked, say) {
 // thinks. So their word is their own, and the app can be measured by it. show(): shows the report.
 export function askFirst({ report: r, asked = [] }, { say, show }) {
   return el('div', { class: 'inspected' }, [
-    el('div', { class: 'seen' }, [el('video', { src: r.url, controls: true, playsInline: true, preload: 'auto' })]),
+    seen(r.url),
     el('div', {}, [yourWord(r.said, asked, say), el('div', { class: 'row' }, [button('Show what the app thinks', show), hint('Say what you think first. Then the app can learn how far off it is.')])]),
   ]);
 }

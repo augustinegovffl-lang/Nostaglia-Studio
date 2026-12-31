@@ -19,6 +19,7 @@ import { youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
+import { otherwise } from './otherwise.js';
 import { zoomable } from './zoom.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
@@ -116,20 +117,28 @@ export function composerPage(box, hooks) {
     alikeEverywhere(was);
     const { you: told } = planNow();
     if (told?.says !== undefined) s.sayAt = two(told.says + 0.1);
-    const lasts = strip.querySelector(`[data-scene="${s.id}"] .hint`);
-    if (lasts) lasts.textContent = seconds(composite.seconds);
-    t = Math.min(t, composite.seconds);
+    lasts();
     changed();
     look();
     say();
     soonHeard();
   }
+  // The scene that is open is another one now, and may be longer or shorter.
+  let shownAs = null;
+  function lasts() {
+    const { id, composite } = scene();
+    const says = strip.querySelector(`[data-scene="${id}"] .hint`);
+    if (says) says.textContent = seconds(composite.seconds);
+    t = Math.min(t, composite.seconds);
+    shownAs = JSON.stringify(composite);
+  }
   // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
   // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it. As long as no voice says them nobody knows that,
-  // so it stays then too, and nobody has to say yes to it twice for words that they write down later.
+  // so it stays then too, and nobody has to say yes to it twice for words that they write down later. The same while it is being drawn.
   const spokenIn = () => project().shots?.[scene().id]?.voice?.seconds;
   const wordsNow = () => ({ words: scene().narration, long: spokenIn() ?? secondsToSay(scene().narration) });
-  const isFinished = () => !!project().shots?.[scene().id]?.ready;
+  const isBeingDrawn = () => { const now = hooks.busy() ? hooks.run()?.workingOn : null; return now?.what === 'clip' && now.sceneId === scene().id; };
+  const isFinished = () => !!project().shots?.[scene().id]?.ready || isBeingDrawn();
   const fit = (s, stays = false) => (stays && isFinished() && (!spokenIn() || hasTime(project(), s, wordsNow())) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
@@ -1300,6 +1309,19 @@ export function composerPage(box, hooks) {
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
   const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // What the app can change by itself in a scene that they want to be different. It stays there as long as the scene is the same one, also when the page is drawn anew.
+  let offered = { key: '', box: null };
+  function otherwiseIn(s) {
+    const key = `${s.id} ${madeAt(s)}`;
+    if (offered.key !== key) {
+      const at = '/api/autopilot/film';
+      offered = { key, box: otherwise({
+        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}`); }, take: safely(async (change) => { await hooks.flush(); await api(at, { method: 'POST', body: { scene: s.id, change } }); hooks.pilot(); }),
+        then: 'Or change it yourself with everything that stands below. Then the button to make it again stands here.',
+      }) };
+    }
+    return offered.box;
+  }
   // Scenes that were finished before the app could draw the viewer's own hands and clothes as well as now. They stay as they are until somebody wants them again.
   function withOldHands(now, busy) {
     const all = project().scenes;
@@ -1328,6 +1350,9 @@ export function composerPage(box, hooks) {
     if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
+    // They have seen it already and want something else in it. So the way back to that question is not what comes next.
+    const wish = project().wish?.scene === now.id ? project().wish.text : null;
+    if (open && isMade && wish !== null) return [el('p', { textContent: `You wanted something else in scene ${n}${wish ? `: "${wish}"` : '.'}` }), otherwiseIn(now), el('div', { class: 'row' }, [look()]), ...withOldHands(now, busy)];
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
@@ -1489,6 +1514,7 @@ export function composerPage(box, hooks) {
     drawStory();
     fresh();
     drawStrip();
+    lasts();
     marked();
     say();
     look();
@@ -1517,6 +1543,7 @@ export function composerPage(box, hooks) {
     refresh() {
       // A yes, or a change after it, leads to another step, and there other things can be done. Whoever is sliding or typing right now is left alone.
       if (project().direction && shownFar !== howFar()) { drawStory(); drawStrip(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
+      if (shownAs !== JSON.stringify(c())) { lasts(); look(); } // the app has worked out something else for it, such as how long it is
       drawMakes();
       parts.querySelector('[data-part=versions]')?.replaceWith(versions());
       speaker();

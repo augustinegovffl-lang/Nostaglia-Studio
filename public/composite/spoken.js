@@ -29,8 +29,8 @@ export function firstPart(words) {
   return first ? Math.round(clamp((long(first) - 5) / Math.max(1, long(all) - 5), 0.2, 0.6) * 100) / 100 : 0.6;
 }
 
-// What is seen of a scene, without what is heard, to compare it with how it was before.
-export const looksOf = ({ sound, ...s }) => JSON.stringify({ ...s, things: s.things.map(({ sound: _, ...t }) => t) });
+// What is seen of a scene, without what is heard, to compare it with how it was before. In whatever order its parts were written down.
+export const looksOf = (composite) => { const { sound, ...s } = cleanScene(composite); return JSON.stringify({ ...s, things: s.things.map(({ sound: _, ...t }) => t) }); };
 // When the voice begins in a scene, in its seconds, or undefined when the words have no place in the list of what the viewer does.
 export const voiceBegins = (project, composite) => { const says = planOf(project, composite).you?.says; return says === undefined ? undefined : two(says + BEGINS); };
 
@@ -45,7 +45,7 @@ export function timed(project, composite, { words, long }) {
     if (a.upTo && words?.trim()) a.upTo = firstPart(words);
   }
   const over = project.direction ? restsAt(project, s) : planOf(project, s).you.seconds;
-  return { ...s, seconds: clamp(Math.ceil(over * 10) / 10, 1, MOST_SECONDS) };
+  return cleanScene({ ...s, seconds: clamp(Math.ceil(over * 10) / 10, 1, MOST_SECONDS) });
 }
 // Whether the words have their time in the scene as it is. Then a scene that is finished stays what it is, and nobody has to make it again and look at it again,
 // only because a voice says them a little faster or slower than expected. Fewer or faster words always have it: afterwards it is quiet for a moment longer.
