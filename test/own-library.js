@@ -32,12 +32,12 @@ export async function ownLibrary(t, answer = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => { server.close(); server.closeAllConnections(); comfy.close(); });
   // Keeps a drawing from being finished until what this gives is called: the pictures that arrive wait. So a test can do something while a scene is being drawn, however
-  // quick or busy the computer is.
+  // quick or busy the computer is. what: other addresses that wait, such as a clip that a page opens.
   const [answers] = server.listeners('request');
   let held = null;
-  function hold() { let go; held = new Promise((r) => { go = r; }); return () => { held = null; go(); }; }
+  function hold(what = /^\/api\/draw\/[^/]+\/frames/) { let go; held = { what, over: new Promise((r) => { go = r; }) }; return () => { held = null; go(); }; }
   server.removeAllListeners('request');
-  server.on('request', async (req, res) => { if (held && /^\/api\/draw\/[^/]+\/frames/.test(req.url)) await held; answers.call(server, req, res); });
+  server.on('request', async (req, res) => { if (held?.what.test(req.url)) await held.over; answers.call(server, req, res); });
 
   async function call(method, url, body, type = 'application/json') {
     const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) });

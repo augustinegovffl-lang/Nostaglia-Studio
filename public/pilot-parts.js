@@ -92,11 +92,16 @@ export function meters(rows, { label = '' } = {}) {
   ])));
 }
 
-// Plays the videos in a box together, from the beginning, or stops all of them.
+// Plays the videos in a box together, from the beginning, or stops all of them. Only the last one is heard, because nobody understands two at once. Played alone, each has its sound again.
 export function together(box) {
   const all = [...box.querySelectorAll('video')];
   const go = all.some((v) => v.paused || v.ended);
-  for (const v of all) if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause();
+  for (const v of all) {
+    if (!go) { v.pause(); continue; }
+    if (v !== all.at(-1) && !v.muted) { v.muted = true; v.addEventListener('pause', () => { v.muted = false; }, { once: true }); }
+    v.currentTime = 0;
+    v.play().catch(() => {});
+  }
 }
 
 // A film that stands still looks like a picture. So there is a sign on it that plays it, as long as it hasn't begun, and again when it is over. The browser's own bar

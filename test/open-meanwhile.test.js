@@ -1,14 +1,20 @@
 // A page that is open while the same video is changed somewhere else: in the window of the Autopilot, in the AI Lab, by the work itself, or in a second window. Whatever is changed on the
 // page is saved, and nothing else is, or a page would take back what it only hasn't heard of yet. Everybody in here is drawn by the tests themselves, and nothing is filmed.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { noPage, openPage } from './in-page.js';
 import { ownLibrary } from './own-library.js';
 
-const { base, ok, add } = await ownLibrary(test);
+const { base, ok, add, hold } = await ownLibrary(test);
 const { nextOfStory } = await import('../public/composite/stories.js');
 const { chooseVoice, linesOf, saysAgain, voiceBack } = await import('../src/autopilot/lines.js');
-const { currentSpeech, setSpeech, speechKey } = await import('../src/media.js');
+const { GROUND, keepClip } = await import('../src/composite/film.js');
+const { filesIn } = await import('../src/composite/made.js');
+const { currentSpeech, filmKey, mediaDir, setSpeech, speechKey } = await import('../src/media.js');
+const { lookAt } = await import('../src/review.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const { voiceFor } = await import('../src/voices.js');
@@ -144,4 +150,62 @@ test('The large picture comes as soon as the scene is there, also for somebody w
   }, title, open);
   assert.deepEqual(await early('The can is looked at closely', null), { before: ['nothing yet'], told: [], size: [1080, 1920], open: [] });
   assert.deepEqual(await early('Something else is opened', '#pilot-open'), { before: ['nothing yet'], told: [], size: null, open: ['pilot'] }, 'it doesn\'t come over a window that was opened meanwhile');
+});
+
+test('While the clip of a scene is still being opened, a press on one of its moments counts, and a review that is closed again stays silent', { skip: noPage }, async (t) => {
+  const { can, hill } = await add('can', 'hill');
+  const { id } = await ok('POST', '/api/composites', { title: 'The can in eight moments', uses: [{ profile: can }], background: { profile: hill }, seconds: 2 });
+  const p = getProject(id);
+  p.scenes.push(...sanitizeScenes([{ ...p.scenes[0], id: undefined }]));
+  fs.mkdirSync(mediaDir(id), { recursive: true });
+  for (const [i, s] of p.scenes.entries()) {
+    const clip = path.join(mediaDir(id), `clip-by-hand-${i + 1}.mp4`);
+    assert.equal(spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=108x192:rate=12', '-t', '2', '-pix_fmt', 'yuv420p', clip]).status, 0);
+    keepClip(p, s, { file: path.basename(clip), seconds: 2, ground: GROUND, beside: { rows: [] }, seen: await lookAt(clip) }, new Set());
+  }
+  p.exports = [{ file: 'video-1.mp4', film: true, preview: false, durationSec: 4, createdAt: new Date().toISOString(), starts: p.scenes.map((s, i) => ({ id: s.id, at: i * 2 })), scenes: filesIn(p), key: filmKey(p) }];
+  saveProject(p);
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  await page.run(async (name) => {
+    window.wrong = [];
+    addEventListener('error', (e) => window.wrong.push(e.message));
+    (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes(name)), 'The video in the list')).click();
+    await until(() => document.querySelector('#title').value === name && document.querySelector('#film').checkVisibility(), 'The finished video');
+  }, 'The can in eight moments');
+  // Safari takes some seconds to open a clip. Here it waits until the test lets it go.
+  const slowly = async (press) => {
+    const go = hold(/by-hand-\d\.mp4/);
+    const early = await page.run(press);
+    go();
+    return [early, ...await page.run(async () => {
+      await until(() => window.clip.readyState >= 2 && !window.clip.seeking, 'The clip');
+      await new Promise((r) => { setTimeout(r, 500); });
+      return [Math.round(window.clip.currentTime * 100) / 100, window.clip.paused, window.wrong];
+    })];
+  };
+  assert.deepEqual(await slowly(async () => {
+    await press('Check it scene by scene', { inside: '#film' });
+    window.clip = (await until(() => document.querySelector('#review [aria-label="Moment 4 of 8"]') && document.querySelector('#review .player'), 'The first scene')).querySelector('video');
+    const early = Number.isNaN(window.clip.duration);
+    await press('Close', { inside: '#review' });
+    return early;
+  }), [true, 0, true, []], 'nothing plays behind the page');
+  assert.deepEqual(await slowly(async () => {
+    await press('Check it scene by scene', { inside: '#film' });
+    await until(() => document.querySelector('#review .player'), 'The first scene');
+    document.querySelectorAll('#review .mark:not(.whole)')[1].click();
+    await until(() => /^Scene 2 of 2/.test(document.querySelector('#review .pane h2').textContent) && /by-hand-2/.test(window.clip.src), 'The second scene');
+    const early = Number.isNaN(window.clip.duration);
+    document.querySelector('#review [aria-label="Moment 4 of 8"]').click();
+    return early;
+  }), [true, 0.88, true, []], 'it stands at that moment');
+  // Safari has a clip open a while before it says so, and what is pressed in between counts as well.
+  assert.deepEqual(await page.run(async () => {
+    document.addEventListener('loadedmetadata', () => document.querySelector('#review [aria-label="Moment 6 of 8"]').click(), { capture: true, once: true });
+    document.querySelectorAll('#review .mark:not(.whole)')[0].click();
+    await until(() => /by-hand-1/.test(window.clip.src) && window.clip.readyState >= 2 && !window.clip.seeking, 'The first clip');
+    await new Promise((r) => { setTimeout(r, 500); });
+    return [Math.round(window.clip.currentTime * 100) / 100, window.clip.paused, window.wrong];
+  }), [1.38, true, []], 'it stands at the moment that was pressed last');
 });

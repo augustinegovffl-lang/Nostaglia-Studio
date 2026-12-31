@@ -19,6 +19,7 @@ import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
+import { oneIsHeard } from './heard.js';
 import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
 import { stopHere } from './not-right.js';
@@ -1530,6 +1531,7 @@ const going = goingPart($('#going'), {
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
+oneIsHeard();
 // The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
 $('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 

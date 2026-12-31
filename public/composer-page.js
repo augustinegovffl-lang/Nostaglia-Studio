@@ -17,6 +17,7 @@ import { goesOn, inTime, linesIn, momentsToSpeak, whatIsNext } from './composite
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
+import { alsoSounds } from './heard.js';
 import { STAYS, whatIsBetter } from './older.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
@@ -270,12 +271,13 @@ export function composerPage(box, hooks) {
     marked();
     requestAnimationFrame(onward);
   }
+  const nowHeard = alsoSounds(() => setPlaying(false));
   function setPlaying(on) {
     if (on === !!playing) return;
     playing = on ? { from: t >= c().seconds - 0.05 ? 0 : t, since: performance.now() } : null;
     play.textContent = on ? '❚❚' : '▶';
     play.setAttribute('aria-label', on ? 'Stop' : 'Play');
-    if (on) { openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
+    if (on) { nowHeard(); openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
   }
 
   // ---------- The camera of a film ----------

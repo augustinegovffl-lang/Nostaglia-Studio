@@ -45,30 +45,29 @@ function scenePlayer() {
   video.addEventListener('timeupdate', () => { if (part && !video.paused && over()) { video.pause(); if (video.currentTime > end() - 0.04) video.currentTime = Math.max(part.from, end() - 0.05); } });
   // Until the video is at this scene, a picture of the scene is there instead of the last thing that was played.
   video.addEventListener('seeked', () => { if (!part || video.currentTime >= part.from - 0.1) box.classList.remove('waiting'); });
+  // Safari takes some seconds to open a video. Whatever is pressed in that time counts as soon as it is open, and only the last of it does. It may be open a while before Safari says so.
+  let then = null;
+  const soon = (go) => { then = video.readyState ? null : go; if (!then) go(); };
+  video.addEventListener('loadedmetadata', () => { const go = then; then = null; go?.(); });
   return {
     box,
     // at: how many seconds into the scene it begins.
     show({ film, clip, picture, moments, hushed }, { start = true, at = 0 } = {}) {
       const url = film?.url ?? clip;
-      video.muted = !film && !!hushed; // the finished video leaves its sound out as well
+      video.muted = !film?.url && !!hushed; // the finished video leaves its sound out as well
       [video.hidden, still.hidden, sign.hidden] = [!url, !!url, !url];
       box.disabled = !url;
       if (!url) { video.pause(); if (picture) still.src = picture; return; }
-      part = film ? { from: film.from, to: film.to } : null;
+      part = film?.url ? { from: film.from, to: film.to } : null; // the file of a finished video may be gone, and then it is the clip that plays
       box.style.backgroundImage = moments || picture ? `url("${moments ?? picture}")` : '';
       box.style.backgroundSize = moments ? '800% 100%' : 'cover';
       box.classList.add('waiting');
-      const go = () => { video.currentTime = (part?.from ?? 0) + at; if (start) play(); };
-      if (video.dataset.src === url) go();
-      else {
-        video.dataset.src = url;
-        video.src = url;
-        video.addEventListener('loadedmetadata', go, { once: true });
-        if (start) video.play().catch(() => {}); // asked for in the same moment as the press, or Safari keeps it silent
-      }
+      if (video.dataset.src !== url) { video.dataset.src = url; video.src = url; }
+      if (start) video.play().catch(() => {}); // asked for in the same moment as the press, or Safari keeps it silent
+      soon(() => { video.currentTime = (part?.from ?? 0) + at; if (!video.paused) play(); }); // whoever has stopped it by then, or closed all of this, doesn't hear it
       show();
     },
-    jump(seconds) { video.pause(); video.currentTime = Math.min(end() - 0.05, (part?.from ?? 0) + seconds); },
+    jump(seconds) { soon(() => { video.pause(); video.currentTime = Math.min(end() - 0.05, (part?.from ?? 0) + seconds); }); },
     stop() { video.pause(); },
   };
 }
