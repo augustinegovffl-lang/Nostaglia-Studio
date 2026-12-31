@@ -19,7 +19,7 @@ const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did no
 const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
-// api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment, take): opens the AI Lab, see
+// api(url, body, method): asks the server. open(project, scene, { watch }): shows a video in the app, at a certain scene, or the finished film, which plays. lab(experiment, take): opens the AI Lab, see
 // labWindow() for what take can be. voices(what): opens the window with all voices, see film-part.js.
 export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   let data = null;
@@ -39,7 +39,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   // A second press while the first is still on its way does nothing.
   const answered = (job) => { let sent = false; return async (told) => { if (sent) return; sent = true; await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); sent = false; body.scrollTop = 0; }; };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
-  const go = (project, scene) => { box.close(); open(project, scene); };
+  const go = (project, scene, how) => { box.close(); open(project, scene, how); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
   const putNext = async (project) => { failed.hidden = true; try { const { added } = await api(`/api/projects/${project}/composite/scene`, { method: 'POST', body: { story: true } }); go(project, added); } catch (err) { say(err); } };
 

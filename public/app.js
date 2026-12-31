@@ -373,8 +373,12 @@ const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: openFilm, lab: openLab, voices: openVoices }); };
 // In a small window the one bright button of a film lies below the edge, and nobody looks for what they can't see.
 const toBright = () => { if (isComposite() && $('#asks').hidden) [...$('#composer').querySelectorAll('.primary')].find((b) => b.offsetParent)?.scrollIntoView({ block: 'nearest' }); };
-const openFilm = safely(async (id, scene) => {
+// watch: somebody wants to see the finished film. It comes to the top and plays, wherever the page stood before. A browser that wants a press on the film itself
+// for that shows its own sign on it.
+const openFilm = safely(async (id, scene, { watch } = {}) => {
   if (!await openProject(id)) return;
+  const film = watch && !$('#film').hidden && $('#film').querySelector('video');
+  if (film) { $('#film').scrollIntoView({ block: 'start' }); film.play().catch(() => {}); return; }
   if (scene && isComposite()) composer.openScene(scene);
   toBright();
 });

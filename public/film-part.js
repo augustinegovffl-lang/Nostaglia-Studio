@@ -82,7 +82,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
         : next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])
           : why || waits || stuck ? el('div', { class: 'row' }, [button(waits && !why ? `Open scene ${waits.n}` : 'Open the film', () => open(film.project, why ? null : waits?.scene), { class: bright ? 'primary big' : '' })])
-            : whole && !joins ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project), { class: bright ? 'primary big' : '' }), voice?.out ? button('Put my words into it', () => silent(false), { class: 'quiet' }) : null].filter(Boolean)) : null,
+            : whole && !joins ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project, null, { watch: true }), { class: bright ? 'primary big' : '' }), voice?.out ? button('Put my words into it', () => silent(false), { class: 'quiet' }) : null].filter(Boolean)) : null,
       shoots ? hint(takes(next.minutes)) : null,
       // The question about a scene says it already, with the bright button. And whoever has pressed it sees above how far that is.
       better && !scenes.some((s) => s.older && AT_WORK.includes(s.job?.state)) ? canBeBetter(better, { again }) : null,

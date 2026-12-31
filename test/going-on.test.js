@@ -482,6 +482,28 @@ test('The page of a finished film leads to what the app has found in it, as soon
     for (const words of ['checking it right now', 'has checked']) { await until(() => row()?.[1].includes(words), words); all.push(row()); }
     return all;
   });
+  // Whoever presses "Watch your film" in the window of the Autopilot may stand anywhere on that page, and sees the film, not what stood there before.
+  const watched = await page.run(async (project) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const film = { project, title: 'Only a can', name: 'Only a can', why: null, scenes: [], next: null, comes: null, whole: true, joins: null, ends: true, voice: null, films: null };
+      return new Response(JSON.stringify({ ...await answer.json(), film }), { headers: { 'content-type': 'application/json' } });
+    };
+    let played = 0;
+    HTMLMediaElement.prototype.play = () => { played += 1; return Promise.resolve(); };
+    scrollTo(0, 1e5);
+    const film = () => Math.round(document.querySelector('#film').getBoundingClientRect().top);
+    const before = film();
+    document.querySelector('#pilot-open').click();
+    await until(() => [...document.querySelectorAll('#pilot .pilot-film button')].some((b) => b.textContent === 'Watch your film'));
+    await press('Watch your film', { inside: '#pilot' });
+    await until(() => played);
+    const now = film();
+    return { above: before < 0, top: now >= 0 && now < 24, played, open: document.querySelector('#pilot').open };
+  }, id);
+  assert.deepEqual(watched, { above: true, top: true, played: 1, open: false }, 'the film lies at the top of the window, and it plays');
   assert.deepEqual(seen, [
     ['Let the app check all of it', 'The app is checking it right now.'],
     ['See what the app has found', 'It has checked all of it. 37 of 44 points, for what could be checked.'],
