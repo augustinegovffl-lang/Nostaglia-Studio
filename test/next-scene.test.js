@@ -16,6 +16,7 @@ const { soundsOf } = await import('../public/composite/sound.js');
 const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
 const { cleanWords, putNext } = await import('../src/composite/next.js');
 const { checkDirection } = await import('../src/inspect/direction.js');
+const { oddIn } = await import('../src/approval/look.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, ...more });
@@ -243,6 +244,14 @@ test('somebody writes their words once for the whole film, each for its moment, 
   // Nobody is asked for words to a moment that never comes, and a video without a direction has no such moments.
   assert.deepEqual(moments(opening({ can: false })).map(([key]) => key), ['opening', 'walk']);
   assert.deepEqual(moments({ ...opening(), direction: undefined }), []);
+});
+
+test('what stands outside of the view is announced until the viewer has found it, and never after that', () => {
+  const project = whole(opening());
+  const told = project.scenes.map((s) => oddIn(project, s).filter((x) => /^Fuel can is (there already|hardly seen)/.test(x.text)).map((x) => [x.level, x.text]));
+  assert.deepEqual(told[0], [['info', 'Fuel can is there already, outside of this view. You find it in a later scene.']]);
+  const found = project.scenes.findIndex((s) => s.title === 'The can');
+  assert.deepEqual(told.slice(found), project.scenes.slice(found).map(() => []), 'they carry it from there on, and in some scenes it is below what they see');
 });
 
 test('all rules of the direction are kept, only its length is told', () => {
