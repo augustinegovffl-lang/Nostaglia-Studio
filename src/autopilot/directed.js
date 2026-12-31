@@ -294,8 +294,8 @@ const joined = {
   },
 };
 const of = (id) => MAKING.find((s) => s.id === id);
-// Looking at the whole film and repairing it may take an AI model, everything before that only puts files together.
-register('joined', { name: 'Your whole film', light: ['whole', 'film', 'joined'], steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...['inspect', 'repair', 'compare', 'finish'].map(of)] });
+// Only the look at the whole film may take an AI model. Everything before it puts files together, and nothing in such a film is repaired without its person, so the steps after it only write down what was seen.
+register('joined', { name: 'Your whole film', light: ['whole', 'film', 'joined', 'repair', 'compare', 'finish'], looks: ['inspect'], steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...['inspect', 'repair', 'compare', 'finish'].map(of)] });
 
 // ---------- What a person orders, and what is begun by itself ----------
 const jobFor = (project, { scene, n, does }) => (does === 'voice' ? { kind: 'lines', title: `The lines of ${project.title}`, project: project.id, wants: { voice: true } } : does === 'join' ? { kind: 'joined', title: project.title, project: project.id, wants: { idea: project.idea || project.title } }

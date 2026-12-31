@@ -200,7 +200,7 @@ test('One scene after the other: made, laid next to their pictures and shown to 
 
 test('Switched on, it takes the next scene by itself and nothing else, and the whole film is joined after the last yes', { skip: noBrowser || noPython }, async () => {
   await settings({ mode: 'internal', daily: 10 });
-  pretend({ free: 12 * GB, plugged: true, pressure: 'normal' }); // enough for a scene, too little for an AI model
+  pretend({ free: 7 * GB, plugged: true, pressure: 'normal' }); // enough for a scene, too little for an AI model
   await ok('PUT', '/api/autopilot/on', { on: true });
   const mine = await until(() => one("SELECT * FROM jobs WHERE origin = 'pilot' ORDER BY made DESC"), 'it never began');
   assert.deepEqual([mine.kind, mine.title], ['scene', 'Scene 3 of Wren waits']);
@@ -214,7 +214,7 @@ test('Switched on, it takes the next scene by itself and nothing else, and the w
   // It is joined with that little room too. Only for looking at the whole film, for which an AI model may be needed, it waits, and the page says that.
   const stops = await until(async () => { const p = await pilot(); return p.jobs.find((j) => j.id === whole.id)?.state === 'waiting' && p; }, 'it never waited for room');
   assert.deepEqual([stops.film.whole, stops.film.joins, getProject(id).exports.filter((x) => x.film && !x.preview).length], [true, null, 1]);
-  assert.match(stops.jobs.find((j) => j.id === whole.id).note, /^Only 12 GB are free on this Mac, and 20 GB should always stay free\./);
+  assert.match(stops.jobs.find((j) => j.id === whole.id).note, /^Only 7 GB are free on this Mac, and this needs 8 GB\. Make some room first\.$/);
   pretend({ free: 500 * GB, plugged: true, pressure: 'normal' });
   await pilot(); // somebody looks at it
   const joined = await over(whole.id);

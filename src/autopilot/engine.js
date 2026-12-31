@@ -25,8 +25,9 @@ const NO_PAGE = 'Goes on when this page is open, because the page draws it'; // 
 export const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
-// { name, light, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
+// { name, light, looks, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   light  true, or the ids of the steps, when the app only draws or joins something for it. That needs much less room than an AI model, see whyWait in guard.js
+//   looks  the same for steps in which a model only looks at something that is there. That needs some more room, and is over in a few minutes
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
 //   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
 //   always whether it is asked in every mode, because only a person can say it
@@ -137,8 +138,8 @@ const alone = () => isOn() && settings().mode !== 'manual';
 export const sleeps = (job) => job.origin !== 'person' && !job.wants.anyway && !alone();
 // What stands in the way of one job, or null. step: the one that comes next in it. mac: see macNow.
 function whyNotNow(job, mac, { step = kinds[job.kind]?.steps.find((s) => !job.id || stepOf(job.id, s.id)?.state !== 'done')?.id, now = settings(), ...more } = {}) {
-  const { light = false } = kinds[job.kind] ?? {};
-  return whyWait(now, mac, { light: light === true || (Array.isArray(light) && light.includes(step)), here: job.origin === 'person', ...more });
+  const is = (what) => { const steps = kinds[job.kind]?.[what]; return steps === true || !!steps?.includes(step); };
+  return whyWait(now, mac, { light: is('light'), looks: is('looks'), here: job.origin === 'person', ...more });
 }
 export const heldBy = (id) => held.get(id) ?? null;
 // Why a job that is in line doesn't go on, in one sentence, or null when it only waits for its turn.
