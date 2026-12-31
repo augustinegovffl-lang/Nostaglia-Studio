@@ -1236,13 +1236,16 @@ export function composerPage(box, hooks) {
     drawLines();
   }
   // Somebody who has all their lines in one piece pastes them into the first field, and each one goes into its own.
+  let pasted = 0;
   function pasteLines(e, from) {
     const fields = [...lines.querySelectorAll('textarea')].slice(from);
     const each = linesIn(e.clipboardData.getData('text'), momentsToSpeak(project()).slice(from));
     if (!each) return;
     e.preventDefault();
     for (const [i, text] of each.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
-    hooks.toBright(); // their words are in, so the next step comes into sight
+    // Their words are in, so the next step comes into sight. Which one that is may only be known when they are saved, see refresh().
+    pasted = Date.now();
+    hooks.toBright();
   }
   let linesShown = null;
   // While somebody writes in it, the box stays as it is.
@@ -1562,6 +1565,7 @@ export function composerPage(box, hooks) {
       if (project().direction && shownFar !== howFar()) { drawStory(); drawStrip(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
       if (shownAs !== JSON.stringify(c())) { lasts(); look(); } // the app has worked out something else for it, such as how long it is
       drawMakes();
+      if (Date.now() - pasted < 4000) hooks.toBright();
       parts.querySelector('[data-part=versions]')?.replaceWith(versions());
       speaker();
       const now = project().shots?.[scene().id]?.voice?.url ?? null;

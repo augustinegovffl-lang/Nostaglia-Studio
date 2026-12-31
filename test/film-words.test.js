@@ -109,6 +109,13 @@ test('Every line of a film is written once, in one place, and each scene gets it
   });
   assert.equal(inSight, true, 'whoever has pasted their words sees what comes next');
   await until(() => film().direction.words?.pour, 'the pasted lines were never kept');
+  const stays = await page.run(async () => {
+    await until(() => document.querySelector('#save-state').textContent === 'Saved' && document.querySelector('.composer-makes .primary'), 'That they are saved');
+    await new Promise((r) => { setTimeout(r, 300); });
+    const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
+  });
+  assert.equal(stays, true, 'also when the app only knows after that which step it is');
   assert.deepEqual([says(), film().direction.words.take, film().direction.words.pour], [[['The opening', 'Hm. Hello.'], ['Walking over', 'What a cold wind.']], 'Is the lamp on? Look there.', 'I... I like it here.']);
 
   // In the scene itself stand the same words. Written there, they stand in the list of the film too.
