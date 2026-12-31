@@ -26,7 +26,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, nextJobOf, onlyJoins, QUIET, soFar, theFilm } from './directed.js';
+import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, nextJobOf, onlyJoins, QUIET, saidYes, soFar, theFilm } from './directed.js';
 import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
@@ -117,7 +117,7 @@ export function describeJob(job) {
   return {
     id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: (job.state === 'waiting' && engine.heldBy(job.id)?.text) || job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
     idle: job.state === 'waiting' && engine.sleeps(job), // it is one of the Autopilot's own, and the Autopilot is off
-    answered: job.state === 'waiting' && job.step === 'keep', // somebody has said yes, and that is written down as soon as the app has finished what it is at work on
+    answered: saidYes(job), // it only has to be written down, so it doesn't stand among the work that could be taken out
     made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: anyway('What a question shows', () => asksOf(job)), // without that, its words are still there
   };
 }
