@@ -1199,7 +1199,12 @@ export function composerPage(box, hooks) {
     // How far it is stands on top of the page. Whoever has pressed the button of a film down here would only see it vanish.
     const film = !!project().direction;
     makes.hidden = busy && !film;
-    if (busy && film) return makes.replaceChildren(el('p', { textContent: 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: 'big' })]));
+    if (busy && film) {
+      // When several scenes are made, the first of them may wait for their yes already. Nobody has to wait for the others then.
+      const there = project().scenes.findIndex((s) => s.id === project().asking) + 1;
+      return makes.replaceChildren(el('p', { textContent: there ? `Scene ${there} is made, and waits for your yes. Meanwhile the app goes on with the next one.` : 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [
+        there ? button(`Look at scene ${there}`, () => hooks.pilot(), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
+    }
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
     makes.replaceChildren(

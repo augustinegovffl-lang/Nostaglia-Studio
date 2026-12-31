@@ -56,7 +56,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     }
     const { title, why, scenes, better, next, comes, whole, joins, ends, voice, films } = film;
     const filmed = (s) => { const x = s.state === 'kept' && films?.scenes.find((y) => y.scene === s.scene); return x ? (x.why ? `Its film waits. ${x.why}` : FILMED[x.state]) : null; };
-    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? (s.longer ? 'Your words need more time in it, so it is made again' : SAYS[s.state]));
+    const state = (s) => (s.job?.said ? SAYS.kept : s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? (s.longer ? 'Your words need more time in it, so it is made again' : SAYS[s.state]));
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
@@ -89,8 +89,8 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
       speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,
       next?.does === 'join' && !voice ? hint('Nobody says anything in it yet. If you want to, write your words into the scenes first, under "What you say".') : null,
-      el('ol', { class: 'film-scenes' }, scenes.map((s) => el('li', { class: s.state === 'kept' ? 'kept' : s === waits || s.state === 'wrong' ? 'wrong' : s.n === next?.n ? 'next' : '' }, [
-        el('span', { class: 'story-n', textContent: s.state === 'kept' ? '✓' : s.n }), el('strong', { textContent: s.name }), hint([state(s), found(s) ? `${many(found(s), 'thing')} to look at` : ''].filter(Boolean).join('. ')),
+      el('ol', { class: 'film-scenes' }, scenes.map((s) => el('li', { class: s.state === 'kept' || s.job?.said ? 'kept' : s === waits || s.state === 'wrong' ? 'wrong' : s.n === next?.n ? 'next' : '' }, [
+        el('span', { class: 'story-n', textContent: s.state === 'kept' || s.job?.said ? '✓' : s.n }), el('strong', { textContent: s.name }), hint([state(s), found(s) ? `${many(found(s), 'thing')} to look at` : ''].filter(Boolean).join('. ')),
       ]))),
       // Whoever wants to know early what the video AI makes of a scene, or wants it after all.
       !why && !shoots && !said && !films?.busy && films?.open.length ? button(DOES.film({ n: films.open[0] }), () => shoot(scenes[films.open[0] - 1].scene), { class: 'text' }) : null,

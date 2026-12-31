@@ -237,6 +237,7 @@ audio { height: 34px; max-width: 230px; }
   .sidebar > .wide, .sidebar > .wide + .wide { flex: 1 1 auto; width: auto; margin: 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
   .sidebar > #list-open { display: inline-block; }
   .sidebar > :is(.queue, .project-list) { flex: 1 0 100%; margin-top: 0.2rem; }
+  .queue.only-open { display: none; }
   .sidebar:not(.open) > .project-list { display: none; }
 }
 @media (max-width: 560px) {
@@ -769,9 +770,9 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 .lab-one .row input { flex: 1; margin: 0; }
 /* Beside another app too, a film stands next to what is said about it. As wide as the window it would be higher than the window. */
 @media (max-width: 900px) { .pilot-now { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* While something waits for a yes, a narrow window has its room for that question, and the four ways to work only have their names. */
-@media (max-width: 900px) { #pilot:has(.need) .pilot-modes small { display: none; } }
-@media (min-width: 700px) and (max-width: 900px) { #pilot:has(.need) .pilot-modes { grid-template-columns: repeat(4, auto); } }
+/* While something is being made or waits for a yes, a narrow window has its room for that, and the four ways to work only have their names. */
+@media (max-width: 900px) { #pilot:has(.need, .pilot-work:not([hidden])) .pilot-modes small { display: none; } }
+@media (min-width: 700px) and (max-width: 900px) { #pilot:has(.need, .pilot-work:not([hidden])) .pilot-modes { grid-template-columns: repeat(4, auto); } }
 @media (max-width: 640px) { .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .inspected > .seen { width: min(100%, 300px); } }
 

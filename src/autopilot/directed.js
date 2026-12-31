@@ -69,6 +69,8 @@ export function wishOf(project) {
   }
   return null;
 }
+// The scene whose question stands in the window of the Autopilot right now, for the page of the film: its id, or null.
+export const askingOf = (project) => (project.direction ? jobsOf(project.id, "'scene'") : []).find((j) => j.state === 'asking' && j.step === 'scene-ok')?.wants.scene ?? null;
 // Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.
 // When the video AI has taken the scenes over, somebody has decided that already.
 export function whyNotYet(project) {
@@ -82,7 +84,8 @@ export function whyNotYet(project) {
 // many of them and minutes, or 'join' all of them. comes: { name, n } of the scene that has to be put together next, when every scene so far has its yes, see
 // public/composite/stories.js. whole: whether it is being joined, or is joined already. joins: { state, why } of its job as long as that isn't over. ends: whether
 // its last scene is there. Of a scene, sent: what somebody wrote when they sent it back. longer: that it has to be made again only because its words need more
-// time. In a job and in joins, why: what this Mac has too little of right now, so that it doesn't go on. voice: who says the words, see linesOf() in lines.js, with
+// time. In a job and in joins, why: what this Mac has too little of right now, so that it doesn't go on. said: somebody has said yes to it already, and that is only
+// written down when the app has finished what it is at work on. voice: who says the words, see linesOf() in lines.js, with
 // the job in which that happens. films: how far the scenes are with the video AI, see filming() in along.js.
 // but: the id of a job that doesn't count, because it is just coming to its end.
 export function describeFilm(project = theFilm(), { but = null } = {}) {
@@ -94,7 +97,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
     const wish = s.state === 'kept' || job?.step !== 'film' || job.state !== 'paused' ? null : wishIn(job);
     const sent = wish?.pick === 'better' ? null : wish;
     const longer = s.state === 'changed' && onlyForWords(project, project.scenes.find((x) => x.id === s.scene));
-    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job) }, sent: sent && sent.text, ...(longer && { longer }) };
+    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job), ...(job.step === 'keep' && { said: true }) }, sent: sent && sent.text, ...(longer && { longer }) };
   });
   const [why, ends, voice] = [whyNotYet(project), hasItsEnd(project), linesOf(project)];
   const comes = scenes.length ? comesNext(project, scenes.some((s) => s.state !== 'kept')) : null;
