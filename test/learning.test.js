@@ -147,6 +147,13 @@ test('the report of a day says in plain sentences what happened', () => {
   assert.match(text, /It cost nothing\./);
   assert.deepEqual([numbers.finished, numbers.failed, numbers.better], [1, 1, 2]);
   assert.deepEqual(report(new Date('2020-01-01')).lines, ['No video was finished.', 'It cost nothing.']);
+  // A film that is made scene by scene: what counts there is each scene with a yes, once, also when it was made twice, and that the film was joined.
+  const [on, film] = [new Date(2021, 5, 1, 12), video({})];
+  const ended = (id, kind, title, result, project = film.id) => db.add('jobs', { id, kind, title, state: 'done', origin: 'person', place: 9, wants: {}, made: on.toISOString(), ended: on.toISOString(), project, result });
+  for (const [n, scene] of [[1, 'a'], [2, 'b'], [1, 'a']].entries()) ended(`s${n}`, 'scene', `Scene ${scene[0]} of Any name`, { scene: scene[1], n: scene[0] });
+  assert.deepEqual(report(on).lines, [`You said yes to 2 scenes of "${film.get().title}".`, 'It cost nothing.']);
+  for (const id of ['w1', 'w2']) ended(id, 'joined', film.get().title, { file: 'video.mp4' });
+  assert.deepEqual(report(on).lines, [`1 video was finished: "${film.get().title}".`, `You said yes to 2 scenes of "${film.get().title}".`, 'It cost nothing.']);
   assert.ok(history(7).length >= 3 && history(8).length === 0, 'points by other rules are never laid next to these');
 });
 

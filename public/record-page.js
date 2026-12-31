@@ -15,8 +15,10 @@ const day = (at) => new Date(at).toLocaleDateString('en-US', { month: 'short', d
 const time = (s) => (s < 90 ? `${number(s)} seconds` : s < 5400 ? `${number(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`);
 const small = (text) => el('p', { class: 'hint', textContent: text });
 
-const inAll = ({ made, kept, wrong, took, credits, dollars }) => (made ? [
-  `${number(made)} pictures and clips so far.`, kept + wrong ? `Kept: ${number(kept)}. Wrong: ${number(wrong)}.` : 'You have not said yet which of them are good. Do that under "Check the scenes" of a video.',
+// all: how much stands in the list. made: how many of these are pictures and clips of a model. A film out of somebody's own files can be finished without one.
+const inAll = ({ all, made, kept, wrong, took, credits, dollars }) => (all ? [
+  made ? `${number(made)} pictures and clips so far.` : 'No AI has painted or filmed anything so far.',
+  !made ? '' : kept + wrong ? `Kept: ${number(kept)}. Wrong: ${number(wrong)}.` : 'You have not said yet which of them are good. Do that under "Check the scenes" of a video.',
   took ? `Your Mac worked ${time(took)} on everything here.` : '', dollars ? `Claude cost $${dollars.toFixed(2)}.` : '', credits ? `The voices took ${number(credits)} credits.` : '',
 ].filter(Boolean).join(' ') : 'Nothing was made yet. This list fills by itself with every picture, clip, voice and story.');
 

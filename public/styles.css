@@ -1087,6 +1087,10 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .move-page table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 0.88rem; }
 .move-page :is(th, td) { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .move-page td ul { margin: 0; padding-left: 1rem; }
+@media (min-width: 641px) and (max-width: 900px) {
+  .move-page table { min-width: 0; table-layout: fixed; font-size: 0.82rem; }
+  .move-page :is(th, td) { padding: 0.5rem 0.35rem; overflow-wrap: break-word; }
+}
 .move-page .badge.open { background: var(--blank); color: var(--muted); }
 .move-page .badge.wrong { background: var(--bad-back); color: var(--bad); }
 .stars { display: flex; }
@@ -1115,6 +1119,25 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .sight tbody th { font-weight: 600; }
 .sight td .badge { margin-bottom: 0.25rem; }
 .sight td .badge + span { display: block; }
+
+/* A wide table in a narrow window. There each row is a card, and the name of the column stands before what is in it. Otherwise the last column lay outside of the window,
+   and in the test of this Mac that is the one about this Mac. So that one comes first in its cards. The window's id only gives these lines more weight than its own ones for tables have. */
+@media (max-width: 900px) {
+  .as-cards table { min-width: 0; }
+  .as-cards thead { display: none; }
+  .as-cards :is(table, tbody, th) { display: block; }
+  .as-cards tr { display: flex; flex-direction: column; padding: 0.8rem 0; border-top: 1px solid var(--line); }
+  :is(#pilot, body) .as-cards :is(th, td) { width: auto; padding: 0.15rem 0; border: 0; }
+  :is(#pilot, body) .as-cards td { display: flow-root; padding-left: 12rem; }
+  :is(#pilot, body) .as-cards td:empty { display: none; }
+  .as-cards td::before { content: attr(data-of); float: left; width: 11rem; margin-left: -12rem; color: var(--muted); }
+  .proof .as-cards td { order: 2; }
+  .proof .as-cards td:last-child { order: 1; }
+}
+@media (max-width: 560px) {
+  :is(#pilot, body) .as-cards td { padding-left: 0; }
+  .as-cards td::before { float: none; display: block; width: auto; margin: 0; }
+}
 
 /* ---------- Somebody's originals beside the result, and their yes ---------- */
 #asks { border-color: var(--accent); margin-bottom: 1rem; }

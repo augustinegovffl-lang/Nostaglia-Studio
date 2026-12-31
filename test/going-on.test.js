@@ -13,7 +13,7 @@ const { goingOn, whereItStands } = await import('../src/autopilot/going-on.js');
 const { describeJob } = await import('../src/autopilot/index.js');
 const { edit, one } = await import('../src/autopilot/db.js');
 const { askingOf, describeFilm } = await import('../src/autopilot/directed.js');
-const { addJob, stopJob } = await import('../src/autopilot/engine.js');
+const { addJob, answer, stopJob } = await import('../src/autopilot/engine.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
@@ -141,7 +141,7 @@ test('Whoever opens the app finds their film there, and its button is the only b
   const lists = async (w, h) => { await page.size(w, h); return page.run(() => ['#queue', '#progress'].map((x) => document.querySelector(x).checkVisibility())); };
   assert.deepEqual([await lists(746, 800), await lists(1280, 1260)], [[false, true], [true, true]]);
   // They have said yes. That is written down once the app has finished what it is at work on, and until then nothing sounds as if that scene was made again.
-  edit('jobs', job, { state: 'waiting', step: 'keep' });
+  answer(job, { yes: true, pick: 'next' });
   assert.deepEqual([describeFilm(getProject(id)).scenes[0].job.said, describeJob(one('SELECT * FROM jobs WHERE id = ?', job)).answered, askingOf(getProject(id))], [true, true, null]);
   stopJob(job);
   await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')));

@@ -30,7 +30,7 @@ import * as store from '../storage.js';
 import { all, edit, isThere, note, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
-import { addJob, answer, asksAnew, asksNoMore, goOn, jobFirst, minute, register, stopJob, whyItWaits } from './engine.js';
+import { addJob, answer, asksAnew, asksNoMore, goOn, jobFirst, minute, register, saidIn, stopJob, whyItWaits } from './engine.js';
 import { chooseVoice, linesOf, saysAgain, saysNothing } from './lines.js';
 import { MAKING, projectOf } from './making.js';
 
@@ -71,8 +71,8 @@ export function wishOf(project) {
   }
   return null;
 }
-// Whether somebody has said yes to the scene of this job already. It is only written down when the app has finished what it is at work on, and nothing is made again for it.
-export const saidYes = (job) => job.kind === 'scene' && ['waiting', 'working'].includes(job.state) && (job.step === 'keep' || (job.step === 'scene-ok' && !!one("SELECT gave FROM steps WHERE job = ? AND name = 'scene-ok' AND state = 'done'", job.id)?.gave?.yes));
+// Whether somebody has said yes to the scene of this job already, or chosen one of its two versions. It is only written down when the app has finished what it is at work on, and nothing is made again for it.
+export const saidYes = (job) => !!(job.kind === 'scene' ? saidIn(job, 'scene-ok') : job.kind === 'along' ? saidIn(job, 'film-ok') : null);
 // The scene whose question stands in the window of the Autopilot right now, for the page of the film: its id, or null.
 export const askingOf = (project) => (project.direction ? jobsOf(project.id, "'scene'") : []).find((j) => j.state === 'asking' && j.step === 'scene-ok')?.wants.scene ?? null;
 // Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.

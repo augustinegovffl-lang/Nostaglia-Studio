@@ -53,7 +53,7 @@ test('what was made, what was said and what was changed can be found again, also
   assert.equal(record.search({ words: 'purple elephant' }).count, 0);
   assert.equal(record.search({ words: String(wrong.seed) }).count, 1, 'by its seed');
   const totals = record.totals();
-  assert.deepEqual([totals.kept, totals.wrong, totals.credits, totals.dollars], [2, 2, 210, 0.04]);
+  assert.deepEqual([totals.kept, totals.wrong, totals.credits, totals.dollars, totals.all > totals.made], [2, 2, 210, 0.04, true]);
   deleteProject(p.id);
   const [still] = record.search({ words: 'red hat', kind: 'picture' }).found;
   assert.deepEqual([still.prompt, still.project], ['Otto on a hill', null]);
