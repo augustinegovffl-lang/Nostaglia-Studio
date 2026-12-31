@@ -43,6 +43,7 @@ A change in `public/film/` is another engine: clips are filmed again when somebo
 - **A look**: a list in `cast.js`. The nine regulars are approved: don't touch them.
 - **A sound**: a CC0 recording as FLAC (short) or OGG (long) in `town/sounds`, with its line in `library.json`.
 - **A big moment**: words in `MOMENTS` in `town-reader.js`, staging in `STAGED` in `town-moments.js`, its name in `MOMENT` in `choices.js`. When it only works in some places, those go into `ONLY` in `town-director.js`.
+- **A story that is directed line by line**: `DIRECTED` in `src/ready-stories.js` has every line, how the voice says it, and the name of the scene that shows it (one for each sentence). The scenes are in `src/town-moon.js`. They are found by the words of the line, so a line that somebody changes is read like any other. `trail` in `town-reader.js` remembers what goes on over the whole story: who has the switch, where the pigeon sits, how much time is left.
 - **A choice in the app**: a line in `choices.js`. It must work for one person, an animal, everybody, and in the middle of a big moment.
 
 Afterwards: draw a sheet of it next to something old, run the checks and the tests. `library.md` has to name it; a test compares the two.

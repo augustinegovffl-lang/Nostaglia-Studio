@@ -12,24 +12,46 @@
   <header class="topbar">
     <h1>Nostalgia Studio</h1>
     <span class="badge" id="engine">Checking the AI tools</span>
+    <label class="tick only-here" title="Nothing is sent to paid services such as Claude or ElevenLabs. Your keys stay saved."><input type="checkbox" id="only-here"> Only on this Mac</label>
+    <button id="pilot-open" class="quiet">Autopilot</button>
+    <button id="lab-open" class="quiet">AI Lab</button>
     <button id="writer-open" class="quiet">Script writer</button>
-    <button id="narrator-open" class="quiet">Narrator</button>
+    <button id="voices-open" class="quiet">Voices</button>
+    <button id="script-open" class="quiet">Check a script</button>
+    <button id="record-open" class="quiet">What worked</button>
+    <button id="tests-open" class="quiet">Tests</button>
     <button id="quit" class="quiet">Quit</button>
   </header>
 
   <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
+  <p id="updated" class="banner" hidden>Nostalgia Studio was updated. <button class="text" id="load-new">Load the new version</button></p>
   <p id="missing" class="banner bad" hidden></p>
 
+  <dialog id="pilot" class="card" aria-label="Nostalgia Autopilot"></dialog>
+  <dialog id="lab" class="card" aria-label="AI Lab"></dialog>
+  <dialog id="move" class="card" aria-label="Animate something"></dialog>
+  <dialog id="inspection" class="card" aria-label="Check a video"></dialog>
   <dialog id="writer" class="card"></dialog>
-  <dialog id="narrator" class="card"></dialog>
+  <dialog id="voices" class="card"></dialog>
+  <dialog id="script" class="card"></dialog>
+  <dialog id="record" class="card"></dialog>
+  <dialog id="tests" class="card"></dialog>
+  <dialog id="shelf" class="card" aria-label="My characters and things"></dialog>
+  <dialog id="meet" class="card" aria-label="First-person meeting"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
+      <button id="meet-open" class="wide">First-person meeting</button>
+      <button id="animate" class="wide">Animate something</button>
+      <button id="shelf-open" class="wide">My characters and things</button>
+      <button id="list-open" class="wide" aria-expanded="false" aria-controls="project-list">Your videos</button>
+      <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
       <ul id="project-list" class="project-list"></ul>
     </aside>
 
     <main>
+      <section id="going" class="card going" aria-label="Your film" hidden></section>
       <form id="new-form" class="card new-form">
         <h2><label for="idea">What do you want to make?</label></h2>
         <div id="ask" class="ask">
@@ -39,10 +61,11 @@
           <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v,.nostalgia" multiple hidden>
         </div>
         <p id="understood" class="understood" aria-live="polite"></p>
+        <button type="button" id="my-words" class="text" hidden>Put back what I wrote</button>
         <label id="exact-row" hidden><input type="checkbox" id="exact" checked> Say my script exactly, word for word</label>
         <div id="question" class="question" hidden></div>
         <div class="row" id="go-row"><button class="primary big" name="go" value="video">Make my video</button></div>
-        <p class="hint for-film">First you get a small, quick preview. When you like it, one more button makes the full video.</p>
+        <p class="hint" id="small-first" hidden><span></span> <button class="text" name="go" value="full">Or make the full video right away</button></p>
         <p class="hint" id="writer-line"></p>
         <details id="by-hand">
           <summary>Choose everything yourself</summary>
@@ -54,7 +77,7 @@
             <h2>Who is the star?</h2>
             <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
             <input type="file" id="star-file" accept="image/*" hidden>
-            <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
+            <p class="hint">Use a clear picture with only the star in it. Before anything is painted, the app asks if it stays as it is, is drawn in the style of the video, or stays out. A photo of a real person always becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
           </div>
           <div class="for-own star-picture">
             <h2>Which video?</h2>
@@ -73,16 +96,16 @@
               <div class="row" id="setup-buttons"></div>
               <div id="setup-save"></div>
             </details>
-            <details class="not-nostalgia">
+            <details class="not-nostalgia not-scenes">
               <summary id="assets-summary">Your pictures, videos and characters</summary>
               <div id="new-assets"></div>
             </details>
           </div>
-          <details class="for-nostalgia">
+          <details class="for-hero">
             <summary>Saved characters and things</summary>
             <p class="hint">Naming one in your text is enough. Tick them yourself only to choose something else.</p>
             <div id="new-library"></div>
-            <div class="row"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
+            <div class="row for-nostalgia"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
           </details>
           <div class="fields not-own no-setup">
             <label class="not-film">Length
@@ -119,6 +142,10 @@
           <div class="row not-own"><button name="go" value="pictures">Show me the pictures first</button></div>
         </details>
       </form>
+      <section id="ideas" class="ideas" aria-labelledby="ideas-title">
+        <h2 id="ideas-title">Or start from one of these</h2>
+        <div id="idea-wall" class="idea-wall"></div>
+      </section>
 
       <section id="project" hidden>
         <input id="title" class="title-input" maxlength="80" aria-label="Video title">
@@ -131,32 +158,55 @@
           <p class="hint" id="progress-note"></p>
         </div>
         <p id="failed" class="banner bad" role="alert" hidden></p>
+        <div id="failed-copy" hidden></div>
+        <div id="speaker" class="banner between" hidden></div>
 
+        <section class="card" id="asks" aria-label="Your yes" hidden></section>
+        <div class="card" id="meeting" hidden></div>
+        <div class="card" id="take" hidden></div>
         <div class="card" id="film" hidden></div>
+        <section class="card" id="review" aria-label="Review" hidden></section>
 
+        <section id="composer" class="card" aria-label="Your scene" hidden></section>
+
+        <details id="rest" open>
+        <summary>Your pictures, shots and settings</summary>
         <div id="workspace">
-          <div class="card actions" id="actions">
+          <div id="masters" class="card for-nostalgia" hidden></div>
+          <div class="card actions not-composite" id="actions">
             <p id="todo"></p>
             <div class="row">
               <button id="make" class="primary big">Make my video</button>
               <button id="make-pictures" class="big">Make the pictures first</button>
+              <button id="check-pictures" class="big" hidden>Check the pictures one by one</button>
             </div>
           </div>
 
-          <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <details class="card for-hero" id="library-card">
+            <summary>References: characters, vehicles, environments, objects and visual styles</summary>
+            <p class="hint for-scenes">Tick what belongs in this video. Write a name in the text of a scene to have it there. The first character is in every scene.</p>
+            <p class="hint for-nostalgia">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. An environment that is the only one, and a visual style, count for every scene.</p>
+            <div id="library"></div>
+          </details>
+
+          <div class="between not-composite"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
           <div id="about" class="for-film"></div>
           <div class="for-own">
             <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
             <div id="lines" class="lines"></div>
           </div>
-          <div id="shots" class="shots"></div>
-          <button id="add-shot" class="not-own">Add a shot</button>
-
-          <details class="card for-nostalgia">
-            <summary>Characters and things from your game</summary>
-            <p class="hint">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. A place that is the only one is used in every scene.</p>
-            <div id="library"></div>
-          </details>
+          <div class="for-scenes">
+            <div id="scene-people" class="card people"></div>
+            <div id="scene-strip" class="strip"></div>
+            <article id="scene" class="card shot scene"></article>
+            <details class="card" id="scene-world-card">
+              <summary>The whole video: light, place, voice and finish</summary>
+              <div id="scene-world"></div>
+            </details>
+          </div>
+          <div id="shots" class="shots not-composite"></div>
+          <button id="add-shot" class="not-own not-scenes not-composite">Add a shot</button>
+          <div id="other-stories"></div>
 
           <details class="card for-3d">
             <summary>Characters</summary>
@@ -170,26 +220,30 @@
             <div id="episode-panel"></div>
           </details>
 
-          <details class="card with-setup">
+          <details class="card with-setup not-scenes">
             <summary>Settings of this video</summary>
             <p class="hint">Only for this video. The look, the camera and the voice change your shots right away. The rest counts when you write new shots from the idea.</p>
             <div id="project-setup" class="parts"></div>
           </details>
-          <details class="card with-setup not-nostalgia" id="project-assets-card">
+          <details class="card with-setup not-nostalgia not-scenes" id="project-assets-card">
             <summary>Your pictures, videos and characters</summary>
             <div id="project-assets"></div>
+          </details>
+          <details class="card" id="gets-card" hidden>
+            <summary>What the AI gets for every scene</summary>
+            <div id="gets"></div>
           </details>
 
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
-            <label class="for-ai not-own"><span id="people-title">What stays the same in every shot</span>
+            <label class="for-ai not-own not-scenes not-composite"><span id="people-title">What stays the same in every shot</span>
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory no-setup">Year <input id="year" type="number" min="1900" max="2030"></label>
-              <label class="not-own no-setup">Look <select id="look" class="looks"></select></label>
+              <label class="not-own no-setup not-composite">Look <select id="look" class="looks"></select></label>
               <label class="for-nostalgia no-setup">Light <select id="light" class="lights"></select></label>
-              <label class="for-ai not-own">Clip quality
+              <label class="for-ai not-own not-composite">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
                   <option value="draft">Quick draft</option>
@@ -221,27 +275,28 @@
               </label>
             </div>
             <label class="tick for-memory no-setup"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
-            <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick for-ai not-own not-scenes not-composite"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick no-setup"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>
             <div class="row for-memory"><button id="to-nostalgia">Turn this into Cinematic Gaming Nostalgia</button><span class="hint">Your pictures stay.</span></div>
           </details>
 
-          <div class="card" id="project-save"></div>
+          <div class="card not-composite" id="project-save"></div>
 
           <details class="card">
             <summary>Start over, delete and cost</summary>
             <div class="row">
-              <button id="rewrite" class="not-own">Write new shots from the idea</button>
-              <button id="test-export" class="not-own not-film">Make a silent test with coloured cards</button>
+              <button id="rewrite" class="not-own not-composite">Write new shots from the idea</button>
+              <button id="test-export" class="not-own not-film not-composite">Make a silent test with coloured cards</button>
               <button id="delete" class="danger">Delete this video</button>
             </div>
-            <div id="tests" class="hint"></div>
+            <div id="card-test" class="hint"></div>
             <h3>Cost</h3>
             <p id="cost" class="hint"></p>
           </details>
         </div>
+        </details>
       </section>
     </main>
   </div>

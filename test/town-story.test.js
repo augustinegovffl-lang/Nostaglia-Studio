@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { READY } = await import('../src/ready-stories.js');
+const { DIRECTED, READY, readyScenes } = await import('../src/ready-stories.js');
 const { hussStory } = await import('../src/huss.js');
 const { directTown } = await import('../src/town-director.js');
 const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { adjustSettings, lineCount } = await import('../src/town-episode.js');
-const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
+const { SPEED, clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
 const { tooAlike } = await import('../public/film/framing.js');
 const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
@@ -22,8 +22,9 @@ const settings = settingsOf({});
 const huss = hussStory('few');
 const STORIES = [
   { title: 'huss', cast: huss.cast, scenes: huss.scenes },
-  ...Object.entries(READY).map(([title, lines]) => ({ title, cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+  ...Object.keys(READY).map((title) => ({ title, cast: {}, scenes: readyScenes(title) })),
 ];
+const MOON = Object.keys(DIRECTED)[0];
 const plans = STORIES.map((story) => directTown(story, { settings }));
 const withNotes = (story, line, notes) =>
   directTown({ ...story, scenes: story.scenes.map((s, i) => (i === line ? { ...s, notes } : s)) }, { settings });
@@ -41,6 +42,8 @@ const MOMENTS = [
   'hitAt',
   'openAt',
   'shutAt',
+  'goneAt',
+  'popAt',
   'onAt',
   'tippedAt',
   'ticketAt',
@@ -87,7 +90,9 @@ test('every finished story becomes a whole plan by itself', () => {
     const { title } = STORIES[n];
     assert.deepEqual(faults(plan), [], title);
     const cuts = plan.shots.filter((s) => !s.continues);
-    assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most, `${title}: ${cuts.length} camera shots`);
+    // A story that is directed line by line may cut as often as the short that this look was measured on: 34 cuts in 75 seconds.
+    const most = DIRECTED[title] ? 34 : settings.shots.most;
+    assert.ok(cuts.length >= settings.shots.least && cuts.length <= most, `${title}: ${cuts.length} camera shots`);
     assert.ok(plan.jokes.length >= settings.jokes.least, `${title}: ${plan.jokes.length} funny moments`);
     assert.ok(plan.twist > plan.shots.length / 2, `${title}: the twist comes late`);
     assert.deepEqual(
@@ -107,6 +112,39 @@ test('every finished story becomes a whole plan by itself', () => {
     );
     assert.ok(new Set(plan.shots.map((s) => s.where)).size >= 5, `${title}: the story goes places`);
   });
+});
+
+test('the moon story knows who is up there, who has the switch, and how much time is left', () => {
+  const { shots } = directTown({ title: MOON, cast: {}, scenes: readyScenes(MOON) }, { settings });
+  const shot = (text) => shots.find((s) => s.says.includes(text));
+  const up = (text) => shot(text).people.filter((p) => p.do === 'dangle').map(nameOf);
+  assert.deepEqual(up("That's my dad."), ['dad']);
+  assert.deepEqual(up('had a suitcase'), ['dad']);
+  assert.deepEqual(up('very quiet'), ['kevin'], 'since the one second');
+  assert.deepEqual(up("Mike's turn"), ['kevin']);
+  assert.ok(shot('in my bed').people.some((p) => nameOf(p) === 'dad'), 'dad is down here again');
+  assert.ok(shots.slice(0, 5).every((s) => !/suitcase/.test(JSON.stringify(s))), 'the suitcase is a surprise');
+  // Everybody can see where the pigeon is, except for the one who looks for it.
+  const rides = (s) => (s.animals || []).find((a) => a.kind === 'pigeon' && a.stick)?.stick.to;
+  for (const text of ['a wedding', 'a wall', 'another town', 'on my head']) assert.equal(rides(shot(text)), 'kevin', text);
+  assert.ok(!rides(shot('Please move')) && !rides(shot('I pushed it')), 'only in between');
+  // The clock on the post only runs down, until it is the next one's turn.
+  const left = shots.flatMap((s) => (s.things || []).filter((t) => t.kind === 'switch' && t.left).map((t) => t.left.split(':').map(Number)));
+  const [first, ...later] = left.map(([m, sec]) => m * 60 + sec);
+  const again = later.lastIndexOf(9 * 60) < 0 ? later.length : later.findIndex((v, i) => i && v > later[i - 1]);
+  assert.equal(first, 9 * 60);
+  assert.ok(new Set(later).size > 4 && later.slice(0, again).every((v, i) => v <= (i ? later[i - 1] : first)), later.join(' '));
+});
+
+test('a line of the moon story can be changed or taken out', () => {
+  const scenes = readyScenes(MOON);
+  const told = (changed) => faults(directTown({ title: MOON, cast: {}, scenes: changed }, { settings }));
+  for (const [i, s] of scenes.entries()) {
+    if (!i) continue; // the first line says which story it is
+    assert.deepEqual(told(scenes.map((x) => (x === s ? { ...x, narration: 'My teacher ate a very old sandwich.' } : x))), [], s.narration);
+    assert.deepEqual(told(scenes.filter((x) => x !== s)), [], `without "${s.narration}"`);
+  }
+  assert.deepEqual(told(scenes.map((s) => ({ narration: s.narration, notes: { camera: 'close' } }))), []);
 });
 
 test('a plan only uses what the film engine has', () => {
@@ -154,6 +192,7 @@ test('a take over several lines is one piece: nobody vanishes, jumps or starts o
   const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
   let lines = 0;
   plans.forEach((plan, n) => {
+    const { shots: timed } = guessEpisode(plan);
     plan.shots.forEach((shot, i) => {
       if (!shot.continues) return;
       lines += 1;
@@ -173,8 +212,11 @@ test('a take over several lines is one piece: nobody vanishes, jumps or starts o
             const { began = 0, ...first } = old;
             assert.deepEqual([p.began, same], [began + 1, first], `${where}: ${id(old)} goes on`);
           } else if (key === 'people' || key === 'animals') {
-            assert.ok(!old.to, `${where}: ${id(old)} was on the way somewhere`);
-            assert.deepEqual(flat(p.at), flat(old.at), `${where}: ${id(old)} stays where they are`);
+            assert.deepEqual(flat(p.at), flat(old.to || old.at), `${where}: ${id(old)} stays where they are, or is where they went`);
+            if (!old.to) continue;
+            const far = Math.hypot(flat(old.to)[0] - flat(old.at)[0], flat(old.to)[1] - flat(old.at)[1]);
+            const { from, to } = timed[i - 1];
+            assert.ok(far / (old.speed || SPEED[old.do]) < to - from, `${where}: ${id(old)} was still on the way`);
           }
         }
       }
@@ -290,6 +332,190 @@ test('the weather in the words is the weather in the picture, until something el
   );
   const hats = directTown({ title: 'hats', scenes: [{ narration: 'In this town, it rained hats.' }] }, { settings });
   assert.deepEqual(falling(hats.shots[0]), [], 'hats fall from a dry sky');
+});
+
+test('the camera always follows somebody who is there, also when only a crowd of animals runs', () => {
+  for (const line of [
+    'Nine hundred dogs chased one ball.',
+    'A rabbit ran after nine hundred dogs.',
+    'All the cats chased all the cows.',
+    'Four thousand pigeons ran after him.',
+    'The stairs ran after nine hundred dogs.',
+    'Twelve cows chased the mayor.',
+    'My teacher chased four thousand pigeons.',
+  ]) {
+    const scenes = ['In this town, every dog has a job.', line, 'Down the street.'].map((narration) => ({ narration }));
+    for (const shot of directTown({ title: 'chase', cast: {}, scenes }, { settings }).shots) {
+      const here = new Set([...everybody(shot).map(nameOf), ...(shot.cars || []).map((car) => car.as)]);
+      const followed = [shot.camera, ...[shot.camera.then || []].flat()].flatMap((camera) => camera.on || []);
+      const seen = everybody(shot).map((p) => p.look);
+      for (const id of [...followed, ...seen])
+        if (typeof id === 'string' && !['camera', 'nothing'].includes(id)) assert.ok(here.has(id), `"${line}", ${shot.says}: nobody called ${id}`);
+    }
+  }
+});
+
+test('names and people who are animals are kept in mind through the whole story', () => {
+  const plan = directLines(
+    'In this town, the school bell is a man called Gary.',
+    'Gary said, "Ding."',
+    'The police are pigeons.',
+    'Officer Greg stopped my dad.',
+    'So my dad got a lawyer.',
+    'His lawyer is a dog.',
+    'His lawyer said, "Woof."',
+    'The old man next door laughed.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const there = (words) => everybody(about(words)).map(nameOf);
+  assert.ok(there('Ding').includes('man'), 'Gary is the man from the first line');
+  assert.ok(about('Ding').people.find((p) => p.who === 'man').talk, 'and he says it himself');
+  const greg = about('stopped my dad').animals.find((a) => a.as === 'greg');
+  assert.equal(greg.kind, 'pigeon', 'the police are pigeons from then on');
+  assert.equal(greg.hat.kind, 'police', 'with their cap');
+  assert.ok(there('got a lawyer').includes('lawyer'));
+  const lawyer = about('Woof').animals.find((a) => a.as === 'lawyer');
+  assert.equal(lawyer.kind, 'dog');
+  assert.ok(lawyer.talk, 'the dog says it, and not dad');
+  assert.ok(there('old man').includes('oldman'));
+});
+
+test('whoever does it too shows what everybody did, and whoever is out of breath stands still', () => {
+  const lines = ['In this town, nobody runs.', 'I ran out of breath.', 'The teacher counted us. "Sixty-five... sixty-six..."', '"SIX SEVEN!"', 'The mayor yelled, "Stop doing that!"', 'Then the mayor did it.', 'Nobody did it.'];
+  const shots = directTown({ title: 'x', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings }).shots;
+  const about = (words) => shots.find((s) => words.test(s.says));
+  const does = (who, words) => { const p = everybody(about(words)).find((x) => nameOf(x) === who); return [p.do, ...(p.beats || []).map((b) => b.do)]; };
+  assert.ok(does('mayor', /mayor did it/).includes('six-seven'));
+  assert.ok(does('kevin', /out of breath/).includes('pant') && !does('kevin', /out of breath/).includes('run'));
+  assert.ok(!everybody(about(/Nobody did it/)).some((p) => p.do === 'six-seven'), 'nobody is nobody');
+});
+
+test('where kids fall from the sky, a rabbit problem rains rabbits, and all the kids walk home with whoever takes them', () => {
+  const told = (lines) => directTown({ title: 'x', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings }).shots;
+  const rule = 'In this town, every time somebody yawns, a kid falls out of the sky.';
+  const lines = ['So nobody yawns.', 'It rained kids until lunch.', 'The teacher counted them.', 'So I took them all home.', 'Then my rabbit yawned.', 'Now we have a rabbit problem.'];
+  const shots = told([rule, ...lines]);
+  const home = shots.find((s) => /them all/.test(s.says));
+  assert.equal(home.people[0].who, 'kevin');
+  assert.ok(home.crowds[0]?.of.length >= 9 && home.crowds[0].of.every((id) => id.startsWith('kid-')), 'all of them are kids');
+  const rabbits = (s) => (s.animals || []).filter((a) => a.kind === 'rabbit');
+  assert.ok(rabbits(shots.at(-1)).length >= 9 && rabbits(shots.at(-1)).every((a) => a.do === 'sky-fall'));
+  // Where nothing falls, there are simply many of them.
+  const plain = told(['In this town, everybody has to wave at cows.', ...lines.slice(0, 1), 'I waved at a rabbit.', 'Now we have a rabbit problem.']).at(-1);
+  assert.ok(rabbits(plain).length > 1 && rabbits(plain).every((a) => a.do !== 'sky-fall'), `${rabbits(plain).length} rabbits`);
+});
+
+test('an animal keeps the name the story gives it, and falls from the sky itself', () => {
+  const plan = directLines(
+    'In this town, I have a goose named Peter.',
+    'Peter stole a sandwich.',
+    'So Peter ran home.',
+    'Then a cow fell from the sky.',
+    'Four thousand pigeons landed on the street.',
+    'A teacher landed on a goose.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  assert.equal(about('stole a sandwich').moment, 'grab');
+  assert.ok(about('stole a sandwich').animals.some((a) => a.kind === 'goose' && a.do === 'run'));
+  assert.ok(about('ran home').animals.some((a) => a.kind === 'goose' && a.do === 'run'), 'Peter runs, and not the boy');
+  assert.ok(!(about('ran home').people || []).some((p) => p.who === 'kevin' && p.do === 'run'));
+  const falls = (words) => everybody(about(words)).filter((p) => p.do === 'sky-fall').map((p) => p.kind || p.who);
+  assert.deepEqual(falls('cow fell'), ['cow']);
+  assert.ok(falls('Four thousand').length > 6 && falls('Four thousand').every((kind) => kind === 'pigeon'), 'a whole flock');
+  assert.deepEqual(falls('landed on a goose'), ['teacher']);
+});
+
+test('a crowd that runs at us is still in the picture when the line is over', () => {
+  for (const line of ['So everybody ran home.', 'Then the whole town ran down the street as fast as it could.', 'Everybody ran.']) {
+    const { shots } = guessEpisode(directLines('In this town, nobody runs.', line));
+    const shot = shots.find((s) => s.crowds?.some((x) => x.do === 'run'));
+    const { spots, go } = shot.crowds.find((x) => x.do === 'run');
+    const along = (at) => at[0] * go[0] + at.at(-1) * go[1];
+    const ahead = spots.filter((q) => along(q) + SPEED.run * (shot.to - shot.from) < along(shot.camera.eyeTo) - 2);
+    assert.ok(ahead.length > spots.length / 2, `"${line}": ${ahead.length} of ${spots.length} are still in front of the camera`);
+  }
+});
+
+test('one crowd goes in and we see their backs, the next one comes out, and no picture is empty', () => {
+  const plan = directLines(
+    'In this town, the school bell is a man called Gary.',
+    'He stands in the hallway.',
+    'One ding, everybody goes in.',
+    'One ding, everybody goes out.',
+    'Then I stood in front of the school.',
+    'Everybody ran back into the school.',
+    'Everybody ran out.',
+  );
+  const crowd = (words) => plan.shots.find((s) => s.says.includes(words)).crowds?.[0];
+  assert.ok(crowd('goes in').go[1] < 0 && crowd('goes in').face % 360 === 180, 'away from us');
+  assert.ok(crowd('goes out').go[1] > 0 && crowd('goes out').face % 360 === 0, 'towards us');
+  for (const words of ['back into', 'ran out']) assert.ok(crowd(words).spots.length >= 4, `${words}: somebody has to be there`);
+});
+
+test('small words do not turn into big scenes', () => {
+  const plan = directLines(
+    'In this town, everybody has to be home by nine.',
+    'A man called Peter lives here.',
+    'At night, the diner calls it lunch.',
+    'That was in March.',
+    'My dad bit the judge.',
+    'She cooks for the mayor.',
+    'Everybody marched to the town hall.',
+    'Then a man called the police.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const phones = (words) => everybody(about(words)).filter((p) => !p.extra && [p.hold].flat().some((h) => (h?.kind || h) === 'phone'));
+  assert.equal(phones('called Peter').length, 0, 'a name is no phone call');
+  assert.equal(phones('calls it lunch').length, 0, 'and neither is a word for something');
+  assert.equal(phones('called the police').length, 1, 'but this is one');
+  assert.ok(!everybody(about('in March')).some((p) => p.do === 'march'), 'a month is not a parade');
+  assert.ok(!everybody(about('bit the judge')).some((p) => p.do === 'eat'), 'and a judge is no meal');
+  assert.ok(!everybody(about('She cooks')).some((p) => p.who === 'baker'), 'nobody else comes in to cook');
+  const parade = about('Everybody marched');
+  assert.ok([...everybody(parade), ...(parade.crowds || [])].some((p) => p.do === 'march'), 'but a parade is one');
+});
+
+test('a car somebody lives in, a wedding somebody runs through, and a fridge that was there before', () => {
+  const plan = directLines(
+    'In this town, the police are pigeons.',
+    'So we live in the car now.',
+    'The man in the next car is my godfather.',
+    'Now a pigeon drives his car.',
+    'Then a dog stole my shoe.',
+    'I chased it down the street.',
+    'It ran right through a wedding.',
+    'That night, I slept in my own bed.',
+    'In the morning, I went to the kitchen.',
+    'There was a pigeon in front of the fridge.',
+    'That means stop.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  assert.equal(about('live in the car').moment, 'stuck');
+  assert.ok(about('live in the car').cars.length >= 2, 'one car behind the other');
+  const [at] = about('drives his car').animals;
+  assert.deepEqual([at.kind, at.do, at.rides], ['pigeon', 'drive', 'their-car']);
+  assert.equal(about('drives his car').cars[0].tint, about('live in the car').cars[0].tint, 'a car that was seen before is still red');
+  assert.equal(about('through a wedding').moment, 'wedding');
+  assert.ok(everybody(about('through a wedding')).some((p) => p.kind === 'dog'), 'it is the dog that runs');
+  const night = about('my own bed');
+  assert.equal(night.people.find((p) => p.who === 'kevin').do, 'lie-back', 'nobody sleeps on his feet beside a bed');
+  const fridge = about('the fridge');
+  assert.equal(fridge.where, 'kitchen');
+  assert.ok(!(fridge.things || []).some((t) => t.kind === 'fridge'), 'the kitchen has one already');
+  const pigeon = (words) => about(words).animals.find((a) => a.kind === 'pigeon');
+  assert.deepEqual(pigeon('That means stop').at, pigeon('the fridge').at, 'and the pigeon stays in front of it');
+});
+
+test('grandma says on the street what she says on the street', () => {
+  const plan = directLines(
+    'In this town, nobody walks.',
+    'Then my grandma got out on the street.',
+    'She said, "I\'ll walk."',
+    'She was home in one minute.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  assert.equal(about('I\'ll walk').where, about('got out').where);
+  assert.equal(about('home in one minute').where, 'home');
 });
 
 test('strange, short and empty lines still make a plan', () => {

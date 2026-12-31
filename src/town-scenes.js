@@ -1,6 +1,7 @@
 // Scenes about shops, secrets and being laughed at: somebody whispers over a counter, buys a soda with what they know about
 // their best friend, drives a canoe through a street, or finds out who sold the pictures. They are written like the big moments in
 // town-moments.js (see there for what c can do), and they know who works in a shop and what everything costs.
+import { MOON } from './town-moon.js';
 import { AT_THE_COUNTER, POSTS, wordTime } from './town-reader.js';
 import { SHOWS } from './town-show.js';
 
@@ -137,6 +138,7 @@ const secretsOf = (c, who) => c.facts.filter((f) => f.aside && f.i < c.f.i && (!
 
 export const SCENES = {
   ...SHOWS,
+  ...MOON,
   // The rule itself: somebody pays with it, and the queue behind them is long.
   pay(c) {
     const D = deskOf(c);
@@ -1600,7 +1602,7 @@ export const SCENES = {
       look: 'nothing',
       ...(c.f.moment.now ? { feel: 'asleep', snores: -1 } : { feel: 'sleepy', beats: [{ at: `${T}+0.35`, feel: 'happy' }] }),
     });
-    c.thing(what, { at: [x + 0.72, 1.5, z - 1.35], turn: 6, size, ...(what === 'nightlight' && { power: 2.6 }) });
+    if (what) c.thing(what, { at: [x + 0.72, 1.5, z - 1.35], turn: 6, size, ...(what === 'nightlight' && { power: 2.6 }) });
     c.thing('blanket', { at: [x, 1.66, z + 1.35 + down] });
     const head = z - 1.6 + down;
     if (!c.f.aside) {
@@ -1609,7 +1611,7 @@ export const SCENES = {
       c.scene.left = { things: [...c.out.things], cars: [], crowds: [], stays: new Map([[who, lies]]), view };
       if (cap) c.scene.worn = new Map([...(c.scene.worn || []), [who, { kind: 'hat', at: [0, 1.02, 0], look: { hat: 'nightcap' } }]]);
     }
-    c.sound('switch', T, { gain: -9 });
+    if (what) c.sound('switch', T, { gain: -9 });
     c.sound('sigh', `${c.last}+0.2`, { gain: -14 });
     if (cap) {
       const { who: lying, ...view } = c.scene.left.view;
@@ -1745,6 +1747,7 @@ const NEEDS = {
   'point-at': (c) => (c.f.moment.by === 'crowd' ? open(c) : !c.f1.deck),
   gets: (c) => !c.f1.deck,
   owns: (c) => open(c) || c.f.moment.what === 'moon',
+  ...Object.fromEntries(Object.keys(MOON).map((kind) => [kind, kind === 'in-bed' ? (c) => !!c.bed : open])),
   knows: open,
   beg: open,
   answer: open,

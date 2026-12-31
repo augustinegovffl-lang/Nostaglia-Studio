@@ -1,5 +1,5 @@
 """Looks for a person's face in a picture. Reads {"picture", "model"} as JSON on stdin and prints
-{"face": bool} and, for the blocky look, the colours of their skin, hair and top.
+{"face": bool, "faces": how many} and, for the blocky look, the colours of their skin, hair and top.
 """
 import json
 import sys
@@ -18,7 +18,7 @@ height, width = image.shape[:2]
 finder = cv2.FaceDetectorYN.create(job["model"], "", (width, height), 0.6)
 _, faces = finder.detect(image)
 if faces is None:
-    print(json.dumps({"face": False}))
+    print(json.dumps({"face": False, "faces": 0}))
     sys.exit()
 
 
@@ -36,4 +36,4 @@ def colour(left, top, right, bottom):
 cv2.setRNGSeed(1)
 x, y, w, h = max(faces, key=lambda f: f[2] * f[3])[:4]
 found = {"skin": colour(0.25, 0.5, 0.75, 0.7), "hairColour": colour(0.25, -0.2, 0.75, -0.04), "topColour": colour(-0.1, 1.35, 1.1, 1.9)}
-print(json.dumps({"face": True, **{k: v for k, v in found.items() if v}}))
+print(json.dumps({"face": True, "faces": len(faces), **{k: v for k, v in found.items() if v}}))

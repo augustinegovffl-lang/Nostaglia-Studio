@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { clockOf } from '../public/film/timing.js';
+import { atMost, lateBy } from './ends.js';
 import { FFMPEG } from './video.js';
 
 export const RATE = 48000;
-const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'town', 'sounds');
+export const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'town', 'sounds');
 export const library = () => JSON.parse(fs.readFileSync(path.join(SOUNDS, 'library.json'), 'utf8')).sounds;
 const db = (v) => 10 ** (v / 20);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -121,7 +122,7 @@ export function cuesOf(plan) {
 // ---------- Small tools for sound ----------
 export function decode(file, { channels = 1 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG(), [
+    const child = atMost(spawn(FFMPEG(), [
       '-hide_banner',
       '-loglevel',
       'error',
@@ -134,7 +135,7 @@ export function decode(file, { channels = 1 } = {}) {
       '-f',
       'f32le',
       '-',
-    ]);
+    ]), 5 * 60000);
     const parts = [];
     let trouble = '';
     child.stdout.on('data', (d) => parts.push(d));
@@ -143,8 +144,8 @@ export function decode(file, { channels = 1 } = {}) {
     });
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code) {
-        reject(new Error(`This sound could not be read: ${path.basename(file)} ${trouble.slice(0, 200)}`));
+      if (code !== 0) {
+        reject(new Error(child.late ? lateBy('Reading a sound', 5 * 60000) : `This sound could not be read: ${path.basename(file)} ${trouble.slice(0, 200)}`));
         return;
       }
       const b = Buffer.concat(parts);
@@ -153,7 +154,7 @@ export function decode(file, { channels = 1 } = {}) {
   });
 }
 // The usual filters (cookbook formulas of Robert Bristow-Johnson): highpass, lowpass, bell, highshelf.
-function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
+export function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
   const w = (2 * Math.PI * Math.min(f, RATE * 0.49)) / RATE;
   const [c, s] = [Math.cos(w), Math.sin(w)];
   const a = s / (2 * q);
@@ -180,7 +181,7 @@ function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
   }
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
-function filter(x, [b0, b1, b2, a1, a2], out = new Float32Array(x.length)) {
+export function filter(x, [b0, b1, b2, a1, a2], out = new Float32Array(x.length)) {
   let [x1, x2, y1, y2] = [0, 0, 0, 0];
   for (let i = 0; i < x.length; i += 1) {
     const v = x[i];
@@ -245,7 +246,7 @@ function talkingOf(voice) {
   return out;
 }
 // A short echo of walls and streets. Different on both sides, so it sounds wide.
-function echo(x, seconds = 0.45) {
+export function echo(x, seconds = 0.45) {
   return [
     [1557, 1617, 1491, 1422, 556, 341],
     [1580, 1640, 1514, 1445, 579, 364],
@@ -280,7 +281,7 @@ function echo(x, seconds = 0.45) {
   });
 }
 // Never louder than the ceiling: looks a few milliseconds ahead and turns down in time, without a click.
-function limit([L, R], ceiling) {
+export function limit([L, R], ceiling) {
   const n = L.length;
   const need = new Float32Array(n);
   const mid = (x, i) => {
@@ -318,6 +319,41 @@ function limit([L, R], ceiling) {
     out[1][i] = R[i] * g;
   }
   return out;
+}
+
+// Writes both sides into a WAV file, without a click at its beginning and end. Returns the highest peak, 1 for the loudest there is.
+export function writeWav(file, sides) {
+  const n = sides[0].length;
+  const edge = Math.round(0.004 * RATE);
+  const data = Buffer.alloc(44 + n * 4);
+  data.write('RIFF', 0);
+  data.writeUInt32LE(36 + n * 4, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(2, 22);
+  data.writeUInt32LE(RATE, 24);
+  data.writeUInt32LE(RATE * 4, 28);
+  data.writeUInt16LE(4, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(n * 4, 40);
+  let seed = 1;
+  const noise = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff - 0.5;
+  };
+  let top = 0;
+  for (let i = 0; i < n; i += 1) {
+    const e = Math.min(1, i / edge, (n - i) / edge);
+    for (const c of [0, 1]) {
+      const v = sides[c][i] * e;
+      top = Math.max(top, Math.abs(v));
+      data.writeInt16LE(Math.round(clamp(v * 32767 + noise() + noise(), -32768, 32767)), 44 + i * 4 + c * 2);
+    }
+  }
+  fs.writeFileSync(file, data);
+  return top;
 }
 
 // ---------- The mix ----------
@@ -496,35 +532,7 @@ export async function mixEpisode(
     if (!voice || Math.abs(miss) < 0.1) break;
     raise += miss;
   }
-  const edge = Math.round(0.004 * RATE);
-  const data = Buffer.alloc(44 + n * 4);
-  data.write('RIFF', 0);
-  data.writeUInt32LE(36 + n * 4, 4);
-  data.write('WAVEfmt ', 8);
-  data.writeUInt32LE(16, 16);
-  data.writeUInt16LE(1, 20);
-  data.writeUInt16LE(2, 22);
-  data.writeUInt32LE(RATE, 24);
-  data.writeUInt32LE(RATE * 4, 28);
-  data.writeUInt16LE(4, 32);
-  data.writeUInt16LE(16, 34);
-  data.write('data', 36);
-  data.writeUInt32LE(n * 4, 40);
-  let seed = 1;
-  const noise = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff - 0.5;
-  };
-  let top = 0;
-  for (let i = 0; i < n; i += 1) {
-    const e = Math.min(1, i / edge, (n - i) / edge);
-    for (const c of [0, 1]) {
-      const v = done[c][i] * e;
-      top = Math.max(top, Math.abs(v));
-      data.writeInt16LE(Math.round(clamp(v * 32767 + noise() + noise(), -32768, 32767)), 44 + i * 4 + c * 2);
-    }
-  }
-  fs.writeFileSync(out, data);
+  const top = writeWav(out, done);
   return {
     file: out,
     loudness: Math.round(loudness(done) * 10) / 10,

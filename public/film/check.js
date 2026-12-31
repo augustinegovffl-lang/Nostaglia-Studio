@@ -39,13 +39,14 @@ const LOOSE = new Set([
   'climb',
   'dive',
   'launch',
+  'dangle',
   'slow-no',
   'beg',
   'row',
   'lean-out',
 ]);
 // Whoever does this may well be on top of a car, or go right through one.
-const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'drive', 'dive', 'launch', 'climb', 'transform']);
+const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'dangle', 'drive', 'dive', 'launch', 'climb', 'transform']);
 const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 const corner = [
   [-0.3, 0.48],
@@ -295,6 +296,23 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
       say(i, g.start, 'caption short', { who: text, text: `"${text}" is on screen for ${round(g.end - g.start)} s` }, 0.2);
   }
   return found.sort((a, b) => b.bad - a.bad).map((f) => ({ ...f, bad: round(f.bad) }));
+}
+// The same for one part of an episode while the app draws it, short enough to be kept with the clip. from, to: seconds. It looks ten times a
+// second.
+// moments: how many were looked at. found: see above. doubles: somebody who is in a shot more than once, which can be a joke of the story.
+export function measurePart(episode, { from, to, every = Math.max(1, Math.round(episode.fps / 10)) }) {
+  const only = episode.plan.shots.flatMap((s, i) => (s.from < to - 0.02 && s.to > from + 0.02 ? [i + 1] : []));
+  let moments = 0;
+  const doubles = [];
+  for (const n of only) {
+    const shot = episode.plan.shots[n - 1];
+    moments += Math.ceil((Math.ceil(shot.to * episode.fps) - Math.ceil(shot.from * episode.fps)) / every);
+    const times = new Map();
+    for (const a of episode.setOf(n - 1).actors.values())
+      if (a.person && !a.spec.extra && !a.away) times.set(a.spec.who, (times.get(a.spec.who) ?? 0) + 1);
+    for (const [who, many] of times) if (many > 1) doubles.push({ at: round(shot.from), who, times: many });
+  }
+  return { moments, found: checkEpisode(episode, { every, only }), doubles };
 }
 const paper = typeof document === 'undefined' ? null : document.createElement('canvas');
 function caption(episode, t) {

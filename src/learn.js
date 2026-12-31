@@ -1,6 +1,8 @@
 // What the app learns from videos that were made before: which stories and settings somebody liked, and what they did not like.
 // A verdict is kept in its own video: { liked, why, at }. Nothing here goes anywhere by itself. When Claude writes the story,
 // the lines of liked stories are part of the question; with the free writer they stay on this Mac.
+import { evidence, tasteFor } from './autopilot/taste.js';
+import { MODES } from './modes.js';
 import { getProject, listProjects } from './storage.js';
 
 const MODE = { story: 'town', star: 'cartoon', nostalgia: 'gaming' };
@@ -28,10 +30,16 @@ export function lessons(project, most = 2) {
   ];
 }
 
-// For the start page: the length and the look that worked before in each mode. A liked video counts before the newest one.
+// For the start page: the length and the look that worked before in each mode. A liked video counts before the newest one, and what the app knows
+// about somebody's taste counts before a single video: what they said themselves, or what they liked again and again.
 export function usualChoices() {
   const found = {};
   const all = newest().filter((p) => p.verdict?.liked !== false && (p.exports || []).some((x) => x.film));
   for (const p of [...all.filter((x) => x.verdict?.liked), ...all]) found[modeIn(p)] ??= { seconds: secondsOf(p), look: p.verdict?.liked ? p.options.look : null };
+  const from = evidence();
+  for (const mode of Object.keys(MODES)) {
+    const { options, how } = tasteFor(mode, { from });
+    if (options.look && (how.look !== 'hint' || !found[mode]?.look)) found[mode] = { seconds: null, ...found[mode], look: options.look };
+  }
   return found;
 }

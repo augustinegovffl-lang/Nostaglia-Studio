@@ -28,8 +28,8 @@ One tool does every step: `node scripts/town/town.mjs <step> town/episodes/<name
 
 On a cloud machine the narrator's voice lives outside the repo, so set `NOSTALGIA_LOCAL_DIR` to the folder that holds `voice/` (the installer puts it in `~/NostalgiaLocal` on the Mac).
 
-1. **Story.** Write it with the director skill: one sentence or two on every line of a text file. Count words before anything else.
-2. **`draft --story story.txt`** (or `--story 1` to `5` for a finished story of the app, or `huss`). The automatic director reads the lines and writes a whole plan: who is where, what they do, the camera, the light, the sounds, the jokes and the twist. It is a first version by somebody competent, not the end.
+1. **Story.** Write it with the director skill: one sentence or two on every line of a text file. Count words before anything else. Which words become which picture: `references/words.md`.
+2. **`draft --story story.txt`** (or `--story 1` to `10` for a finished story of the app, or `huss`). The automatic director reads the lines and writes a whole plan: who is where, what they do, the camera, the light, the sounds, the jokes and the twist. It is a first version by somebody competent, not the end.
 3. **`record`** makes the narration, measures the time of every word and cuts the shots to it. Pictures, camera, captions and sounds hang on words, so they follow by themselves when the narrator gets faster or a line changes.
 4. **`check`** lists what is wrong: rules of the episode, floating or sliding feet, people inside each other or inside a car, people who freeze or suddenly jump, faces outside the picture or behind something, captions over a face, repeated angles, names that don't exist.
 5. **`sheet`** draws three moments of every shot on one picture. Look at every single one. `--shots 3,4 --parts 0.1,0.5,0.9` for some of them.
@@ -70,8 +70,8 @@ Each point says where it is made, so you know where to improve it.
 - First words "In this town...", the bizarre rule at once, every part caused by the one before, bigger every time, jokes the narrator doesn't mention, a twist that was there all along.
 
 **Sound**
-- The narrator first, at one fixed loudness; 78 recorded effects on the exact moment (`town/sounds/`), a quiet background for every place, everything makes room while somebody talks (`src/mix.js`).
-- Speed and pitch are settings. The voice itself and the "huss" sounds are settled: leave them alone.
+- The narrator first, at one fixed loudness; 156 recorded effects on the exact moment (`town/sounds/`), a quiet background for every place, everything makes room while somebody talks (`src/mix.js`).
+- The voice comes from ElevenLabs, in one take with a direction for every line (`src/voices.js`, `src/takes.js`). A free voice only steps in when it can't be asked, and then speed and pitch are settings. The "huss" sounds are settled: leave them alone.
 
 **Words on screen**
 - Two to five at a time, each one appearing when it is spoken, white with a thick black outline, the word that matters in yellow, inside the free part of the screen, never over a face (`captions.js`).

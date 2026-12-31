@@ -1090,6 +1090,22 @@
     ]
    }
   },
+  "tyres-dirt": {
+   "file": "tyres-dirt.ogg",
+   "what": "car tyres roll over a dirt road",
+   "kind": "loop",
+   "seconds": 5.6,
+   "hit": 0,
+   "from": {
+    "freesound": 97605,
+    "title": "gravel drive.wav",
+    "by": "cognito perceptu",
+    "cut": [
+     8.4,
+     14.6
+    ]
+   }
+  },
   "engine-start": {
    "file": "engine-start.flac",
    "what": "a car engine starts",
@@ -1104,6 +1120,23 @@
      0,
      2.4
     ]
+   }
+  },
+  "starter": {
+   "file": "starter.flac",
+   "what": "a starter turns over an engine that doesn't catch",
+   "kind": "hit",
+   "seconds": 1.52,
+   "hit": 0.03,
+   "from": {
+    "freesound": 401558,
+    "title": "SFX_Car_Engine_Outside_Start.wav",
+    "by": "GiocoSound",
+    "cut": [
+     0.08,
+     0.48
+    ],
+    "made": "the part before the engine catches, stroke after stroke"
    }
   },
   "switch": {
@@ -1170,6 +1203,54 @@
     ]
    }
   },
+  "knock-one": {
+   "file": "knock-one.flac",
+   "what": "one knock on wood",
+   "kind": "hit",
+   "seconds": 0.205,
+   "hit": 0.017,
+   "from": {
+    "freesound": 413270,
+    "title": "Door Knock",
+    "by": "Timmeh515",
+    "cut": [
+     1.495,
+     1.7
+    ]
+   }
+  },
+  "knock-two": {
+   "file": "knock-two.flac",
+   "what": "two knocks on wood",
+   "kind": "hit",
+   "seconds": 0.445,
+   "hit": 0.019,
+   "from": {
+    "freesound": 413270,
+    "title": "Door Knock",
+    "by": "Timmeh515",
+    "cut": [
+     1.255,
+     1.7
+    ]
+   }
+  },
+  "knock-three": {
+   "file": "knock-three.flac",
+   "what": "three knocks on wood",
+   "kind": "hit",
+   "seconds": 0.665,
+   "hit": 0.017,
+   "from": {
+    "freesound": 413270,
+    "title": "Door Knock",
+    "by": "Timmeh515",
+    "cut": [
+     1.035,
+     1.7
+    ]
+   }
+  },
   "dog": {
    "file": "dog.flac",
    "what": "small dog barks once",
@@ -1230,6 +1311,1586 @@
    "hit": 0.05,
    "from": {
     "own": "made for Nostalgia Studio"
+   }
+  },
+  "wind-soft": {
+   "file": "wind-soft.ogg",
+   "what": "soft wind over open land, 36 seconds without a seam",
+   "kind": "loop",
+   "seconds": 36.0,
+   "hit": 0.0,
+   "channels": 2,
+   "from": [
+    {
+     "freesound": 337692,
+     "title": "Soft Wind Blowing.wav",
+     "by": "Aeonemi",
+     "cut": [
+      0.15,
+      6.15
+     ]
+    },
+    {
+     "freesound": 350578,
+     "title": "Calm Wind",
+     "by": "Equality_X12",
+     "cut": [
+      1.5,
+      10.3
+     ]
+    }
+   ]
+  },
+  "step-dirt-1": {
+   "file": "step-dirt-1.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.46,
+   "hit": 0.038,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     0.405,
+     0.86
+    ]
+   }
+  },
+  "step-dirt-2": {
+   "file": "step-dirt-2.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.47,
+   "hit": 0.075,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     0.925,
+     1.4
+    ]
+   }
+  },
+  "step-dirt-3": {
+   "file": "step-dirt-3.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.46,
+   "hit": 0.079,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     1.585,
+     2.04
+    ]
+   }
+  },
+  "step-dirt-4": {
+   "file": "step-dirt-4.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.47,
+   "hit": 0.114,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     2.145,
+     2.62
+    ]
+   }
+  },
+  "step-dirt-5": {
+   "file": "step-dirt-5.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.136,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     4.065,
+     4.5
+    ]
+   }
+  },
+  "slosh-1": {
+   "file": "slosh-1.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.38,
+   "hit": 0.169,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     6.12,
+     6.5
+    ]
+   }
+  },
+  "slosh-2": {
+   "file": "slosh-2.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.42,
+   "hit": 0.15,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     6.8,
+     7.22
+    ]
+   }
+  },
+  "slosh-3": {
+   "file": "slosh-3.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.129,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     8.43,
+     8.86
+    ]
+   }
+  },
+  "can-touch": {
+   "file": "can-touch.flac",
+   "what": "a full metal can is touched",
+   "kind": "hit",
+   "seconds": 0.61,
+   "hit": 0.045,
+   "from": {
+    "freesound": 395079,
+    "title": "Metal Water Bottle Movement Filling and Emptying.WAV",
+    "by": "sgcardinal",
+    "cut": [
+     0.44,
+     1.05
+    ]
+   }
+  },
+  "can-handle": {
+   "file": "can-handle.flac",
+   "what": "the handle of a metal can",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.039,
+   "from": {
+    "freesound": 395079,
+    "title": "Metal Water Bottle Movement Filling and Emptying.WAV",
+    "by": "sgcardinal",
+    "cut": [
+     3.77,
+     4.2
+    ]
+   }
+  },
+  "waves": {
+   "file": "waves.ogg",
+   "what": "small waves on a beach",
+   "kind": "loop",
+   "seconds": 19.4,
+   "hit": 0,
+   "from": {
+    "freesound": 388408,
+    "title": "Waves",
+    "by": "amccoy711",
+    "cut": [
+     0.3,
+     20.3
+    ]
+   }
+  },
+  "water-lap": {
+   "file": "water-lap.ogg",
+   "what": "water laps against stones",
+   "kind": "loop",
+   "seconds": 12.4,
+   "hit": 0,
+   "from": {
+    "freesound": 364694,
+    "title": "Water Waves",
+    "by": "alegemaate",
+    "cut": [
+     0.5,
+     13.5
+    ]
+   }
+  },
+  "stream": {
+   "file": "stream.ogg",
+   "what": "a small stream",
+   "kind": "loop",
+   "seconds": 11.2,
+   "hit": 0,
+   "from": {
+    "freesound": 215709,
+    "title": "Creek 01 (loop).MP3",
+    "by": "VKProduktion",
+    "cut": [
+     0.2,
+     12
+    ]
+   }
+  },
+  "drip": {
+   "file": "drip.ogg",
+   "what": "water drips",
+   "kind": "loop",
+   "seconds": 3.0,
+   "hit": 0,
+   "from": {
+    "freesound": 249806,
+    "title": "Dripping Water.wav",
+    "by": "spookymodem",
+    "cut": [
+     0.05,
+     3.65
+    ]
+   }
+  },
+  "tap": {
+   "file": "tap.ogg",
+   "what": "water runs from a tap",
+   "kind": "loop",
+   "seconds": 7.0,
+   "hit": 0,
+   "from": {
+    "freesound": 336518,
+    "title": "Kitchen faucet",
+    "by": "chrillz3r",
+    "cut": [
+     3.2,
+     10.8
+    ]
+   }
+  },
+  "pour": {
+   "file": "pour.ogg",
+   "what": "water is poured",
+   "kind": "hit",
+   "seconds": 6.0,
+   "hit": 0.055,
+   "from": {
+    "freesound": 163733,
+    "title": "pouring water 02.wav",
+    "by": "mrbriandesign",
+    "cut": [
+     0.6,
+     6.6
+    ]
+   }
+  },
+  "toilet": {
+   "file": "toilet.ogg",
+   "what": "a toilet flushes",
+   "kind": "hit",
+   "seconds": 7.8,
+   "hit": 0.395,
+   "from": {
+    "freesound": 420222,
+    "title": "37 - 1 Flushing the toilet.WAV",
+    "by": "14FPanska_Nemec_Petr",
+    "cut": [
+     0,
+     7.8
+    ]
+   }
+  },
+  "creak-door": {
+   "file": "creak-door.ogg",
+   "what": "an old door creaks",
+   "kind": "hit",
+   "seconds": 2.6,
+   "hit": 0.115,
+   "from": {
+    "freesound": 390124,
+    "title": "Door Creak 01",
+    "by": "XPLOman",
+    "cut": [
+     0,
+     2.6
+    ]
+   }
+  },
+  "creak-wood": {
+   "file": "creak-wood.ogg",
+   "what": "floorboards creak",
+   "kind": "hit",
+   "seconds": 2.6,
+   "hit": 0.35,
+   "from": {
+    "freesound": 248258,
+    "title": "floorboards creaking",
+    "by": "stondi",
+    "cut": [
+     0,
+     2.6
+    ]
+   }
+  },
+  "door-open": {
+   "file": "door-open.ogg",
+   "what": "a door is unlocked and opened",
+   "kind": "hit",
+   "seconds": 3.45,
+   "hit": 0.36,
+   "from": {
+    "freesound": 333035,
+    "title": "steel_door_opened_with_keys_record20151219023838.mp3",
+    "by": "growlerr",
+    "cut": [
+     0,
+     3.45
+    ]
+   }
+  },
+  "drawer": {
+   "file": "drawer.ogg",
+   "what": "a wooden drawer opens and closes",
+   "kind": "hit",
+   "seconds": 2.6,
+   "hit": 1.57,
+   "from": {
+    "freesound": 413284,
+    "title": "Drawer Open and Close",
+    "by": "Timmeh515",
+    "cut": [
+     4.0,
+     6.6
+    ]
+   }
+  },
+  "steps-wood": {
+   "file": "steps-wood.ogg",
+   "what": "steps on a wooden floor",
+   "kind": "loop",
+   "seconds": 8.3,
+   "hit": 0,
+   "from": {
+    "freesound": 148853,
+    "title": "119132__esperri__footsteps-on-hardwood-Denoised.wav",
+    "by": "hubyduby",
+    "cut": [
+     0.1,
+     9.0
+    ]
+   }
+  },
+  "steps-street": {
+   "file": "steps-street.ogg",
+   "what": "steps on concrete",
+   "kind": "loop",
+   "seconds": 7.4,
+   "hit": 0,
+   "from": {
+    "freesound": 219673,
+    "title": "Footsteps on Concrete.mp3",
+    "by": "harrietniamh",
+    "cut": [
+     0.1,
+     8.1
+    ]
+   }
+  },
+  "steps-snow": {
+   "file": "steps-snow.ogg",
+   "what": "steps in snow",
+   "kind": "loop",
+   "seconds": 8.1,
+   "hit": 0,
+   "from": {
+    "freesound": 382275,
+    "title": "Footsteps in snow.wav",
+    "by": "XiiiSamples",
+    "cut": [
+     0.3,
+     9.0
+    ]
+   }
+  },
+  "steps-leaves": {
+   "file": "steps-leaves.ogg",
+   "what": "steps in dry leaves",
+   "kind": "loop",
+   "seconds": 7.9,
+   "hit": 0,
+   "from": {
+    "freesound": 379175,
+    "title": "feet in the leaves",
+    "by": "13F_Panska_Petruzelova_Anna",
+    "cut": [
+     0.3,
+     8.8
+    ]
+   }
+  },
+  "steps-stairs": {
+   "file": "steps-stairs.ogg",
+   "what": "steps on stairs",
+   "kind": "loop",
+   "seconds": 6.4,
+   "hit": 0,
+   "from": {
+    "freesound": 365544,
+    "title": "Walking down the stairs.mp3",
+    "by": "Caitlin_100",
+    "cut": [
+     0.1,
+     7.1
+    ]
+   }
+  },
+  "leaves": {
+   "file": "leaves.ogg",
+   "what": "leaves rustle on a tree",
+   "kind": "loop",
+   "seconds": 4.4,
+   "hit": 0,
+   "from": {
+    "freesound": 368453,
+    "title": "LeavesRustling.mp3",
+    "by": "SierraHWills",
+    "cut": [
+     3.6,
+     8.6
+    ]
+   }
+  },
+  "fire": {
+   "file": "fire.ogg",
+   "what": "a fire in a fireplace",
+   "kind": "loop",
+   "seconds": 14.9,
+   "hit": 0,
+   "from": {
+    "freesound": 418274,
+    "title": "Fire_Wood_Crackle_Dry.WAV",
+    "by": "29chaza",
+    "cut": [
+     1.5,
+     17.0
+    ]
+   }
+  },
+  "clock": {
+   "file": "clock.ogg",
+   "what": "a wall clock ticks",
+   "kind": "loop",
+   "seconds": 2.0,
+   "hit": 0,
+   "from": {
+    "freesound": 418896,
+    "title": "Clock Tick-Tock.wav",
+    "by": "Lynx_5969",
+    "cut": [
+     0,
+     2.0
+    ]
+   }
+  },
+  "church-bell": {
+   "file": "church-bell.ogg",
+   "what": "a church bell strikes",
+   "kind": "hit",
+   "seconds": 5.6,
+   "hit": 0.18,
+   "from": {
+    "freesound": 219048,
+    "title": "Church Clock Strikes 5.wav",
+    "by": "JarredGibb",
+    "cut": [
+     0,
+     5.6
+    ]
+   }
+  },
+  "hand-bell": {
+   "file": "hand-bell.ogg",
+   "what": "an old school bell is rung by hand",
+   "kind": "hit",
+   "seconds": 5.4,
+   "hit": 0.16,
+   "from": {
+    "freesound": 200318,
+    "title": "Hand Bell.wav",
+    "by": "WebbFilmsUK",
+    "cut": [
+     0,
+     5.4
+    ]
+   }
+  },
+  "phone": {
+   "file": "phone.ogg",
+   "what": "an old telephone rings",
+   "kind": "hit",
+   "seconds": 3.8,
+   "hit": 0.25,
+   "from": {
+    "freesound": 389604,
+    "title": "tele_Ring.wav",
+    "by": "KeeKee",
+    "cut": [
+     0.6,
+     4.4
+    ]
+   }
+  },
+  "typing": {
+   "file": "typing.ogg",
+   "what": "somebody types on a keyboard",
+   "kind": "hit",
+   "seconds": 3.05,
+   "hit": 0.265,
+   "from": {
+    "freesound": 422712,
+    "title": "typing on keyboard.wav",
+    "by": "niamhd00145229",
+    "cut": [
+     0.9,
+     3.95
+    ]
+   }
+  },
+  "typewriter": {
+   "file": "typewriter.ogg",
+   "what": "somebody types on a typewriter",
+   "kind": "loop",
+   "seconds": 11.5,
+   "hit": 0,
+   "from": {
+    "freesound": 360603,
+    "title": "Typewriter snippet 01 mono [loop]",
+    "by": "cabled_mess",
+    "cut": [
+     0.1,
+     12.2
+    ]
+   }
+  },
+  "camera": {
+   "file": "camera.flac",
+   "what": "a camera takes a picture",
+   "kind": "hit",
+   "seconds": 0.39,
+   "hit": 0.025,
+   "from": {
+    "freesound": 398412,
+    "title": "Nikon D5200 Camera Shutter (with focusing)",
+    "by": "mitkonikov",
+    "cut": [
+     0,
+     0.39
+    ]
+   }
+  },
+  "paper": {
+   "file": "paper.ogg",
+   "what": "paper is crumpled",
+   "kind": "hit",
+   "seconds": 2.9,
+   "hit": 0.295,
+   "from": {
+    "freesound": 405320,
+    "title": "Paper Crumble.wav",
+    "by": "tberger2168",
+    "cut": [
+     0,
+     2.9
+    ]
+   }
+  },
+  "keys": {
+   "file": "keys.ogg",
+   "what": "a bunch of keys",
+   "kind": "hit",
+   "seconds": 2.5,
+   "hit": 0.37,
+   "from": {
+    "freesound": 433669,
+    "title": "Keys Fumble.wav",
+    "by": "Spookytwigg",
+    "cut": [
+     0.1,
+     2.6
+    ]
+   }
+  },
+  "zipper": {
+   "file": "zipper.ogg",
+   "what": "a zipper",
+   "kind": "hit",
+   "seconds": 1.4,
+   "hit": 0.595,
+   "from": {
+    "freesound": 388477,
+    "title": "Zip Unzip.wav",
+    "by": "bbrocer",
+    "cut": [
+     1.6,
+     3.0
+    ]
+   }
+  },
+  "clink": {
+   "file": "clink.ogg",
+   "what": "two glasses touch",
+   "kind": "hit",
+   "seconds": 1.95,
+   "hit": 0.185,
+   "from": {
+    "freesound": 119133,
+    "title": "Glass Clinking.aif",
+    "by": "esperri",
+    "cut": [
+     0,
+     1.95
+    ]
+   }
+  },
+  "dishes": {
+   "file": "dishes.flac",
+   "what": "a plate is put on other plates",
+   "kind": "hit",
+   "seconds": 1.15,
+   "hit": 0.165,
+   "from": {
+    "freesound": 377044,
+    "title": "Placing plate on plates",
+    "by": "13GPanska_Kovanda_Milan",
+    "cut": [
+     0.85,
+     2.0
+    ]
+   }
+  },
+  "frying": {
+   "file": "frying.ogg",
+   "what": "something fries in a pan",
+   "kind": "loop",
+   "seconds": 5.2,
+   "hit": 0,
+   "from": {
+    "freesound": 417995,
+    "title": "Food in a frying pan",
+    "by": "derjuli",
+    "cut": [
+     1.6,
+     7.4
+    ]
+   }
+  },
+  "gulp": {
+   "file": "gulp.ogg",
+   "what": "somebody drinks",
+   "kind": "hit",
+   "seconds": 1.8,
+   "hit": 0.59,
+   "from": {
+    "freesound": 383742,
+    "title": "Human Drinking Swallowing Liquid Water",
+    "by": "deleted_user_7146007",
+    "cut": [
+     5.4,
+     7.2
+    ]
+   }
+  },
+  "claps": {
+   "file": "claps.ogg",
+   "what": "one person claps",
+   "kind": "hit",
+   "seconds": 3.9,
+   "hit": 0.085,
+   "from": {
+    "freesound": 411059,
+    "title": "Clapping.wav",
+    "by": "1475061",
+    "cut": [
+     0,
+     3.9
+    ]
+   }
+  },
+  "applause": {
+   "file": "applause.ogg",
+   "what": "a small audience claps",
+   "kind": "hit",
+   "seconds": 6.6,
+   "hit": 0.02,
+   "from": {
+    "freesound": 432330,
+    "title": "Medium Crowd Clapping 1",
+    "by": "jentlemen",
+    "cut": [
+     0.6,
+     7.2
+    ]
+   }
+  },
+  "murmur": {
+   "file": "murmur.ogg",
+   "what": "many people talk in a room",
+   "kind": "loop",
+   "seconds": 21.0,
+   "hit": 0,
+   "from": {
+    "freesound": 260123,
+    "title": "Indoor adult murmur, large group.wav",
+    "by": "SpliceSound",
+    "cut": [
+     0.2,
+     21.8
+    ]
+   }
+  },
+  "laugh-man": {
+   "file": "laugh-man.ogg",
+   "what": "a man laughs",
+   "kind": "hit",
+   "seconds": 2.6,
+   "hit": 0.205,
+   "from": {
+    "freesound": 203719,
+    "title": "Laughing male.aif",
+    "by": "bwav",
+    "cut": [
+     0,
+     2.6
+    ]
+   }
+  },
+  "laugh-woman": {
+   "file": "laugh-woman.ogg",
+   "what": "a woman laughs",
+   "kind": "hit",
+   "seconds": 2.1,
+   "hit": 0.58,
+   "from": {
+    "freesound": 433921,
+    "title": "Woman laugh",
+    "by": "Kalibrk",
+    "cut": [
+     0,
+     2.1
+    ]
+   }
+  },
+  "breath": {
+   "file": "breath.ogg",
+   "what": "somebody breathes calmly",
+   "kind": "loop",
+   "seconds": 9.2,
+   "hit": 0,
+   "from": {
+    "freesound": 361869,
+    "title": "breathing.wav",
+    "by": "Unstoppable0",
+    "cut": [
+     0.1,
+     9.9
+    ]
+   }
+  },
+  "snore": {
+   "file": "snore.ogg",
+   "what": "somebody snores",
+   "kind": "loop",
+   "seconds": 12.6,
+   "hit": 0,
+   "from": {
+    "freesound": 419783,
+    "title": "05 - Snore male.wav",
+    "by": "14GPanskaMuzatko_Matej",
+    "cut": [
+     2.0,
+     15.2
+    ]
+   }
+  },
+  "cough": {
+   "file": "cough.ogg",
+   "what": "a man coughs",
+   "kind": "hit",
+   "seconds": 2.1,
+   "hit": 0.35,
+   "from": {
+    "freesound": 432380,
+    "title": "Dry cough.wav",
+    "by": "Fedor_Ogon",
+    "cut": [
+     4.9,
+     7.0
+    ]
+   }
+  },
+  "baby": {
+   "file": "baby.ogg",
+   "what": "a baby cries",
+   "kind": "hit",
+   "seconds": 3.6,
+   "hit": 0.69,
+   "from": {
+    "freesound": 393769,
+    "title": "baby cry.wav",
+    "by": "nektaria909",
+    "cut": [
+     0,
+     3.6
+    ]
+   }
+  },
+  "engine": {
+   "file": "engine.ogg",
+   "what": "a car engine runs",
+   "kind": "loop",
+   "seconds": 2.0,
+   "hit": 0,
+   "from": {
+    "freesound": 390787,
+    "title": "engine idle.wav",
+    "by": "mhad",
+    "cut": [
+     0,
+     2.5
+    ]
+   }
+  },
+  "motorbike": {
+   "file": "motorbike.ogg",
+   "what": "a motorcycle drives past",
+   "kind": "hit",
+   "seconds": 4.8,
+   "hit": 1.565,
+   "from": {
+    "freesound": 432804,
+    "title": "Passing motorcycle.wav",
+    "by": "JanIsAGuy",
+    "cut": [
+     0,
+     4.8
+    ]
+   }
+  },
+  "train": {
+   "file": "train.ogg",
+   "what": "a train passes",
+   "kind": "hit",
+   "seconds": 13.0,
+   "hit": 2.135,
+   "from": {
+    "freesound": 103025,
+    "title": "Train Pass By.wav",
+    "by": "DjangoAltona",
+    "cut": [
+     2.0,
+     15.0
+    ]
+   }
+  },
+  "plane": {
+   "file": "plane.ogg",
+   "what": "an airplane passes",
+   "kind": "hit",
+   "seconds": 13.0,
+   "hit": 2.445,
+   "from": {
+    "freesound": 431206,
+    "title": "Airplane Flyby",
+    "by": "oscaraudiogeek",
+    "cut": [
+     1.0,
+     14.0
+    ]
+   }
+  },
+  "vacuum": {
+   "file": "vacuum.ogg",
+   "what": "a vacuum cleaner",
+   "kind": "loop",
+   "seconds": 10.4,
+   "hit": 0,
+   "from": {
+    "freesound": 271460,
+    "title": "Vacuum cleaner.wav",
+    "by": "bdunis4",
+    "cut": [
+     2.0,
+     13.0
+    ]
+   }
+  },
+  "sewing": {
+   "file": "sewing.ogg",
+   "what": "a sewing machine",
+   "kind": "loop",
+   "seconds": 5.8,
+   "hit": 0,
+   "from": {
+    "freesound": 415299,
+    "title": "Sewing Machine.mp3",
+    "by": "Yin_Yang_Jake007",
+    "cut": [
+     3.0,
+     9.4
+    ]
+   }
+  },
+  "hammer": {
+   "file": "hammer.ogg",
+   "what": "somebody hammers",
+   "kind": "hit",
+   "seconds": 2.6,
+   "hit": 0.14,
+   "from": {
+    "freesound": 408763,
+    "title": "Hammer sound4.wav",
+    "by": "OldSchool_",
+    "cut": [
+     3.9,
+     6.5
+    ]
+   }
+  },
+  "saw": {
+   "file": "saw.ogg",
+   "what": "somebody saws wood",
+   "kind": "loop",
+   "seconds": 10.4,
+   "hit": 0,
+   "from": {
+    "freesound": 404060,
+    "title": "Hand_Saw_000910_0408.wav",
+    "by": "AlexanderChe",
+    "cut": [
+     1.0,
+     12.0
+    ]
+   }
+  },
+  "fireworks": {
+   "file": "fireworks.ogg",
+   "what": "fireworks",
+   "kind": "hit",
+   "seconds": 3.2,
+   "hit": 0.245,
+   "from": {
+    "freesound": 394175,
+    "title": "Fireworks Field Recording.wav",
+    "by": "morganpurkis",
+    "cut": [
+     0,
+     3.2
+    ]
+   }
+  },
+  "balloon-pop": {
+   "file": "balloon-pop.flac",
+   "what": "a balloon pops",
+   "kind": "hit",
+   "seconds": 0.7,
+   "hit": 0.015,
+   "from": {
+    "freesound": 82114,
+    "title": "Balloon-Burst-04-edit.wav",
+    "by": "Gniffelbaf",
+    "cut": [
+     0,
+     0.7
+    ]
+   }
+  },
+  "gulls": {
+   "file": "gulls.ogg",
+   "what": "seagulls",
+   "kind": "loop",
+   "seconds": 12.9,
+   "hit": 0,
+   "from": {
+    "freesound": 331685,
+    "title": "GullsChatter.wav",
+    "by": "LouisDirector",
+    "cut": [
+     8.0,
+     21.5
+    ]
+   }
+  },
+  "rooster": {
+   "file": "rooster.ogg",
+   "what": "a rooster crows",
+   "kind": "hit",
+   "seconds": 2.4,
+   "hit": 0.05,
+   "from": {
+    "freesound": 391313,
+    "title": "Rooster Crowing_27112016 [Processed]",
+    "by": "cabled_mess",
+    "cut": [
+     0,
+     2.4
+    ]
+   }
+  },
+  "duck": {
+   "file": "duck.ogg",
+   "what": "ducks quack",
+   "kind": "hit",
+   "seconds": 2.4,
+   "hit": 1.115,
+   "from": {
+    "freesound": 416519,
+    "title": "Ducks",
+    "by": "Zandtekenaar",
+    "cut": [
+     0.8,
+     3.2
+    ]
+   }
+  },
+  "frog": {
+   "file": "frog.ogg",
+   "what": "a frog croaks",
+   "kind": "hit",
+   "seconds": 1.4,
+   "hit": 0.695,
+   "from": {
+    "freesound": 354132,
+    "title": "Frog croaking sound effect",
+    "by": "betterchinese",
+    "cut": [
+     0,
+     1.4
+    ]
+   }
+  },
+  "whinny": {
+   "file": "whinny.ogg",
+   "what": "a horse whinnies",
+   "kind": "hit",
+   "seconds": 2.07,
+   "hit": 0.365,
+   "from": {
+    "freesound": 149024,
+    "title": "Horse_Whinny.wav",
+    "by": "foxen10",
+    "cut": [
+     3.35,
+     5.42
+    ]
+   }
+  },
+  "purr": {
+   "file": "purr.ogg",
+   "what": "a cat purrs",
+   "kind": "loop",
+   "seconds": 13.1,
+   "hit": 0,
+   "from": {
+    "freesound": 401825,
+    "title": "CatPurr.wav",
+    "by": "jochen1988",
+    "cut": [
+     0.3,
+     14.0
+    ]
+   }
+  },
+  "cat-hiss": {
+   "file": "cat-hiss.flac",
+   "what": "a cat hisses",
+   "kind": "hit",
+   "seconds": 1.1,
+   "hit": 0.185,
+   "from": {
+    "freesound": 146960,
+    "title": "catHisses.wav",
+    "by": "Zabuhailo",
+    "cut": [
+     1.2,
+     2.3
+    ]
+   }
+  },
+  "slide-glass": {
+   "file": "slide-glass.flac",
+   "what": "a glass slides over a table",
+   "kind": "hit",
+   "seconds": 1.17,
+   "hit": 0.275,
+   "from": {
+    "freesound": 323419,
+    "title": "Glass Slide 5",
+    "by": "Sethroph",
+    "cut": [
+     0.08,
+     1.25
+    ]
+   }
+  },
+  "scrub": {
+   "file": "scrub.ogg",
+   "what": "a brush rubs over something hard",
+   "kind": "hit",
+   "seconds": 3.33,
+   "hit": 0.03,
+   "from": {
+    "freesound": 209657,
+    "title": "20131203_Rubbing Toothbrush Wall _ZoomH2nXY.wav",
+    "by": "Soundscape_Leuphana",
+    "cut": [
+     0.12,
+     3.45
+    ]
+   }
+  },
+  "scrape": {
+   "file": "scrape.ogg",
+   "what": "a chair slides over a wooden floor",
+   "kind": "hit",
+   "seconds": 1.9,
+   "hit": 0.045,
+   "from": {
+    "freesound": 188204,
+    "title": "Wooden chair, slide scrape on wood floor.wav",
+    "by": "SpliceSound",
+    "cut": [
+     7.55,
+     9.45
+    ]
+   }
+  },
+  "steps-dirt": {
+   "file": "steps-dirt.ogg",
+   "what": "steps on a gravel path",
+   "kind": "loop",
+   "seconds": 5.77,
+   "hit": 0,
+   "from": {
+    "freesound": 398778,
+    "title": "footsteps - gravel 01.wav",
+    "by": "Anthousai",
+    "cut": [
+     0.9,
+     7.27
+    ]
+   }
+  },
+  "sigh-man": {
+   "file": "sigh-man.ogg",
+   "what": "a man sighs",
+   "kind": "hit",
+   "seconds": 1.3,
+   "hit": 0.06,
+   "from": {
+    "freesound": 215380,
+    "title": "male sigh.wav",
+    "by": "Reitanna",
+    "cut": [
+     0.05,
+     1.35
+    ]
+   }
+  },
+  "sigh-woman": {
+   "file": "sigh-woman.flac",
+   "what": "a woman sighs",
+   "kind": "hit",
+   "seconds": 0.95,
+   "hit": 0.11,
+   "from": {
+    "freesound": 377736,
+    "title": "Girl sighs",
+    "by": "BlueSiren",
+    "cut": [
+     0.85,
+     1.8
+    ]
+   }
+  },
+  "gasp-man": {
+   "file": "gasp-man.flac",
+   "what": "a man gasps",
+   "kind": "hit",
+   "seconds": 0.59,
+   "hit": 0.15,
+   "from": {
+    "freesound": 171942,
+    "title": "surprise_gasps.wav",
+    "by": "esperar",
+    "cut": [
+     1.36,
+     1.95
+    ]
+   }
+  },
+  "gasp-girl": {
+   "file": "gasp-girl.flac",
+   "what": "a girl gasps",
+   "kind": "hit",
+   "seconds": 0.59,
+   "hit": 0.11,
+   "from": {
+    "freesound": 363586,
+    "title": "Cute scared little girl gasp",
+    "by": "SkyRaeVoicing",
+    "cut": [
+     0.03,
+     0.62
+    ]
+   }
+  },
+  "cough-woman": {
+   "file": "cough-woman.ogg",
+   "what": "a woman coughs",
+   "kind": "hit",
+   "seconds": 1.34,
+   "hit": 0.055,
+   "from": {
+    "freesound": 426271,
+    "title": "cough_female.m4a",
+    "by": "Clurky",
+    "cut": [
+     0.98,
+     2.32
+    ]
+   }
+  },
+  "car-handle": {
+   "file": "car-handle.flac",
+   "what": "the handle inside a car door is pulled",
+   "kind": "hit",
+   "seconds": 0.24,
+   "hit": 0.08,
+   "from": {
+    "freesound": 154753,
+    "title": "Car Door Handle.wav",
+    "by": "jpkweli",
+    "cut": [
+     0.81,
+     1.05
+    ]
+   }
+  },
+  "car-door-open": {
+   "file": "car-door-open.flac",
+   "what": "a car door unlatches and swings open, heard from the seat",
+   "kind": "hit",
+   "seconds": 1.18,
+   "hit": 0.109,
+   "from": {
+    "freesound": 349846,
+    "title": "Car door open & close from inside",
+    "by": "simonjeffery13",
+    "cut": [
+     0.445,
+     1.62
+    ]
+   }
+  },
+  "car-door-stop": {
+   "file": "car-door-stop.flac",
+   "what": "a car door that opens clicks at its end",
+   "kind": "hit",
+   "seconds": 0.28,
+   "hit": 0.028,
+   "from": {
+    "freesound": 86229,
+    "title": "Car_Door-Open_bulky.aif",
+    "by": "nmscher",
+    "cut": [
+     0.845,
+     1.12
+    ]
+   }
+  },
+  "step-grass-1": {
+   "file": "step-grass-1.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.44,
+   "hit": 0.125,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     0.42,
+     0.86
+    ]
+   }
+  },
+  "step-grass-2": {
+   "file": "step-grass-2.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.41,
+   "hit": 0.02,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     1.21,
+     1.62
+    ]
+   }
+  },
+  "step-grass-3": {
+   "file": "step-grass-3.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.085,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     1.93,
+     2.38
+    ]
+   }
+  },
+  "step-grass-4": {
+   "file": "step-grass-4.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.07,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     3.34,
+     3.74
+    ]
+   }
+  },
+  "step-grass-5": {
+   "file": "step-grass-5.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.055,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     4.07,
+     4.52
+    ]
+   }
+  },
+  "step-grass-6": {
+   "file": "step-grass-6.flac",
+   "what": "one step in grass",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.07,
+   "from": {
+    "freesound": 429802,
+    "title": "Pasos Tierra.wav",
+    "by": "Camilo_Vargas13",
+    "cut": [
+     4.77,
+     5.17
+    ]
+   }
+  },
+  "cloth-1": {
+   "file": "cloth-1.flac",
+   "what": "clothes rustle for a moment",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.11,
+   "from": {
+    "freesound": 208689,
+    "title": "jacket zipping and rustling",
+    "by": "Ownederd",
+    "cut": [
+     8.72,
+     9.12
+    ]
+   }
+  },
+  "cloth-2": {
+   "file": "cloth-2.flac",
+   "what": "clothes rustle for a moment",
+   "kind": "hit",
+   "seconds": 0.36,
+   "hit": 0.03,
+   "from": {
+    "freesound": 208689,
+    "title": "jacket zipping and rustling",
+    "by": "Ownederd",
+    "cut": [
+     12.0,
+     12.36
+    ]
+   }
+  },
+  "cloth-up": {
+   "file": "cloth-up.flac",
+   "what": "a jacket rustles while somebody gets up",
+   "kind": "hit",
+   "seconds": 0.76,
+   "hit": 0.08,
+   "from": {
+    "freesound": 396429,
+    "title": "ClothingEquip.mp3",
+    "by": "SoundEffEcks",
+    "cut": [
+     0.6,
+     1.36
+    ]
+   }
+  },
+  "belt-off": {
+   "file": "belt-off.flac",
+   "what": "the seat belt is unfastened in a car",
+   "kind": "hit",
+   "seconds": 0.66,
+   "hit": 0.145,
+   "from": {
+    "freesound": 379037,
+    "title": "Odepnuti pasu v aute.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     1.2,
+     1.86
+    ]
+   }
+  },
+  "flap": {
+   "file": "flap.flac",
+   "what": "the small flap over the fuel cap of a car clicks",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.025,
+   "from": {
+    "freesound": 379047,
+    "title": "Zavreni maleho poklopu po natankovani.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     1.35,
+     1.8
+    ]
+   }
+  },
+  "nozzle-in": {
+   "file": "nozzle-in.flac",
+   "what": "a metal spout is pushed into the filler of a car",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.135,
+   "from": {
+    "freesound": 379043,
+    "title": "Zasunuti tankovaci hadice do auta.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     0.87,
+     1.45
+    ]
+   }
+  },
+  "nozzle-out": {
+   "file": "nozzle-out.flac",
+   "what": "a metal spout is pulled out of the filler of a car",
+   "kind": "hit",
+   "seconds": 0.52,
+   "hit": 0.365,
+   "from": {
+    "freesound": 379045,
+    "title": "Vysunuti tankovaci hadice z auta.wav",
+    "by": "13FPanska_Stewart_Gerron",
+    "cut": [
+     0.8,
+     1.32
+    ]
+   }
+  },
+  "cap-off": {
+   "file": "cap-off.flac",
+   "what": "a small plastic cap snaps open",
+   "kind": "hit",
+   "seconds": 0.3,
+   "hit": 0.01,
+   "from": {
+    "freesound": 244409,
+    "title": "12 V cap open.wav",
+    "by": "961_Studios",
+    "cut": [
+     0.0,
+     0.3
+    ]
+   }
+  },
+  "cap-on": {
+   "file": "cap-on.flac",
+   "what": "a small plastic cap snaps shut",
+   "kind": "hit",
+   "seconds": 0.23,
+   "hit": 0.02,
+   "from": {
+    "freesound": 244410,
+    "title": "12 V cap Close.wav",
+    "by": "961_Studios",
+    "cut": [
+     0.03,
+     0.26
+    ]
+   }
+  },
+  "canister-1": {
+   "file": "canister-1.flac",
+   "what": "liquid moves in a canister",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.31,
+   "from": {
+    "freesound": 405651,
+    "title": "found canister 1.wav",
+    "by": "apinasaundi",
+    "cut": [
+     0.5,
+     1.08
+    ]
+   }
+  },
+  "canister-2": {
+   "file": "canister-2.flac",
+   "what": "liquid moves in a canister",
+   "kind": "hit",
+   "seconds": 0.42,
+   "hit": 0.065,
+   "from": {
+    "freesound": 405651,
+    "title": "found canister 1.wav",
+    "by": "apinasaundi",
+    "cut": [
+     1.14,
+     1.56
+    ]
    }
   }
  }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox } from './helpers.js';
+import { agree, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools, shotsAnswer } from './fake-ai.js';
 
 const dir = sandbox();
@@ -22,7 +22,7 @@ async function call(method, url, body, type) {
   return { status: res.status, body: await res.json() };
 }
 async function finished(id) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because other tests may be running beside this one
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
     if (!['queued', 'running'].includes(run.status)) return run;
     await new Promise((r) => setTimeout(r, 40));
@@ -71,15 +71,16 @@ test('redoing one shot leaves the others alone, and can be undone', async () => 
   let from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId, instruction: 'Remove the lamp' });
   assert.equal((await finished(id)).status, 'done');
-  assert.match(Object.values(comfy.log.at(-1)).find((n) => n.class_type === 'RunnerEdit').inputs.prompt, /^Remove the lamp/);
+  assert.match(Object.values(comfy.log.at(-2)).find((n) => n.class_type === 'RunnerEdit').inputs.prompt, /^Change image 1: Remove the lamp\./);
   let p = await get(id);
   assert.notEqual(p.shots[sceneId].picture, before.shots[sceneId].picture);
-  assert.equal(p.shots[sceneId].clip, null);
+  assert.ok(p.shots[sceneId].clip && p.shots[sceneId].clip !== before.shots[sceneId].clip, 'it moved before, so it moves again');
+  assert.deepEqual(kinds(from).slice(-1), ['LTX2MLXGenerate']);
 
   from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   assert.equal((await finished(id)).status, 'done');
-  assert.deepEqual(kinds(from), ['LTX2MLXGenerate']);
+  assert.deepEqual(kinds(from), []);
 
   p = (await call('POST', `/api/projects/${id}/shots/${sceneId}/version`, { kind: 'picture', file: p.shots[sceneId].pictures[0].file })).body;
   assert.equal(p.shots[sceneId].picture, before.shots[sceneId].picture);
@@ -134,9 +135,10 @@ test('a strange rule becomes a fast story, mostly from moving pictures', async (
   assert.match(second.prompt, /^Use image 1 only as the reference/);
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);
-  // The fake voice speaks for 2.4 s per shot. Stories raise it, which shortens it, and leave almost no pause.
+  // The fake voice speaks for 2.4 s per shot. Stories raise it, which shortens it, and leave almost no pause. Whispered lines are slower.
   assert.equal(p.options.pitch, 1.4);
-  assert.ok(Math.abs(film.durationSec - 9 * (2.4 / 1.4 + 0.15)) < 1.2, String(film.durationSec));
+  assert.deepEqual([...new Set(p.scenes.map((s) => s.say))], ['calm, as if normal', 'dry', 'whispering']);
+  assert.ok(Math.abs(film.durationSec - 9 * (2.4 / 1.4 + 0.15)) < 2, String(film.durationSec));
   assert.equal((await call('PUT', `/api/projects/${p.id}`, { ...p, options: { ...p.options, pitch: 1 } })).body.options.pitch, 1);
   assert.notEqual((await get(p.id)).filmKey, film.key, 'another voice height means a new video');
 });
@@ -199,6 +201,8 @@ test('somebody in a picture becomes the star of a whole video', async () => {
   assert.equal(sent.options.person, true);
   assert.equal(sent.options.look, 'film3d');
   await call('POST', `/api/projects/${body.id}/runs`, { kind: 'write', then: 'video', count: 9 });
+  assert.equal((await finished(body.id)).status, 'done');
+  assert.deepEqual([...new Set(await agree(body.id, { call, finished }))], ['way', 'redraw', 'look'], 'nothing is drawn, copied or filmed without a yes');
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   const p = await get(body.id);

@@ -47,7 +47,7 @@ export function listProjects() {
     .filter(isValidId)
     .map((id) => readJson(path.join(root, id, 'project.json'), null))
     .filter(Boolean)
-    .map(({ id, title, idea, updatedAt }) => ({ id, title, idea, updatedAt }))
+    .map(({ id, title, idea, updatedAt, from }) => ({ id, title, idea, updatedAt, ...(from && { from }) })) // from: 'autopilot' or 'lab', when no person started it
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
@@ -60,6 +60,26 @@ export function saveProject(project) {
   project.updatedAt = new Date().toISOString();
   writeJson(path.join(projectDir(project.id), 'project.json'), project);
   return project;
+}
+// The app has brought something in it up to date by itself, such as a newer painting of its place. Nobody has worked on it, so it keeps its place in the list, and the
+// film on the first page stays the one that somebody works on, see theFilm() in src/autopilot/directed.js.
+export function saveQuietly(project) {
+  const file = path.join(projectDir(project.id), 'project.json');
+  const { atime, mtime } = fs.statSync(file);
+  writeJson(file, project);
+  fs.utimesSync(file, atime, mtime);
+  return project;
+}
+
+// A new video that looks exactly like one that is there already and that nobody has touched: then the older one is opened, and the list doesn't
+// fill with empty ones. Only the marks that say which one it is may differ. Gives back the one to open.
+const bare = ({ id, createdAt, updatedAt, scenes = [], ...rest }) => JSON.stringify({ ...rest, scenes: scenes.map(({ id: own, ...s }) => s) });
+export function orUntouched(fresh) {
+  const same = bare(JSON.parse(JSON.stringify(fresh)));
+  const older = listProjects().map((p) => getProject(p.id)).find((p) => p.id !== fresh.id && bare(p) === same);
+  if (!older) return fresh;
+  deleteProject(fresh.id);
+  return saveProject(older);
 }
 
 export function deleteProject(id) {

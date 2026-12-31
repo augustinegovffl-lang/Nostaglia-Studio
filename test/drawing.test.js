@@ -30,7 +30,7 @@ async function call(method, url, body, type) {
 const runOf = async (id) => (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
 const create = async (then = 'video') => (await call('POST', '/api/projects', { idea: 'pigeons drive', sceneCount: 2, then, options: { kind: 'story', look: 'toys', voice: 'Samantha' } })).body.id;
 async function finished(id) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because other tests may be running beside this one
     const run = await runOf(id);
     if (!['queued', 'running'].includes(run.status)) return run;
     await new Promise((r) => setTimeout(r, 40));
@@ -86,4 +86,29 @@ test('a drawing can be stopped', async () => {
   await call('POST', `/api/projects/${id}/stop`, {});
   assert.equal((await finished(id)).status, 'stopped');
   assert.equal((await send(job, 'a', 0, 1)).status, 409);
+});
+
+test('an FFmpeg that hangs while it saves a shot is ended, and the page draws that shot once more', async () => {
+  const [hangs, real] = [path.join(dir, 'hangs', 'ffmpeg'), process.env.FFMPEG_PATH];
+  fs.mkdirSync(path.dirname(hangs));
+  fs.writeFileSync(path.join(path.dirname(hangs), 'ffprobe'), '#!/bin/sh\nexec ffprobe "$@"\n', { mode: 0o755 });
+  // The first one takes all pictures and then never ends.
+  fs.writeFileSync(hangs, `#!/bin/bash\ncase "$*" in *mjpeg*) if [ ! -e "${dir}/hung" ]; then touch "${dir}/hung"; cat > /dev/null; exec sleep 300; fi;; esac\nexec ${real || 'ffmpeg'} "$@"\n`, { mode: 0o755 });
+  Object.assign(process.env, { FFMPEG_PATH: hangs, NOSTALGIA_SAVE_MS: '1500' });
+  try {
+    const id = await create();
+    const drawn = [];
+    const draw = async () => {
+      const job = await ask('a');
+      drawn.push(job.id);
+      for (let from = 0; from < job.frames; from += 24) assert.equal((await send(job, 'a', from, Math.min(24, job.frames - from))).status, 200);
+    };
+    for (let n = 0; n < 3; n += 1) await draw();
+    const run = await finished(id);
+    assert.equal(run.status, 'done', run.error);
+    assert.deepEqual([drawn[0] === drawn[1], drawn[1] === drawn[2], fs.existsSync(path.join(dir, 'hung'))], [true, false, true]);
+  } finally {
+    delete process.env.NOSTALGIA_SAVE_MS;
+    if (real) process.env.FFMPEG_PATH = real; else delete process.env.FFMPEG_PATH;
+  }
 });

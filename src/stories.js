@@ -1,10 +1,13 @@
 // "In this town" stories: a town with one strange rule, told fast and funny by a kid.
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { howItSounds } from './delivery.js';
+import { READY } from './ready-stories.js';
+import { LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 
 export const RULES = [
+  'every time somebody goes "huss, huss, huss," a kid falls out of the sky',
   'everyone has to dance before opening a door',
-  'the pigeons are in charge of the traffic',
+  'the police are pigeons',
   'you can only whisper on Tuesdays, or your hat grows',
   'every sandwich has to be introduced by name before you eat it',
   'every time you lie, a goose appears',
@@ -17,10 +20,10 @@ export const RULES = [
   'birthdays are handed out by lottery',
   'everybody shares one umbrella, and it has opinions',
   'the school bell is a man called Gary, and he takes days off',
-  'you must never say the word "soup" after dark',
+  'soup is illegal after dark',
   'your shadow can call in sick',
   'stairs only work if you compliment them',
-  'every dog has a job, and one of them is your teacher',
+  'every dog in town has a job',
   'whoever laughs last has to be the bus driver',
   'lost socks come back a year later as adults',
   'the moon has to be switched on by hand, and today it is your turn',
@@ -34,8 +37,10 @@ const numbered = (lines) => `The ${lines.length} lines:\n${lines.map((l, i) => `
 
 // The narration of a story is written on its own first. A small model tells much better jokes
 // when it doesn't have to think about pictures at the same time.
+export const HUSS = 'every time somebody goes "huss, huss, huss," a kid falls out of the sky';
+const GOOSE = 'every time you lie, a goose appears';
 const EXAMPLES = [
-  ['every time somebody goes "huss, huss, huss," a kid falls out of the sky', ['In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky.', 'So nobody runs.', 'Not even for the bus.', 'The last man who jogged has forty-one sons.', 'I just wanted to feed my rabbit.', '"Patriiick."', 'Patrick did not care.', 'Then a goose stole the cabbage.', 'So I chased it.', 'Through the gym.', 'Through a wedding.', 'Through a wall.', 'And I ran out of breath. "Huss, huss, huss."', 'A kid landed in the wedding cake.', 'He looked at me and said, "Dad?"', 'I said, "I\'m nine."', 'So he helped me chase the goose.', 'And he ran out of breath. "Huss, huss, huss."', 'It rained kids until lunch.', 'The teacher counted them. "Sixty-five... sixty-six..."', '"SIX SEVEN!"', 'The mayor yelled, "Stop doing that!"', 'Then the mayor did it.', 'But I got the cabbage back.', 'The whole town went quiet.', '"Patriiick."', 'Patrick opened his mouth. "Huss, huss, huss."', 'Now we have a rabbit problem.']],
+  [HUSS, ['In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky.', 'So nobody runs.', 'Not even for the bus.', 'The last man who jogged has forty-one sons.', 'I just wanted to feed my rabbit.', '"Patriiick."', 'Patrick did not care.', 'Then a goose stole the cabbage.', 'So I chased it.', 'Through the gym.', 'Through a wedding.', 'Through a wall.', 'And I ran out of breath. "Huss, huss, huss."', 'A kid landed in the wedding cake.', 'He looked at me and said, "Dad?"', 'I said, "I\'m nine."', 'So he helped me chase the goose.', 'And he ran out of breath. "Huss, huss, huss."', 'It rained kids until lunch.', 'The teacher counted them. "Sixty-five... sixty-six..."', '"SIX SEVEN!"', 'The mayor yelled, "Stop doing that!"', 'Then the mayor did it.', 'But I got the cabbage back.', 'The whole town went quiet.', '"Patriiick."', 'Patrick opened his mouth. "Huss, huss, huss."', 'Now we have a rabbit problem.']],
   ['if you sit down, the chair tells everybody your secrets', ['In this town, if you sit down, the chair tells everybody your secrets.', 'So nobody sits.', 'We eat soup standing up.', "The mayor sat down once. That's how we know about the wig.", 'I just wanted to pass my maths test.', 'It was three hours long.', 'My legs started shaking.', 'So I sat down for one second.', 'The chair yelled, "He eats glue!"', 'I said, "It\'s lying."', 'The chair said, "Tuesday. Behind the gym. A whole stick."', 'So I grabbed the chair and ran.', 'Down the hallway.', 'Through the canteen.', 'Through a wall.', 'It kept yelling. "He says goodnight to his shoes!"', 'My teacher ran after me until his legs gave up.', 'He fell on a bench.', 'The bench said, "He can\'t do maths either."', 'The whole school exploded.', 'The mayor yelled, "Everybody stand still!"', 'Nobody moved.', 'Then my grandma said, "My knees hurt."', 'We all yelled, "Grandma, no!"', 'Grandma sat down.', 'The chair said nothing for a very long time.', 'Then it whispered, "She stole the moon."', "And that's why it's so dark here."]],
 ];
 
@@ -88,13 +93,29 @@ const REGULARS = `The town has people that viewers know. Two to five of them are
 The town also has a goose, a rabbit, a dog, a cat, a cow, pigeons and a snail, stairs and a toilet that walk and talk when the rule is about them, a school with a gym and a canteen, a supermarket, a diner, a nightclub, a hospital, a police station, the mayor's office, a park, a town square and a water tower. Let things happen there.
 `;
 
+// What somebody is asked who hears only the lines of a finished story, see listenerPrompt in production/screenwriter.js: what the answer is
+// kept as, its name, the question, and what is missing when they can't say it.
+const HEARS = {
+  story: [
+    ['rule', 'Rule', 'what is strange in this town?', 'what is strange in this town'], ['want', 'Want', 'what does the kid want?', 'what the kid wants'],
+    ['trouble', 'Trouble', 'what goes wrong?', 'what goes wrong'], ['change', 'Change', 'what is different at the end?', 'what is different at the end'],
+  ],
+  star: [
+    ['who', 'Who', 'who tells the story?', 'who tells the story'], ['did', 'Did', 'what do they do?', 'what they do'],
+    ['trouble', 'Trouble', 'what goes wrong?', 'what goes wrong'], ['change', 'Change', 'what is different at the end?', 'what is different at the end'],
+  ],
+};
+export const hears = (kind) => HEARS[kind] ?? HEARS.story;
+
 export function linesPrompt({ idea, count, kind, film = false, words = null, memes = [...MEMES].sort(() => Math.random() - 0.5).slice(0, 2) }) {
   if (kind === 'star') return starLinesPrompt({ idea, count });
+  // Whoever wants another story for the rule of an example would only get the example again.
+  const examples = EXAMPLES.map((e) => (e[0] === ruleOf(idea) ? [GOOSE, READY[GOOSE]] : e));
   const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
 Two finished stories:
 
-${EXAMPLES.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
+${examples.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
 
 Why they work:
 - It is one story, not a list of jokes. Every line happens because of the line before it. You could join the lines with "so", "but" or "then".
@@ -112,18 +133,65 @@ Write a new story for the new rule, built the same way but with none of the even
 - At least four times somebody speaks, in double quotes at the end of the line. The line says who it is: The mayor yelled, "Stop doing that!" Nobody speaks to say what we already know.
 - Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. ${film ? 'No other names than the ones below' : 'No made-up names'} and no made-up noises.
 - At least one chase, one crash and one thing that goes completely out of control.
+- There is not much time, and one short line says what happens if the kid fails.
+- Somebody in town hopes that the kid fails, because they get something out of it. They help it along once.
+- The end is made of something small that was already there in the first lines, and that nobody thought about.
 - If it fits, use one of these jokes in your own way: ${memes.join('; or ')}.
 ${words ? `- All lines together are ${words.least} to ${words.most} words.\n` : ''}${OWN}
 ${film ? `\n${REGULARS}` : ''}
-First write a plan of six short lines:
-Want: the one small thing the kid wants.
+First write a plan of nine short lines:
+Want: the one small thing the kid wants, and until when.
+Lose: what happens if it goes wrong. Something silly that we can see.
+Rival: who hopes that the kid fails, and what they get out of it.
+Hidden: one small thing that is there from the beginning, and that decides the end.
 Trouble: who or what gets in the way, and where the kid runs or falls because of it.
 Oops: how that makes the kid break the rule by accident, and what happens right then.
 Worse: how the first fix breaks the rule again, bigger.
 Chaos: how the whole town ends up in it, and what it looks like from far away.
-End: how it goes quiet, who breaks the rule last, somebody nobody expected, and the new problem.
+End: how it goes quiet, how the hidden thing comes back, who breaks the rule last, somebody nobody expected, and the new problem.
 Then write the numbered lines and nothing else.`;
   return { system, user: `Rule: In this town, ${ruleOf(idea)}.\nWrite a plan and exactly ${count} lines.` };
+}
+
+// ---------- How the kid says every line ----------
+// Asked when the story is finished, so that the writer had nothing but the story to think about. A voice from ElevenLabs acts what stands
+// in square brackets in front of a line, see takes.js. Every letter of it takes a credit, so it is short.
+const TOLD = [
+  ['In this town, if you sit down, the chair tells everybody your secrets.', 'calm, as if normal'], ['So nobody sits.', 'dry'], ['I just wanted to pass my maths test.', 'hopeful'],
+  ['It was three hours long.', 'tired'], ['So I sat down for one second.', 'whispering'], ['The chair yelled, "He eats glue!"', 'yelling, delighted'], ['I said, "It\'s lying."', 'much too quickly'],
+  ['So I grabbed the chair and ran.', 'fast, panicking'], ['Through the canteen.', 'out of breath'], ['Then my grandma said, "My knees hurt."', 'a sweet old lady'], ['The chair said nothing for a very long time.', 'very quiet'],
+  ["And that's why it's so dark here.", 'flat'],
+];
+const LONGEST = 28; // letters of one direction
+const short = (say) => (say.length <= LONGEST ? say : say.slice(0, LONGEST + 1).replace(/\s*\S*$/, '').replace(/([,;]|\s+(and|but|or|of|a|an|the|as|if|like|with|to|in|very))+$/, ''));
+export const tonePrompt = (lines, kind) => ({
+  max_tokens: 40 + lines.length * 12, temp: 0.3,
+  system: `You direct the actor who reads a funny story out loud for a short video. He is ${kind === 'star' ? 'the star of the story' : 'a kid who lives in a strange town'}, and tells everything quickly and with a straight face, as if it were completely normal.
+
+For every line, write how he says it, in one to three words:
+- The voice rises and falls with the story: hopeful at first, nervous before something goes wrong, out of breath in a chase, very quiet when everybody stops, flat in the last line.
+- When somebody else speaks in the line, write how that one sounds.
+- Two lines in a row never sound the same. Never write what happens, only how it sounds.
+
+An example. The story:
+${TOLD.map(([line], i) => `${i + 1}. ${line}`).join('\n')}
+
+The answer:
+${TOLD.map(([, say], i) => `${i + 1}. ${say}`).join('\n')}
+
+Answer in the same form, with one numbered row for every line of the new story, and with nothing else.`,
+  user: `The new story:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`,
+});
+// How every line is said, '' for one without a direction. Null when that can't be read.
+export function readTones(answer, lines) {
+  const tones = lines.map(() => '');
+  const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  for (const [, n, text] of String(answer ?? '').matchAll(/^[ \t>*#-]*(\d+)[.):][ \t*]*(.+)$/gm)) {
+    const say = howItSounds(short(text.replace(/[[\](){}"“”*_]/g, '').replace(/[.;:]+\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase()));
+    // Some answers only say the line once more.
+    if (lines[n - 1] && say && !letters(lines[n - 1]).startsWith(letters(say))) tones[n - 1] = say;
+  }
+  return tones.filter(Boolean).length < lines.length * 0.6 ? null : tones;
 }
 
 // Then the writer picks, for every line, from what the 3D stage can show.
@@ -182,7 +250,7 @@ Rules for "picture":
 - One or two sentences: what the star is doing, their expression, who else is there, and the place. Make the joke visible.
 - Write STAR for the star, every time, and never describe how the star looks. The picture model copies that from the user's picture.
 - The star is in almost every picture. The picture model remembers nothing between shots, so describe the place and everybody else in full every time.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt} Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 - No readable words in the picture. No famous people, and no characters from existing games, shows, films or brands besides the star.
 
 Rules for "motion": one short sentence with the one movement in this shot and its sound. The star does what the line says.
@@ -203,7 +271,7 @@ Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
 - The picture model remembers nothing between shots, so repeat how a character looks every time, in the same words. Give every character their own hair, skin colour and clothes.
 - When the narrator kid is in the picture, write the word NARRATOR instead of describing them. Leave the narrator out of most pictures.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 ${OWN}
 - No readable words in the picture.
 

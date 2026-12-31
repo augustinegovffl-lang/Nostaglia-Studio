@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { atMost, lateBy } from './ends.js';
 import { projectDir } from './storage.js';
 
 export const WIDTH = 720;
@@ -15,20 +16,15 @@ export const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 
 export function run(cmd, args, { cwd, timeoutMs = 120000 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = atMost(spawn(cmd, args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] }), timeoutMs);
     let stderr = '';
     child.stderr.on('data', (d) => {
       stderr = (stderr + d).slice(-4000);
     });
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err.code === 'ENOENT' ? new Error(`${cmd} not found. Install FFmpeg (see README).`) : err);
-    });
+    child.on('error', (err) => reject(err.code === 'ENOENT' ? new Error(`${cmd} not found. Install FFmpeg (see README).`) : err));
     child.on('close', (code) => {
-      clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(`${cmd} exited with code ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ')}`));
+      else reject(new Error(child.late ? lateBy(path.basename(cmd), timeoutMs) : `${cmd} exited with code ${code}: ${stderr.trim().split('\n').slice(-3).join(' | ')}`));
     });
   });
 }
@@ -48,7 +44,7 @@ export async function ffmpegCaps() {
 
 function capture(cmd, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = atMost(spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] }), 60000);
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.on('error', reject);

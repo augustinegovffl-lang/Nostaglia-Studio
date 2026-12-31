@@ -20,6 +20,7 @@ Every move works for every person, at any speed, in any place. Options go into `
 | Eating and drinking | `eat drink` (`seated`, `seat`), `sky-snack` |
 | Getting arrested | `hands-up cuffing cuffed led-away leading write` |
 | Throwing money | `rain-money` (`rate`), `toss-money`; the notes are the effect `bills` |
+| Hanging in the air | `dangle`: arms and legs hang down and swing a little, for somebody who is the moon. `hit` and `height` pull them up there from the ground |
 | Slow motion | `slow-no` |
 | Changing into something else | `transform` (`pop`: when): shake, crouch, pop. Swap the person at that moment with `gone` and `appear`. |
 | Crowds | any move in a `crowds` list, a little different for everybody |
@@ -54,11 +55,11 @@ A moustache covers the mouth, so its ends say the same thing: they go up with a 
 
 ## Cars
 
-`hatch sport open tractor police bus`. An `open` car and the `tractor` show who drives. `rides` puts people and animals in them.
+`hatch sport open tractor police bus`. An `open` car and the `tractor` show who drives. `rides` puts people and animals in them. An animal stands as high that its eyes are above the wheel, a small one on a pile of books (`lying-book`, which comes by itself).
 
 ## Things
 
-Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard placard stopsign phone cash bill moneybag cane cup soup sandwich pizza umbrella balloon bag newspaper megaphone pineapple cabbage ball briefcase cuffs`. Bigger: `cloud snail speedsign chair table sofa washing`. With a moment: `cake` (`squashAt`), `switch` (`post`, `onAt`, `goneAt`, `text`), `moon` (`onAt`, `talkAt`, `hushAt`, `feel`, `wakeAt`, `gaze`), `doorway` (`openAt`, `shutAt`, `number`, `tint`), `brickwall` (`hitAt`, `holes`, `sudden`). Signs take `text`.
+Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard placard stopsign phone cash bill moneybag cane cup soup sandwich pizza umbrella balloon bag newspaper megaphone pineapple cabbage ball briefcase cuffs`. Bigger: `cloud snail speedsign chair table sofa washing`. With a moment: `cake` (`squashAt`), `switch` (`post`, `onAt`, `goneAt`, `text`, `note`: a red board below it, `left`: the time on the display behind it, which shows once the switch is gone), `moon` (`onAt`, `talkAt`, `hushAt`, `feel`, `wakeAt`, `gaze`; `worn: true` for a moon around somebody's belly, `popAt`: when it is suddenly there), `doorway` (`openAt`, `shutAt`, `number`, `tint`), `brickwall` (`hitAt`, `holes`, `sudden`). Signs take `text`.
 
 ### The storeroom
 
@@ -75,6 +76,8 @@ A new thing takes three steps: build it in `stock.js` with its feet at zero, add
 ### Other things
 
 For buying and selling: `soda crisps hotdog pricetag` (`text`), `forsale` (`text`, `price`), `crate`, `banner` (`text`, `wide`, `high`, `back`, `ink`, `posts`, `dropAt`: when it falls down over the old sign), `microphone loudspeaker`. For secrets: `nightlight` (a duck, `power`), `blanket`, `mop` (`dressed: true` gives it a face), `foam` (`stick` it to a head), `washbrush` (`flat`), `canoe` (`tag`, `stand: true` puts it on its end) and `paddle`, `photocamera`.
+
+For stories about leaving and about weddings: `suitcase` (`text`: where it wants to go) and `veil`.
 
 `photo` and `photos` (a fan) show a real picture from this same film: `of` is the `name` of a shot, `taken` the moment (0 to 1), `crop` a part of it `[left, top, width]`. The engine draws that shot first and prints it. `moon` also takes `hat`, `flag` (who owns it), `pole` and `bob: 0` when somebody sits on it.
 
@@ -111,16 +114,18 @@ Outside `day morning golden dusk night rain snow`. In `snow` the roofs, gardens 
 
 ## Sounds
 
-78 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
+163 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
 
 - Moves of the camera: `whoosh-1..3 whoosh-low whip`
 - Hits: `impact-low thud-1..2 metal-smash car-hit glass-1..3 bonk-1..3 slap rattle-1..2 pop`
-- Water and weather: `splash-1..3 rain-heavy rain-soft thunder wind`
-- Cars: `car-alarm car-horn car-pass bus-pass bus-stop air-brake engine-start tractor siren`
-- Places: `town-morning street birds crickets kids-play playground`
-- People: `kids-laugh laugh-kid kids-woah crowd-gasp crowd-cheer scream-1..2 sigh huss-1..3`
-- Animals: `dog goose cow cat pigeon`
-- Small things: `crunch-1..3 pencil-1..2 rip-1..2 slime squeak-1..2 ding coins cash-register switch lights-on door-slam knock`
+- Water and weather: `splash-1..3 rain-heavy rain-soft thunder wind wind-soft leaves waves water-lap stream drip tap pour toilet fire`
+- Cars, trains and planes: `car-alarm car-horn car-pass car-handle car-door-open car-door-stop bus-pass bus-stop air-brake engine-start engine motorbike tractor train plane siren`
+- Places: `town-morning street birds crickets kids-play playground murmur church-bell fireworks`
+- People: `kids-laugh laugh-kid laugh-man laugh-woman kids-woah crowd-gasp gasp-man gasp-girl crowd-cheer applause claps scream-1..2 sigh sigh-man sigh-woman cough cough-woman breath snore gulp baby huss-1..3`
+- Animals: `dog goose duck rooster cow whinny cat purr cat-hiss pigeon gulls frog`
+- Small things: `crunch-1..3 pencil-1..2 rip-1..2 slime squeak-1..2 ding coins cash-register switch lights-on door-slam door-open creak-door creak-wood knock drawer clock hand-bell phone typing typewriter camera paper keys zipper clink dishes slide-glass scrub scrape frying balloon-pop`
+- Machines and tools: `vacuum sewing hammer saw`
+- Walking and carrying: `step-dirt-1..5 steps-dirt steps-wood steps-street steps-snow steps-leaves steps-stairs slosh-1..3 can-touch can-handle`
 - Comedy: `whistle-fall record-scratch drum-roll`
 
 A cue: `{ "play": "thud-1", "at": "lands", "gain": -6 }`. The loudest moment lands on `at`; `"hit": false` starts there instead. More: `pan` (-1 left to 1 right), `pitch`, `far` (0 to 1), `lasts`, `loop`, `in`, `out`, `over` (rings on into the next shot), `fall` and `swell` (gain from, to), `skip`. A cue that comes after the end of its shot is left out.

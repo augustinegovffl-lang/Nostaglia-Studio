@@ -1,0 +1,4 @@
+# Never changed on the way, whatever line ends a computer uses.
+*.onnx binary
+# GitHub writes into it which version this is, when somebody downloads the app.
+src/version.txt export-subst

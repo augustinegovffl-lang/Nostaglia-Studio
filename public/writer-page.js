@@ -39,7 +39,9 @@ export function writerWindow(box, { now, save }) {
     ]);
     box.replaceChildren(
       el('div', { class: 'between' }, [el('h2', { textContent: 'Who writes your scripts?' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => box.close() })]),
-      ...(w.hasKey ? [
+      ...(w.onlyHere ? [
+        el('p', { textContent: 'The free writer, Gemma, writes them, because "Only on this Mac" is switched on at the top. Switch it off to use Claude.' }),
+      ] : w.hasKey ? [
         el('div', { class: 'kinds' }, [
           who(true, 'Claude', `Better stories, ${w.measured ? 'about' : 'roughly'} ${money(w.usualUsd)} each, never more than ${money(w.mostUsd)}`),
           who(false, 'The free writer', 'Gemma, on this Mac. Costs nothing'),

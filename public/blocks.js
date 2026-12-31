@@ -3,7 +3,12 @@ import { MOMENT_TIMES } from './stage-words.js';
 import { createStage } from './stage.js';
 
 const wait = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const newCanvas = () => document.createElement('canvas');
+// The graphics chip lets go of everything when it is reset, for example as the Mac wakes up. The browser gives an empty canvas back a moment later, and most comes into it
+// again by itself. But what was painted only once, such as the light that a 3D figure stands in, is missing from then on, and nothing says so: their clothes are dark. So
+// it counts that this has happened, and not how it is now.
+const letGo = new WeakSet(); // the canvases that this has happened to
+const newCanvas = () => { const canvas = document.createElement('canvas'); canvas.addEventListener('webglcontextlost', () => letGo.add(canvas)); return canvas; };
+const isWhole = (canvas) => !letGo.has(canvas) && !canvas.getContext('webgl2')?.isContextLost();
 
 // ---------- Previews ----------
 const previews = new Map(); // what is in the shot -> picture
@@ -79,17 +84,63 @@ let drawing = false;
 // When the page is closed or loaded again, the next one can take over right away.
 window.addEventListener('pagehide', () => { if (drawing) navigator.sendBeacon(`/api/draw/left?page=${page}`, new Blob(['{}'], { type: 'application/json' })); });
 
-// Something that can draw any picture of a job: the whole episode in the film look, or the stage of the older 3D looks.
+// Something that can draw any picture of a job: the whole episode in the film look, a meeting seen through the viewer's own eyes, a scene of
+// somebody's own files, or the stage of the older 3D looks.
 async function openStudio(job) {
+  if (job.composition) {
+    const { createComposition } = await import('./composite/engine.js');
+    const canvas = newCanvas();
+    const scene = await createComposition(canvas, { width: job.width, height: job.height, clear: job.clear === true });
+    return {
+      canvas,
+      begin: (now) => scene.lay(now.composition),
+      measure: async (now) => (await import('./composite/check.js')).checkScene(scene, now),
+      async draw(i, { first = 0, fps, passes, only }) {
+        const t = (first + i) / fps;
+        await scene.ready(t);
+        scene.draw(t, { passes, fps, only, seed: first + i });
+        scene.soon(t + 1 / fps, 6);
+      },
+      close: () => scene.close(),
+    };
+  }
+  if (job.encounter) {
+    const { createEncounter } = await import('./encounter/encounter.js');
+    const canvas = newCanvas();
+    const meeting = await createEncounter(canvas, job.encounter, { width: job.width, height: job.height });
+    let laid = ''; // which painted pictures are laid onto the stage
+    return {
+      canvas,
+      async begin({ paintings }) {
+        const wanted = JSON.stringify(paintings ?? '');
+        if (!paintings || wanted === laid) return;
+        await meeting.bring(paintings);
+        laid = wanted;
+      },
+      draw: (i, { times, others, fps, mode, passes, shutter, glass }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter, glass, other: others?.[i] }),
+      close: () => meeting.close(),
+    };
+  }
   if (job.episode) {
     const { canvas, episode } = await openEpisode(job.episode, job);
-    return { canvas, draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
+    return { canvas, measure: (now) => measured(episode, now), draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
   }
   const canvas = newCanvas();
   const stage = createStage(canvas, { theme: job.look, width: job.width, height: job.height });
   return { canvas, begin: (now) => stage.show(now.stage, now.cast, now.seconds), draw: (i, now) => stage.draw(i / now.fps), close: () => stage.close() };
 }
-const studioKey = (job) => (job.episode ? `${job.episodeKey} ${job.width}` : job.look);
+// The town knows where every foot, every head and every word is, so nobody has to guess that from the finished picture. Without it the video
+// is made all the same, and its report says that nobody measured this.
+async function measured(episode, { first, frames, fps }) {
+  try {
+    const { measurePart } = await import('./film/check.js');
+    return measurePart(episode, { from: first / fps, to: (first + frames) / fps });
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+}
+const studioKey = (job) => (job.composition ? `${job.compositionKey} ${job.width} ${job.clear === true}` : job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
 // Runs while a video is being made. Waiting happens on the server, because browsers slow down timers in hidden tabs.
 export async function drawWhile(busy, api) {
@@ -102,7 +153,7 @@ export async function drawWhile(busy, api) {
       const { drawing: job } = await api(`/api/draw?page=${page}`);
       if (!job) continue;
       try {
-        if (big?.key !== studioKey(job)) {
+        if (big?.key !== studioKey(job) || !isWhole(big.canvas)) {
           big?.close();
           big = null;
           big = { key: studioKey(job), ...(await openStudio(job)) };
@@ -111,6 +162,8 @@ export async function drawWhile(busy, api) {
       } catch (err) {
         if (err.fromServer) continue; // stopped, or another page took over
         console.error(err);
+        big?.close(); // whatever is wrong with it, the next shot gets a new one
+        big = null;
         await api(`/api/draw/${job.id}/failed?page=${page}`, { method: 'POST', body: { message: err.message } });
       }
     }
@@ -120,19 +173,23 @@ export async function drawWhile(busy, api) {
   }
 }
 
-async function drawShot({ canvas, begin, draw }, job, api) {
-  begin?.(job);
+async function drawShot({ canvas, begin, measure, draw }, job, api) {
+  await begin?.(job);
+  const facts = await measure?.(job);
+  if (facts) await api(`/api/draw/${job.id}/measured?page=${page}`, { method: 'POST', body: facts });
+  const type = job.png ? 'image/png' : 'image/jpeg';
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
-      draw(i, job);
-      pictures.push(await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), 'image/jpeg', 0.95);
-      }));
+      await draw(i, job);
+      const picture = await new Promise((resolve) => { canvas.toBlob(resolve, type, 0.95); });
+      if (!isWhole(canvas)) throw new Error('the graphics chip has let go of it'); // the picture is black, or not all of it is there
+      if (!picture) throw new Error('no picture came out');
+      pictures.push(picture);
     }
     await sending; // send one batch while drawing the next
-    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type: 'image/jpeg' });
+    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type });
     sending.catch(() => {}); // reported by the await above or below
   }
   await sending;

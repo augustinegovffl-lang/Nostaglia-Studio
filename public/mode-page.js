@@ -1,5 +1,6 @@
 // The page's parts for the production modes: choosing one, its settings, saving them, and what is added to a video.
 import { el, pick } from './dom.js';
+import { wayOf, waysTable } from './ways-page.js';
 
 const TALK = [['voice', 'Somebody speaks'], ['text', 'Only words on screen'], ['none', 'No words at all']];
 const MOVEMENT = [['all', 'Every shot moves (slowest)'], ['few', 'A few shots move'], ['none', 'Only zooms (fastest)']];
@@ -23,8 +24,17 @@ export function modeCards(box, modes, chosen, use) {
 }
 
 // ---------- The settings of a mode or a video ----------
-// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen. star: the story is about somebody's picture.
-export function setupPanel(box, { settings, looks, lights = [], voices, star = false, changed }) {
+// The voices in groups by where they come from, for pick(). The ones that act come first.
+export function voiceGroups(voices) {
+  const groups = {};
+  for (const v of voices) (groups[v.from ?? ''] ??= []).push([v.name, v.label]);
+  return groups;
+}
+export const actsByItself = (voice) => String(voice).startsWith('eleven:');
+
+// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen.
+// fitting: the voice for this kind of video. star: the story is about somebody's picture.
+export function setupPanel(box, { settings, looks, lights = [], voices, fitting, star = false, changed }) {
   const { setup, options } = settings;
   const redo = () => { changed(); fill(); };
   const note = (key, placeholder, label = 'In your own words') => el('label', {}, [label, el('textarea', {
@@ -33,7 +43,7 @@ export function setupPanel(box, { settings, looks, lights = [], voices, star = f
   const part = (name, ...children) => el('section', { class: 'part' }, [el('h3', { textContent: name }), ...children]);
   const set = (key, cast = (v) => v) => (v) => { options[key] = cast(v); changed(); };
   function talk(how) {
-    if (how === 'voice') options.voice = voices.find((v) => v.name)?.name || '';
+    if (how === 'voice') options.voice = fitting || voices.find((v) => v.name)?.name || '';
     else options.voice = '';
     options.captions = how !== 'none';
     redo();
@@ -53,7 +63,7 @@ export function setupPanel(box, { settings, looks, lights = [], voices, star = f
       })])),
       ...(lights.length ? [part('Narrator', el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.narrator === true, onchange: (e) => { options.narrator = e.target.checked; redo(); } }), 'The grown-up player talks to the hero']),
         ...(options.narrator ? [note('narration', 'How he should sound, or something he has to say')] : []))] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
-        ...(how === 'voice' ? [pick('Voice', { '': voices.filter((v) => v.name).map((v) => [v.name, v.label]) }, options.voice, set('voice')), pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))] : []),
+        ...(how === 'voice' ? [pick('Voice', voiceGroups(voices), options.voice, (v) => { set('voice')(v); fill(); }), ...(actsByItself(options.voice) ? [] : [pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))])] : []),
         ...(how === 'none' ? [] : [note('narration', 'How it should sound')]))]),
       part('Editing', pick('Pace', { '': PACE }, options.pace ?? (star ? 'quick' : 'calm'), set('pace')),
         ...(how === 'voice' ? [el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.captions !== false, onchange: (e) => set('captions')(e.target.checked) }), 'Show the words on screen'])] : [])),
@@ -91,13 +101,16 @@ export function saveBox(save, { category = false, label = 'Save these settings u
 }
 
 // ---------- Pictures, videos and characters of one video ----------
-const ADD = [['image', 'Add a picture', 'image/*'], ['video', 'Add a video', 'video/*,.mov,.mp4,.m4v'], ['character', 'Add a character', 'image/*']];
+const ADD = [['character', 'Add a character, a vehicle or a thing', 'image/*'], ['image', 'Add a picture for the style', 'image/*'], ['video', 'Add a video for the style', 'video/*,.mov,.mp4,.m4v']];
 const minutes = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${(s / 60).toFixed(1)} minutes`);
 const aboutVideo = ({ seconds, cuts }) => `${minutes(seconds)}, ${cuts ? `about ${cuts} cut${cuts > 1 ? 's' : ''}, so a new shot every ${Math.round((seconds / (cuts + 1)) * 10) / 10} seconds` : 'no cuts found'}.`;
 
 // list(): [{ id, kind, name, description, url, stills, use, person }]. add({ kind, name, description, file }), change(id, what) and remove(id)
 // keep it. A picture that isn't sent yet has no stills and can't set the style until the video exists.
-export function assetBox(box, { list, add, change, remove, pickFile }) {
+// own(id, file): somebody's own picture of a character or a place that the story brought along.
+// way(id, { way, words } or { sort }): how a picture is used, see ways-page.js. kinds(): what waysTable needs, for all of one kind at once.
+// library(): everybody and everything in the library. forOthers(id): keeps what was drawn for this video in the library, for every other one.
+export function assetBox(box, { list, add, change, remove, own, pickFile, way, kinds, library, forOthers }) {
   let busy = '';
   let failed = '';
   const act = (what, fn) => async (...args) => {
@@ -116,37 +129,68 @@ export function assetBox(box, { list, add, change, remove, pickFile }) {
     const name = el('input', { maxLength: 60, placeholder: 'Rex' });
     const description = el('textarea', { maxLength: 300, rows: 2, placeholder: 'A small red dragon with a torn left ear, always hungry' });
     let file = null;
-    const choose = el('button', { type: 'button', textContent: 'Choose their picture', onclick: () => pickFile('image/*', (f) => { file = f; choose.textContent = f.name; }) });
+    const choose = el('button', { type: 'button', textContent: 'Choose the picture', onclick: () => pickFile('image/*', (f) => { file = f; choose.textContent = f.name; }) });
     const form = el('div', { class: 'person' }, [
-      el('label', {}, ['Name', name]), el('label', {}, ['What they look like and how they behave', description]),
-      el('div', { class: 'row' }, [choose, el('button', { type: 'button', class: 'primary', textContent: 'Add this character', onclick: () => {
+      el('label', {}, ['Name', name]), el('label', {}, ['What it looks like, and how it behaves', description]),
+      el('div', { class: 'row' }, [choose, el('button', { type: 'button', class: 'primary', textContent: 'Add it', onclick: () => {
         if (!name.value.trim()) return name.focus();
-        act('Adding the character', add)({ kind: 'character', name: name.value.trim(), description: description.value.trim(), file });
+        act('Adding it', add)({ kind: 'character', name: name.value.trim(), description: description.value.trim(), file });
       } })]),
-      el('p', { class: 'hint', textContent: 'The picture is optional. A photo of a real person becomes a made character, never a lifelike copy.' }),
+      el('p', { class: 'hint', textContent: 'The picture is optional. With one, you choose how it is used, and nothing is drawn from it before that. A photo of a real person is never copied as it is.' }),
     ]);
     box.append(form);
     name.focus();
   }
+  // Whoever is in the library already, with their pictures and the words about them.
+  async function shelf() {
+    const all = (await library()).filter((p) => p.pictures.length && p.type !== 'style');
+    fill();
+    box.append(el('div', { class: 'person' }, all.length ? [
+      el('p', { class: 'hint', textContent: 'This video gets its own copy, so nothing changes in your library.' }),
+      el('div', { class: 'from-library' }, all.map((p) => el('button', { type: 'button', onclick: () => act('Adding it', add)({ kind: p.type === 'place' ? 'place' : 'character', sort: p.type, name: p.name, description: p.words ?? p.description, from: p.id, url: p.pictures[0].url }) },
+        [el('img', { src: p.pictures[0].url, alt: '', loading: 'lazy' }), el('span', { textContent: p.name })]))),
+    ] : [el('p', { class: 'hint', textContent: 'Your library is empty. You fill it in Cinematic Gaming Nostalgia or in the scene editor, or here with "Keep it for other videos" at a picture that was drawn for you.' })]));
+  }
+  const kept = new Set();
+  const keeper = (a) => (forOthers && a.drawn && a.made && !a.made.asks ? [el('button', { type: 'button', textContent: kept.has(a.made.file) ? 'It is in your library' : 'Keep it for other videos', disabled: !!busy || kept.has(a.made.file), title: 'Puts this picture into your library, so that other videos can use the very same one', onclick: act('Keeping it', async () => { await forOthers(a.id); kept.add(a.made.file); }) })] : []);
   const styleTick = (a, file, label) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: a.use === file, onchange: (e) => act('Changing it', change)(a.id, { use: e.target.checked ? file : false }) }), label]);
   const card = (a) => el('div', { class: 'asset' }, [
     a.kind === 'video' && a.url ? el('video', { src: a.url, controls: true, muted: true, playsInline: true, preload: 'metadata' }) : a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.slice(0, 1).toUpperCase() }),
     el('div', {}, [
       el('div', { class: 'between' }, [el('strong', { textContent: a.name }), el('button', { type: 'button', class: 'quiet', textContent: 'Remove', onclick: () => act('Removing it', remove)(a.id) })]),
-      a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description && a.description.replace(/[.!]*$/, '.'), `In every shot whose picture description says "${a.name}".`, a.person ? 'Redrawn as a made character.' : ''].filter(Boolean).join(' ') }) : null,
+      a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description && a.description.replace(/[.!]*$/, '.'), `In every shot whose picture description says "${a.name}".`].filter(Boolean).join(' ') }) : null,
+      way && a.url && ['character', 'place'].includes(a.kind) ? wayOf(a, (what) => act('Changing it', way)(a.id, what), { off: !!busy }) : null,
+      ...(a.drawn && a.madeUrl ? [el('div', { class: 'row drawn-from' }, [el('img', { src: a.madeUrl, alt: `${a.name}, as the app has drawn it` }), el('span', { class: 'hint', textContent: a.made.asks ? 'Drawn from your picture. It waits for your yes above.' : 'Drawn from your picture. The scenes copy this one.' }), ...keeper(a)])] : []),
       a.kind === 'image' && a.file ? styleTick(a, a.file, 'Copy the style, light and colours') : null,
       a.kind === 'video' && a.stills ? el('p', { class: 'hint', textContent: aboutVideo(a) }) : null,
       a.stills ? el('div', { class: 'stills' }, a.stills.map((s, i) => el('div', {}, [el('img', { src: s.url, alt: `Moment ${i + 1}` }), styleTick(a, s.file, 'Copy style')]))) : null,
       !a.file && a.kind !== 'character' ? el('p', { class: 'hint', textContent: a.kind === 'image' ? 'The first picture you add sets the style, light and colours. You can change that later.' : 'You can copy the style of four moments from it once the video is started.' }) : null,
     ]),
   ]);
+  // Who and where the story is about. The app described them itself.
+  const told = (a) => el('div', { class: 'asset' }, [
+    a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.replace(/^(the|a|an) /i, '').slice(0, 1).toUpperCase() }),
+    el('div', {}, [
+      el('strong', { textContent: a.name }),
+      el('textarea', { rows: 3, maxLength: 300, value: a.description, disabled: !!busy, 'aria-label': `What ${a.name} looks like`, onchange: (e) => act('Changing it', change)(a.id, { description: e.target.value }) }),
+      el('div', { class: 'row' }, [
+        el('button', { type: 'button', textContent: 'Use my own picture', 'aria-label': `Use my own picture of ${a.name}`, disabled: !!busy, onclick: () => pickFile('image/*', (file) => act('Adding your picture', own)(a.id, file)) }),
+        el('span', { class: 'hint', textContent: a.url ? 'Every scene copies this picture.' : a.drawn === false ? 'So many of them are painted in every scene from these words.' : 'The app draws this one first, and every scene copies it.' }),
+        ...keeper(a),
+      ]),
+    ]),
+  ]);
   function fill() {
+    const all = list();
+    const story = all.filter((a) => a.written);
     box.replaceChildren(
-      el('div', { class: 'assets' }, list().map(card)),
+      ...(story.length ? [el('p', { class: 'hint', textContent: 'From your story. Change the words when somebody or a place should look different.' }), el('div', { class: 'assets' }, story.map(told))] : []),
+      el('div', { class: 'assets' }, all.filter((a) => !a.written).map(card)),
       el('div', { class: 'row' }, ADD.map(([kind, label, accept]) => el('button', {
         type: 'button', textContent: label, disabled: !!busy,
         onclick: () => (kind === 'character' ? (fill(), character()) : pickFile(accept, (file) => act(kind === 'video' ? 'Looking at the video' : 'Adding the picture', add)({ kind, name: file.name.replace(/\.\w+$/, ''), file }))),
-      }))),
+      })).concat(library ? [el('button', { type: 'button', textContent: 'Take one from your library', disabled: !!busy, onclick: () => shelf().catch((err) => { failed = err.message; fill(); }) })] : [])),
+      ...(kinds && !busy ? [el('details', { class: 'pieces' }, [el('summary', { textContent: 'How your pictures are used' }), waysTable(kinds())])] : []),
       el('p', { class: failed ? 'warn' : 'hint', role: 'status', textContent: busy || failed || 'They are only used in this video. Use what you made yourself or are allowed to use.' }),
     );
   }

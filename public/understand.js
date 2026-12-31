@@ -20,8 +20,15 @@ const SIGNS = {
     ['cartoons?|anime|claymation|clay|stop[- ]motion|comic|pixel art|puppets?|animated', 3], ['funny|silly|hilarious|weird|joke|goofy', 2],
     ['talking (dog|cat|animal|bird|fish|toaster|\\p{L}+)|gets a job|first day as', 1],
   ],
+  scenes: [
+    ['image[- ]to[- ]video|scene editor|(starting|start|first|opening) (frame|picture|image)', 5],
+    ['(bring|make|turn) (this|these|my|the|a) (\\p{L}+ )?(pictures?|photos?|images?|scenes?|drawings?) (to life|come alive|move|into a (video|clip))|animate (this|these|my|the) (\\p{L}+ )?(pictures?|photos?|images?|scenes?|drawings?|characters?)', 5],
+  ],
   cinematic: [['cinematic|movie|short film|film|trailer|epic|dramatic|drama|thriller', 3], ['realistic|photorealistic|real life', 1]],
 };
+
+const ANIMALS = 'cat|kitten|dog|puppy|puppie|duck|goose|geese|frog|toad|sloth|penguin|hamster|guinea pig|mouse|mice|rat|pig|cow|horse|pony|ponie|donkey|sheep|goat|llama|chicken|hen|rooster|pigeon|parrot|owl|seagull|bear|fox(?:e)?|rabbit|bunny|bunnie|squirrel|raccoon|hedgehog|monkey|gorilla|lion|tiger|elephant|giraffe|camel|kangaroo|snail|turtle|tortoise|fish|goldfish|shark|octopus|crab|lobster|bee|ant|spider|worm';
+const ANIMAL_FIRST = new RegExp(`^\\W*(?:[\\p{L}\\d'-]+[^\\p{L}\\d]+){0,3}?(?:${ANIMALS})s?(?![\\p{L}])`, 'iu'); // it is about the animal: "a very old dog runs a hotel", not "a man and his dog"
 
 const LOOKS = [
   ['clay', 'claymation|clay|stop[- ]motion'], ['anime', 'anime|manga'], ['comic', 'comic( ?book)?'], ['pixel', 'pixel ?art|8-?bit|16-?bit'], ['puppet', 'puppets?|muppets?'],
@@ -30,17 +37,33 @@ const LOOKS = [
 ];
 
 const NUMBERS = { a: 1, an: 1, one: 1, two: 2, three: 3, half: 0.5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty-five': 45, sixty: 60, ninety: 90 };
-const VIDEO = '(?:[\\p{L}-]+[ -]+){0,4}?(?:videos?|shorts?|clips?|films?|movies?|episodes?|reels?|tiktoks?|long)';
-// Only a time that is about the video counts, not "he waits ten minutes".
-export function secondsIn(text) {
-  const number = `(\\d+(?:[.,]\\d+)?|${Object.keys(NUMBERS).join('|')})`;
-  const unit = '(s|secs?|seconds?|m|mins?|minutes?)';
-  const found = new RegExp(`(?:^|[^\\p{L}\\d])${number}(?: a)?[ -]*${unit}(?: and a half)?[ -]+${VIDEO}(?![\\p{L}])`, 'iu').exec(text)
-    || new RegExp(`(?:make it|keep it|length:?|lasts?|lasting)(?: about| around)? ${number}(?: a)?[ -]*${unit}(?![\\p{L}])`, 'iu').exec(text);
+// Words that go on with a story don't stand between a length and the video: "he had ten minutes to finish the film" says nothing about ours.
+const VIDEO = '(?:(?!(?:for|to|of|in|on|at|before|after|until|till|and|with|from|the|this|that|his|her|their|my|he|she|it|they|we|i|later|while|as|who|which)[ -])[\\p{L}-]+[ -]+){0,4}?(?:videos?|shorts?|clips?|films?|movies?|episodes?|reels?|tiktoks?|cartoons?|animations?|stor(?:y|ies)|skits?|trailers?|long)';
+const NUMBER = `(\\d+(?:[.,]\\d+)?|${Object.keys(NUMBERS).join('|')})`;
+const UNIT = '(s|secs?|seconds?|m|mins?|minutes?)';
+// A length on its own, before or after the wish: "a cat robs a bank, 30 seconds". The s and the m have to be written out there: "a street, 90s".
+const ALONE = `(?:(?:about|around|maybe|roughly) )?${NUMBER}(?: a)?[ -]*(secs?|seconds?|mins?|minutes?)(?: and a half)?(?: (?:long|please|max|or so|total))*`;
+const AT_END = new RegExp(`(?:^|[,.;:!?(\\n–-])\\s*${ALONE}\\s*[).!]*\\s*$`, 'iu');
+const AT_START = new RegExp(`^\\s*\\(?${ALONE}\\s*[,.;:!)\\n–-]\\s*`, 'iu');
+// The same as somebody says it out loud: "30 seconds of a cat", and at the end without a comma, unless the words before it lead to the number, as
+// in "he counts to 30 seconds".
+const LEADS_TO_IT = `${Object.keys(NUMBERS).join('|')}|hundred|\\d+|about|around|maybe|roughly|the|to|in|for|of|at|by|on|after|before|until|till|since|within|under|over|than|every|each|last|first|final|only|just|next|another|exactly|almost|nearly|these|those|his|her|their|its|my|our|your|with|and|or|but|is|are|was|were|be|has|have|had|got|gets?|needs?|takes?|took|lasts?|lasted|counts?|counted|waits?|waited|holds?|held|sleeps?|slept|stays?|stayed|stands?|stood|runs?|ran|goes|went`;
+const SAID_FIRST = new RegExp(`^\\s*(?:(?:make|give|show|film|i want|i need)(?: me)? )?${ALONE}\\s+(?:about|of(?= (?:an?|the|my|our|your|two|three|some(?:body|one)?)(?![\\p{L}])))\\s+`, 'iu');
+const SAID_LAST = new RegExp(`(?<!(?:^|[^\\p{L}\\d])(?:${LEADS_TO_IT}))\\s+${ALONE}\\s*[.!]*\\s*$`, 'iu');
+const lengthOf = (found) => {
   if (!found) return null;
   const n = NUMBERS[found[1].toLowerCase()] ?? Number(found[1].replace(',', '.'));
   const half = /and a half/i.test(found[0]) ? 0.5 : 0;
   return Math.round((n + half) * (/^m/i.test(found[2]) ? 60 : 1)) || null;
+};
+// "He waits at the stop, ten minutes" is no length for a short.
+const find = (text, ways) => ways.map((way) => way.exec(text)).find((found) => found && lengthOf(found) >= 5 && lengthOf(found) <= 180) ?? null;
+const alone = (text) => find(text, [AT_END, AT_START, SAID_FIRST]);
+// Only a time that is about the video counts, not "he waits ten minutes".
+export function secondsIn(text) {
+  return lengthOf(new RegExp(`(?:^|[^\\p{L}\\d])${NUMBER}(?: a)?[ -]*${UNIT}(?: and a half)?[ -]+${VIDEO}(?![\\p{L}])`, 'iu').exec(text)
+    || new RegExp(`(?:make it|keep it|length:?|lasts?|lasting|(?:videos?|shorts?|clips?|films?|movies?|cartoons?)(?: (?:of|for|that is|that's))?)(?: about| around)? ${NUMBER}(?: a)?[ -]*${UNIT}(?![\\p{L}])`, 'iu').exec(text)
+    || alone(text) || find(text, [SAID_LAST]));
 }
 
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -55,11 +78,12 @@ export function understand(text, { modes, presets = [], people = [] }) {
   let id = preset?.mode || own?.id || (has(said, 'in this town|town (where|with one)') ? 'town' : named?.id);
   if (!id) {
     const points = Object.fromEntries(Object.entries(SIGNS).map(([mode, signs]) => [mode, count(said, signs)]));
-    if (people.some((name) => has(said, escaped(name)))) points.gaming += 4;
+    if (people.some((name) => has(said, escaped(name)))) points.gaming += points.scenes ? 0 : 4;
     // A cartoon character in the real world is not a cartoon.
     if (points.cartoon && has(said, 'real (life|world)|photorealistic|realistic') && has(said, '(cartoon|game) (character|hero|driver)s?')) points.gaming += 3;
     const [best, most] = Object.entries(points).reduce((a, b) => (b[1] > a[1] ? b : a));
-    id = most ? best : 'cinematic';
+    // The page asks what kind it is, and this is what "You choose" means: "a cat robs a bank" is more fun as a cartoon than as a film.
+    id = most ? best : ANIMAL_FIRST.test(said) ? 'cartoon' : 'cinematic';
     sure = most > 1;
   }
   const mode = modes.find((m) => m.id === id) || modes[0];
@@ -82,9 +106,21 @@ export function understand(text, { modes, presets = [], people = [] }) {
   return { mode: mode.id, sure, preset: preset?.id || '', seconds: secondsIn(said), options };
 }
 
-// What the writer gets: the wish itself, without "hey, can you make me".
+// How many scenes a planned video of this length has. Each is long enough for one whole sentence and for something to happen: three seconds
+// were not, they left room for six words.
+export const scenesIn = (seconds, pace) => Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 4 : 5))));
+
+// "A cat robs a bank, 30 seconds" is a wish and a length, and the length is no part of the story. Without the comma it stays, because
+// "a man holds his breath 90 seconds" loses its point without it.
+function withoutLength(text) {
+  const [part] = alone(text) ?? [];
+  if (!part) return text;
+  const rest = text.startsWith(part) ? text.slice(part.length) : text.slice(0, -part.length) + (/^[.!?]/.test(part) ? part[0] : '');
+  return rest.trim() || text;
+}
+// What the writer gets: the wish itself, without "hey, can you make me" and without its length.
 export const wishOf = (text) => {
-  const plain = String(text || '').trim().replace(/^((hey|hi|hello|ok(ay)?|yo|please|so)[,!. ]+)+/i, '').replace(/^(can|could|would) you (please )?/i, '').replace(/^please /i, '');
+  const plain = withoutLength(String(text || '').trim()).replace(/^((hey|hi|hello|ok(ay)?|yo|please|so)[,!. ]+)+/i, '').replace(/^(can|could|would) you (please )?/i, '').replace(/^please /i, '');
   // The town's stories begin with their rule.
   const town = /^.{0,60}?\bin this town\b[ -]*(?:(?:video|short|story|episode)s?\b)?[\s:,-]*(?:(?:about|where|in which)\b)?[\s:,]*(.+)$/is.exec(plain);
   return town ? `In this town, ${town[1].trim()}` : plain;

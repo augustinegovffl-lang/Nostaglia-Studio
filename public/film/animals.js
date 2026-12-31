@@ -682,6 +682,8 @@ const KINDS = {
   },
 };
 export const ANIMALS = Object.keys(KINDS);
+// How high above the ground its eyes are.
+export const eyesOf = ({ kind, size = 1 }) => KINDS[kind].face[1] * size;
 
 // ---------- One animal ----------
 export class Animal {
@@ -1276,7 +1278,13 @@ export const TRICKS = {
       return { ...p, reach: 0.9 * abs(sin((d / 0.34) * PI)), a: p.a, b: p.b };
     },
     sprint,
-    { fly, peck, honk, sit: (k, o) => ({ ...birdIdle(k, { ...o, calm: true }), crouch: 0.2 }) },
+    {
+      fly,
+      peck,
+      honk,
+      sit: (k, o) => ({ ...birdIdle(k, { ...o, calm: true }), crouch: 0.2 }),
+      drive: (k, o) => ({ ...driving(k, o), lean: -0.2, y: 0.03 * drift(k * 5, 2), z: 0.2, a: -0.5, nod: 0.16 + 0.03 * sin(k * 3) }), // it has no neck to bend
+    },
   ),
   rabbit: each(rabbitIdle, (k, o) => hop(k, { speed: 1.2, long: 0.8, ...o }), hop, {
     huss: huff,
