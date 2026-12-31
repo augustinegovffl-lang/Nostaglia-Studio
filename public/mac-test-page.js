@@ -1,6 +1,6 @@
 // The test of this Mac: one press, one to two hours in which nobody has to do anything, and one report to send to Claude. What it tries out is in
 // src/mactest/stations.js. Here stands only what will happen, how far it is and what came out.
-import { el } from './dom.js';
+import { cardTable, el } from './dom.js';
 import { badge, button, copier, hint, long, many, part, when } from './pilot-parts.js';
 
 // How each outcome is called, so that nobody has to know what a colour means.
@@ -94,13 +94,10 @@ export function macTest({ api, lab }) {
   const proof = part({ class: 'proof' }, ({ on, rows }) => [
     el('h3', { textContent: 'What is proven, and by what' }),
     hint(`That something is built proves nothing yet. The tests run before every new version. The next two columns were counted on ${on}, on another computer. Only the last one is about this Mac, and the test above fills it in.`),
-    el('div', { class: 'wide' }, [el('table', {}, [
-      el('thead', {}, [el('tr', {}, ['', 'Built', 'Automated tests', 'Whole runs with stand-ins for the AI', 'With the real AI, on another computer', 'On this Mac'].map((textContent) => el('th', { textContent, scope: 'col' })))]),
-      el('tbody', {}, rows.map((r) => el('tr', {}, [
-        el('th', { scope: 'row', textContent: r.name }), el('td', {}, r.built ? [el('b', { textContent: mark(true) })] : yes(null)), el('td', {}, yes(r.tests ? many(r.tests, 'test') : null)), el('td', {}, yes(r.pretend, r.partly === 'pretend')), el('td', {}, yes(r.real, r.partly === 'real')),
-        el('td', {}, r.here ? [badge(...SAYS[r.here.state]), el('small', { textContent: r.here.says })] : [el('small', { textContent: r.can ? 'Press "Test this Mac"' : 'Not yet' })]),
-      ]))),
-    ])]),
+    cardTable(['Built', 'Automated tests', 'Whole runs with stand-ins for the AI', 'With the real AI, on another computer', 'On this Mac'], rows.map((r) => [r.name, [
+      r.built ? [el('b', { textContent: mark(true) })] : yes(null), yes(r.tests ? many(r.tests, 'test') : null), yes(r.pretend, r.partly === 'pretend'), yes(r.real, r.partly === 'real'),
+      r.here ? [badge(...SAYS[r.here.state]), el('small', { textContent: r.here.says })] : [el('small', { textContent: r.can ? 'Press "Test this Mac"' : 'Not yet' })],
+    ]])),
   ]);
   let plugged = null;
   function draw() {

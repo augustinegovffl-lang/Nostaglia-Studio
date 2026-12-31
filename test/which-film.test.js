@@ -13,7 +13,9 @@ const { call, ok, comfy, over, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '144x256x12x1';
 process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
 const { drawnClip, filmOf, saidOf } = await import('../src/animate/along.js');
+const { filming: howFar } = await import('../src/autopilot/along.js');
 const { all } = await import('../src/autopilot/db.js');
+const { saidYes } = await import('../src/autopilot/directed.js');
 const { filmRows, scenesNow } = await import('../src/inspect/scene.js');
 const { currentClip, mediaDir } = await import('../src/media.js');
 const { say, stateOf } = await import('../src/review.js');
@@ -93,6 +95,9 @@ test('Nothing of it begins by itself. One scene is filmed, and they choose betwe
   await answer(job, { yes: true, pick: 'film' });
   const film = filmOf(project(), scene(1)).file;
   assert.deepEqual([currentClip(project(), scene(1)).file, stateOf(project(), scene(1)).state, saidOf(project(), scene(1)).what], [film, 'kept', 'film']);
+  // While the app is still at work on something else, that is only written down later. It already looks like their choice then, and not like a scene that is filmed again.
+  const later = { id: job, kind: 'along', state: 'waiting', step: 'film-ok', wants: { scene: scene(1).id } };
+  assert.deepEqual([saidYes(later), howFar(project(), [later]).scenes[0].said, saidYes({ ...later, step: 'film' })], [true, 'film', false]);
   assert.ok(fs.existsSync(path.join(mediaDir(id), drawn)), 'the one of the app stays');
   // The scene after it is still the app's own drawing.
   assert.match(scenesNow(project())[1].rows.find((r) => r.id === 'joins').text, /^This one is drawn by the app, and scene 1 is a film of the video AI\./);

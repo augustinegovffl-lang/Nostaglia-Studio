@@ -55,6 +55,9 @@ export const isOn = () => setting('on', false) === true;
 export const emergency = () => setting('emergency', null); // { at }, after somebody pressed the emergency stop
 const jobOf = (id) => one('SELECT * FROM jobs WHERE id = ?', id);
 const stepOf = (job, name) => one('SELECT * FROM steps WHERE job = ? AND name = ?', job, name);
+// What somebody has said yes to in this job, as answer() keeps it, or null. Until the app has finished what it is at work on, nothing of that is written down in their video:
+// the job stands in the line for so long, and nothing is made in it any more. asks: the step with the question, and after it comes only "keep".
+export const saidIn = (job, asks) => { const row = ['waiting', 'working'].includes(job.state) && [asks, 'keep'].includes(job.step) ? stepOf(job.id, asks) : null; return row?.state === 'done' && row.gave?.yes ? row.gave : null; };
 const needJob = (id) => jobOf(String(id)) ?? (() => { throw fail('This job is not there any more.', 404); })();
 const setStep = (job, name, values) => {
   if (stepOf(job, name)) change(`UPDATE steps SET ${Object.keys(values).map((n) => `${n} = ?`).join(', ')} WHERE job = ? AND name = ?`, ...Object.values(values), job, name);

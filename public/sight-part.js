@@ -1,6 +1,6 @@
 // What the app can notice by itself about movement, faces, things and clothes, and the three free tools that it can do more with. None of them is
 // fetched before somebody presses its button, and the button says how large it is. What it shows comes from src/sight/table.js.
-import { el } from './dom.js';
+import { cardTable, el } from './dom.js';
 import { badge, button, hint } from './pilot-parts.js';
 
 const ORDER = ['faces', 'body', 'things']; // the smallest one that adds the most comes first
@@ -43,13 +43,11 @@ export function sightPart(api, { changed = () => {} } = {}) {
   const [bar, much] = [el('progress', { max: 1, value: 0 }), el('span', {})];
   const move = (share) => { bar.value = share; much.textContent = `${Math.round(share * 100)} of 100`; };
   const named = (id) => now.tools.find((t) => t.id === id);
-  const row = (r) => el('tr', {}, [
-    el('th', { scope: 'row', textContent: r.name }),
-    el('td', { textContent: r.without }),
-    el('td', {}, [r.tool ? badge(named(r.tool).here ? `${named(r.tool).name}: here` : `${named(r.tool).name}, ${named(r.tool).size}`, named(r.tool).here ? '' : 'open') : null, r.adds ? el('span', { textContent: r.adds }) : null].filter(Boolean)),
-    el('td', { textContent: right(r.counted) }),
-    el('td', { textContent: r.open ?? '' }),
-  ]);
+  const row = (r) => [r.name, [
+    r.without,
+    [r.tool ? badge(named(r.tool).here ? `${named(r.tool).name}: here` : `${named(r.tool).name}, ${named(r.tool).size}`, named(r.tool).here ? '' : 'open') : null, r.adds ? el('span', { textContent: r.adds }) : null],
+    right(r.counted), r.open ?? '',
+  ]];
 
   function draw() {
     const { share, ...bringing } = now.bringing ?? {};
@@ -63,11 +61,7 @@ export function sightPart(api, { changed = () => {} } = {}) {
       failed,
       el('ul', { class: 'bare tools' }, ORDER.map((id) => tool(named(id), id === first))),
       el('h3', { textContent: 'Your eight things and your own characters, and who can tell them' }),
-      el('div', { class: 'wide' }, [el('table', {}, [
-        el('colgroup', {}, [15, 15, 28, 19, 23].map((w) => el('col', { style: `width:${w}%` }))),
-        el('thead', {}, [el('tr', {}, ['', 'Without a tool', 'With a free tool', 'How often it was right', 'What stays open'].map((t) => el('th', { scope: 'col', textContent: t })))]),
-        el('tbody', {}, now.rows.map(row)),
-      ])]),
+      cardTable(['Without a tool', 'With a free tool', 'How often it was right', 'What stays open'], now.rows.map(row), [15, 15, 28, 19, 23]),
       hint('Counted on December 29 and 30, 2026, on another computer: real walks out of films, the scenes of your older videos, figures drawn for it, and clips that were made wrong on purpose. On new videos it will be a little worse. Whatever a tool says is a hint. Only you decide what stays.'),
     );
   }
