@@ -6,6 +6,9 @@
 // point of the ground is shown the way it suits all of the way until the next quick turn: what they still see at its end as it looks from there, and what they have
 // passed by then as it looked from a step before it. Until then nothing changes any more.
 //
+// Only whoever walks up to something and then looks down at it sees the ground from quite another side at the end. The thing would lie on a round rug all the way: the
+// meadow painted from above, seen from three metres away. So there it goes over slowly with every step, from how it suits the beginning of the way, see lateIn.
+//
 // On a long way that would show paintings from too far away, so there they still change while one walks. And at the end of a way the ground looks as it does for
 // whoever stands there, so a scene that goes on from there begins with the same picture. A way can also go on in the next scene. Then both know where it begins and
 // where it leads (scene.you.ground), and the ground is the same one in both.
@@ -16,6 +19,9 @@ const EACH = 1 / 30; // seconds from one look at the head to the next
 const [TURNS, QUICK] = [35, 50]; // degrees in a second: from where on it counts as a turn, and how quick it has to be at its quickest
 export const SHORT = 5; // metres. A longer way is walked as before
 const RIM = 1.6; // so far beyond the edges of the picture that is seen at the end, one goes over into the other, where 1 is the edge
+const DOWN = 40; // degrees. Somebody who looks down as steeply as that at the end of a way sees the ground from another side there
+const [SOON, DONE] = [0.15, 0.85]; // over this part of such a way it goes over, 0 is its beginning and 1 its end
+const FEW = 0.5; // metres. On a shorter way it doesn't
 const STEP = 1; // metres. From so far one sees a point of the ground as large as it gets, before it goes out of the picture at its lower edge
 
 // The quick turns of the head in a scene, and where the way after each of them ends: [{ from, to, begins, ends }], in seconds of the scene, and as eyes. ends: null on
@@ -47,21 +53,26 @@ export function turnsOf(plan) {
   known.set(plan, quick);
   return quick;
 }
-// From where the ground is judged at a moment. much: from 0, all of it from a, to 1, all of it along the way from one spot to another. now: the eyes at that moment.
+// From where the ground is judged at a moment. much: from 0, all of it from a, to 1, all of it along the way from one spot to another. late: how far they have gone
+// over from how it looks at the beginning of the way to how it looks at its end. now: the eyes at that moment.
 export function judgedAt(plan, t, now = eyesOf(plan, t)) {
   const turns = turnsOf(plan);
   const last = turns.findLast((x) => x.from <= t);
-  if (!last) return { a: now, begins: now, ends: now, much: 0 };
+  if (!last) return { a: now, begins: now, ends: now, much: 0, late: 1 };
   const { begins, ends } = last.ends ? last : { begins: now, ends: now };
-  return { a: t < last.to ? eyesOf(plan, last.from) : now, begins, ends, much: soft(clamp((t - last.from) / (last.to - last.from), 0, 1)) };
+  return { a: t < last.to ? eyesOf(plan, last.from) : now, begins, ends, much: soft(clamp((t - last.from) / (last.to - last.from), 0, 1)), late: lateIn(begins, ends, now) };
+}
+function lateIn(begins, ends, now) {
+  const [x, z] = [ends.x - begins.x, ends.z - begins.z];
+  const goes = x * x + z * z;
+  return goes < FEW ** 2 || ends.pitch > -DOWN ? 1 : soft(clamp((((now.x - begins.x) * x + (now.z - begins.z) * z) / goes - SOON) / (DONE - SOON), 0, 1));
 }
 // A step towards where the eyes look at the end of the way, in the axes of the drawing: to the right, and towards the viewer. Somebody who walks backwards looks the
 // other way than they go, so what they come past appears in front of their feet, and doesn't vanish there.
 export const stepOf = (e) => [STEP * Math.sin(e.yaw * RAD), -STEP * Math.cos(e.yaw * RAD)];
-// The same as in the shader, for one point in the axes of the drawing: to the right, up, and towards the viewer.
-export function judgeOf({ a, begins, ends, much }, view, at, aspect = 9 / 16) {
-  const spot = (e) => [e.x, view.eye + e.y, -e.z];
-  const [from, s, d] = [a, begins, ends].map(spot);
+// The same as in the shader, for one point in the axes of the drawing: to the right, up, and towards the viewer. early: as it suits the beginning of the way.
+export function judgeOf({ a, begins, ends, much }, view, at, early = false, aspect = 9 / 16) {
+  const [from, s, d] = [a, begins, ends].map((e) => [e.x, view.eye + e.y, -e.z]);
   const [wx, wz] = [d[0] - s[0], d[2] - s[2]];
   const goes = Math.hypot(wx, wz);
   const [lx, lz] = stepOf(ends);
@@ -70,21 +81,24 @@ export function judgeOf({ a, begins, ends, much }, view, at, aspect = 9 / 16) {
   const f = focal(view);
   const out = q[2] > -0.05 ? 9 : Math.max(Math.abs((q[0] / -q[2]) * 2 * (f / aspect)), Math.abs(2 * view.horizon - 1 - (q[1] / -q[2]) * 2 * f));
   const seen = 1 - soft(clamp((out - 1.02) / (RIM - 1.02), 0, 1));
-  return from.map((v, i) => { const on = s[i] + (d[i] - s[i]) * k; return v + (on + (d[i] - on) * seen - v) * much; });
+  return from.map((v, i) => { const on = s[i] + (d[i] - s[i]) * k; return v + (on + ((early ? s : d)[i] - on) * seen - v) * much; });
 }
 export const STEADY = `
   uniform vec3 judgeA, judgeS, judgeD; // see judgedAt in steady.js: a, begins and ends
   uniform vec2 judgeStep; // see stepOf
-  uniform float judgeMuch;
+  uniform float judgeMuch, judgeLate;
   uniform mat4 judgeSees; // out of the world into the picture that is seen at the end
+  float lastSeen(vec3 at) { // 1 for what is still in the picture at the end of the way
+    vec4 q = judgeSees * vec4(at, 1.);
+    return q.w < .05 ? 0. : 1. - smoothstep(1.02, ${RIM.toFixed(2)}, max(abs(q.x), abs(q.y)) / q.w);
+  }
+  // early: 1 for the spot that suits the beginning of the way, and 0 for the one that suits its end. Only what is still seen there has two of them.
   // As its fourth number: 1 halfway from what is still seen at the end to what isn't, and 0 where only one of both counts.
-  vec4 judgeOf(vec3 at) {
+  vec4 judgeOf(vec3 at, float early) {
     if (judgeMuch <= 0.) return vec4(judgeA, 0.);
     vec2 way = judgeD.xz - judgeS.xz;
-    float goes = length(way);
+    float goes = length(way), seen = lastSeen(at);
     vec3 on = goes < .05 ? judgeD : mix(judgeS, judgeD, clamp(dot(at.xz - judgeStep - judgeS.xz, way) / (goes * goes), 0., 1.));
-    vec4 q = judgeSees * vec4(at, 1.);
-    float seen = q.w < .05 ? 0. : 1. - smoothstep(1.02, ${RIM.toFixed(2)}, max(abs(q.x), abs(q.y)) / q.w);
-    return vec4(mix(judgeA, mix(on, judgeD, seen), judgeMuch), goes < .05 ? 0. : judgeMuch * 4. * seen * (1. - seen));
+    return vec4(mix(judgeA, mix(on, mix(judgeD, judgeS, early), seen), judgeMuch), goes < .05 ? 0. : judgeMuch * 4. * seen * (1. - seen));
   }
 `;

@@ -379,7 +379,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
+  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -1363,13 +1363,14 @@ export async function createComposition(canvas, { width, height, clear = false }
     return { up: above - high, tells: [high, thing.grass || other ? 1 : 0] };
   }
   // For which spots of the eyes the paintings of the place are chosen, see steady.js.
-  function judgeFrom({ a, begins, ends, much }) {
+  function judgeFrom({ a, begins, ends, much, late }) {
     const at = (e) => [e.x, plan.view.eye + e.y, -e.z];
     own.judgeA.value.set(...at(a));
     own.judgeS.value.set(...at(begins));
     own.judgeD.value.set(...at(ends));
     own.judgeStep.value.set(...stepOf(ends));
     own.judgeMuch.value = much;
+    own.judgeLate.value = late;
     later.compose(own.judgeD.value, new THREE.Quaternion().setFromEuler(new THREE.Euler(ends.pitch * RAD, -ends.yaw * RAD, -ends.roll * RAD, 'YXZ')), ONE);
     own.judgeSees.value.multiplyMatrices(camera.projectionMatrix, later.invert());
   }
