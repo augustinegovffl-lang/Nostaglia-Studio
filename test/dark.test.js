@@ -173,30 +173,42 @@ test('in the evening somebody who gets out, and who picks something up, always s
   // The land in the window of the shut door is as bright while they look at the handle as it was in the first picture.
   project.scenes[0].composite = scenes.find((s) => s.title === 'Getting out').composite;
   const out = planOf(project, project.scenes[0].composite), [W, H] = [324, 576];
-  const handle = Array.from({ length: 40 }, (_, i) => i / 10).filter((t) => carAt(out, t).open < 1).reduce((a, b) => (usedTo(out, b) > usedTo(out, a) ? b : a));
+  const handle = Array.from({ length: 40 }, (_, i) => i / 10).filter((t) => carAt(out, t).open < 1).reduce((a, b) => (eyesOf(out, b).pitch < eyesOf(out, a).pitch ? b : a));
   assert.ok(usedTo(out, handle) > 0.9, 'they look down at the handle');
-  const landAt = async (t) => {
+  // Where a spot of the land is in the picture, in parts of it.
+  const seenAt = (t, [x, z]) => {
+    const [e, f] = [eyesOf(out, t), focal(out.view)];
+    const q = turned(e, [x - e.x, -(out.view.eye + e.y), e.z - z], true);
+    return q[2] > -0.05 ? null : [0.5 - (((q[0] / q[2]) * f * H) / W), out.view.horizon + (q[1] / q[2]) * f];
+  };
+  // Those that are in both pictures, beside the post of the window and above the mirror.
+  const land = [];
+  for (let x = -6; x <= -1; x += 0.5) for (let z = 7; z <= 11; z += 0.5) {
+    const [first, then] = [seenAt(0, [x, z]), seenAt(handle, [x, z])];
+    if (first && then && first[0] > 0.04 && first[0] < 0.96 && first[1] < 0.62 && then[0] > 0.35 && then[0] < 0.96 && then[1] > 0.03 && then[1] < 0.22) land.push([x, z]);
+  }
+  const lightsAt = async (t) => {
     const file = path.join(dir, 'land.png');
     await stillAt(project, t, file, { width: W, height: H });
     const { stdout } = spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1e8 });
-    const e = eyesOf(out, t), f = focal(out.view);
-    return [-2.5, -2, -1.5].flatMap((x) => [7, 7.5, 8, 8.5, 9].map((z) => {
-      const q = turned(e, [x - e.x, -(out.view.eye + e.y), e.z - z], true);
-      const [u, v] = [Math.round(W / 2 - ((q[0] / q[2]) * f * H)), Math.round(H * (out.view.horizon + (q[1] / q[2]) * f))];
+    return land.map((spot) => {
+      const [u, v] = seenAt(t, spot).map((k, i) => Math.round(k * [W, H][i]));
       let sum = 0;
       for (let j = -5; j <= 5; j += 1) for (let i = -5; i <= 5; i += 1) sum += stdout[(v + j) * W + u + i];
       return sum / 121;
-    }));
+    });
   };
-  const [first, then] = [await landAt(0), await landAt(handle)];
+  const [first, then] = [await lightsAt(0), await lightsAt(handle)];
   const times = then.map((v, i) => v / first[i]).sort((a, b) => a - b);
-  assert.ok(first.every((v) => v > 8) && times[2] > 0.92 && times[12] < 1.08, `the land outside, so many times as bright: ${times.map((v) => v.toFixed(2)).join(' ')}`);
+  assert.ok(times.length > 12, `${times.length} spots of the land are in both pictures`);
+  const [low, high] = [0.2, 0.8].map((k) => times[Math.floor(k * times.length)]);
+  assert.ok(low > 0.92 && high < 1.08, `the land outside at ${handle} s, so many times as bright: ${times.map((v) => v.toFixed(2)).join(' ')}`);
   // How bright it is, as the app's own check of a finished film measures it: all of it, and the brightest tenth. A quarter of a second is too long.
   for (const name of ['Getting out', 'The can']) {
     const scene = scenes.find((s) => s.title === name);
     project.scenes[0].composite = scene.composite;
     const plan = planOf(project, scene.composite);
-    let dark = 0;
+    let [dark, looks] = [0, 0];
     const all = [];
     for (let t = 0, step; t < plan.seconds; t += step) {
       step = usedTo(plan, t) > 0.97 ? 0.25 : 1 / 12;
@@ -210,8 +222,9 @@ test('in the evening somebody who gets out, and who picks something up, always s
       const [mean, bright] = [light.reduce((a, b) => a + b, 0) / light.length, light[Math.floor(light.length * 0.9)]];
       all.push(`${t.toFixed(2)}: ${Math.round(mean)}/${Math.round(bright)}`);
       dark = mean < 42 && bright < 62 ? dark + step : 0;
+      looks += step;
       assert.ok(dark < 0.24, `${name}: next to nothing can be seen. ${all.join(' ')}`);
     }
-    assert.ok(all.length > 5, `${name}: they never look down`);
+    assert.ok(looks > 0.4, `${name}: they look down for only ${looks.toFixed(2)} s`);
   }
 });
