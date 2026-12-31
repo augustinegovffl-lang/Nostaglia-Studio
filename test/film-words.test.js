@@ -15,8 +15,9 @@ const { dataDir, getProject, saveProject, writeJson } = await import('../src/sto
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
 
 // The first scene of a film: they stand there, an old cart is on the other side, and a can stands in the grass.
+let who;
 async function filmOf() {
-  const who = await add('can', 'hill', 'betsy');
+  who ??= await add('can', 'hill', 'betsy');
   const { id } = await ok('POST', '/api/composites', { title: 'Betsy stands there', uses: [{ profile: who.can }, { profile: who.betsy }], background: { profile: who.hill }, seconds: 2 });
   const project = getProject(id);
   const c = project.scenes[0].composite;
@@ -121,4 +122,25 @@ test('Every line of a film is written once, in one place, and each scene gets it
   await write(0, long);
   await until(() => film().scenes[0].narration === long, 'it was never kept');
   assert.deepEqual([film().scenes[0].composite, film().review[first]?.state, (await ok('GET', `/api/projects/${id}`)).shots[first].ready], [made, 'kept', true]);
+});
+
+test('A line that somebody writes for a scene while the app puts it together gets into it', async () => {
+  const id = await filmOf();
+  const says = () => getProject(id).scenes.map((s) => s.narration ?? '');
+  const opening = getProject(id).scenes[0].id;
+  // What the page sends: it knows only the first scene.
+  const write = (walk, ...knows) => ok('PUT', `/api/projects/${id}`, { part: true, scenes: [opening, ...knows].map((id) => ({ id })), knows: [opening, ...knows], words: { walk } });
+  await write('It has been');
+  await ok('POST', `/api/projects/${id}/composite/scene`, { story: true });
+  assert.deepEqual(says(), ['', 'It has been']);
+  await write('It has been a while.');
+  assert.deepEqual(says(), ['', 'It has been a while.']);
+  // Or it hears of the second one just after the line was written, and before it is kept.
+  const second = getProject(id).scenes[1].id;
+  await write('It really has been a while.', second);
+  assert.deepEqual(says(), ['', 'It really has been a while.']);
+  // What is written in the scene itself later stays, whatever such a page still sends.
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: opening }, { id: second, narration: 'Such a long time.' }] });
+  await write('It has been a while.');
+  assert.deepEqual(says(), ['', 'Such a long time.']);
 });

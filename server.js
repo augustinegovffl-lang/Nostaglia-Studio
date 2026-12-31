@@ -49,7 +49,7 @@ import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, fo
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { looksOf } from './public/composite/spoken.js';
-import { inTime } from './public/composite/stories.js';
+import { inTime, momentsToSpeak } from './public/composite/stories.js';
 import { bringMore, isComposite } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether, leanCloser } from './src/composite/meeting.js';
@@ -606,7 +606,13 @@ async function handle(req, res) {
               else if (was && s.motion !== was.motion) byHand(project, s.id, 'clip');
             }
           }
-          if (body.words !== undefined && project.direction) project.direction.words = cleanWords(body.words); // for scenes that aren't there yet
+          if (body.words !== undefined && project.direction) {
+            const was = project.direction.words ?? {};
+            const now = project.direction.words = cleanWords(body.words); // for scenes that aren't there yet
+            // One of them may have been put together while somebody wrote its line, and the page didn't know it yet. As long as it has its old words, the new ones belong into it.
+            const late = momentsToSpeak(project).filter(({ key, scene }) => scene && (now[key] ?? '') !== (was[key] ?? '') && (scene.narration ?? '') === (was[key] ?? ''));
+            for (const { key, scene } of late) { scene.narration = now[key] ?? ''; if (!currentClip(project, scene)) giveTime(project, scene); }
+          }
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
