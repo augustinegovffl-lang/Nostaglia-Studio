@@ -32,7 +32,7 @@ const { eyesOf, FRAMES, filmWords } = await import('../src/motion-test.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { eyesOf: eyesFrom, youOf } = await import('../public/composite/you.js');
 const { keepWorked, workedFor } = await import('../src/motions-worked.js');
-const { sanitizeScenes, clipKey, clipPrompt } = await import('../src/storyboard.js');
+const { sanitizeOptions, sanitizeScenes, clipKey, clipPrompt } = await import('../src/storyboard.js');
 const { whyNotGuide } = await import('../src/guide.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -222,7 +222,7 @@ test('The same eight seconds three times, and a movement out of a video', { skip
     const { body } = await call('POST', '/api/move/test', { what: 'keep', id: 'd' });
     assert.deepEqual([body.test.saved, body.motions.find((m) => m.id === 'step-down').worked.real.liked], [{ id: 'd', way: null }, 1]);
     const { whyNotAlong } = await import('../src/animate/along.js');
-    const film = { id: 'x', options: { kind: 'composite' }, direction: {}, scenes: [{ id: 'a', composite: cleanScene({}) }] };
+    const film = { id: 'x', options: sanitizeOptions({ kind: 'composite' }), direction: {}, media: {}, scenes: [{ id: 'a', composite: cleanScene({}) }] };
     assert.equal(whyNotAlong(film, film.scenes[0]), 'You chose version D in the movement test. With it your scenes stay as the app draws them.');
     fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), saved: before.saved }));
   });
