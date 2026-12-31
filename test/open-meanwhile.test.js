@@ -110,3 +110,38 @@ test('What somebody chooses for a video is saved, also when the page is drawn an
   assert.deepEqual([getProject(id).options.look, getProject(id).options.year, year], [look, 1992, '1992']);
   assert.deepEqual([getProject(id).title, getProject(id).cast], ['A boat in the evening', cast]);
 });
+
+test('The large picture comes as soon as the scene is there, also for somebody who asks for it while that is still being opened', { skip: noPage }, async (t) => {
+  const { can, hill } = await add('can', 'hill');
+  for (const title of ['The can is looked at closely', 'Something else is opened']) await ok('POST', '/api/composites', { title, uses: [{ profile: can }], background: { profile: hill }, seconds: 2 });
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  // Opens a video whose pictures take their time, asks for the large picture before they are there, does something else or nothing, and lets them come.
+  const early = (title, open) => page.run(async (name, other) => {
+    const told = [];
+    window.alert = (text) => { told.push(text); };
+    const { fetch } = window;
+    let [come, asked] = [null, 0];
+    const later = new Promise((r) => { come = r; });
+    window.fetch = async (url, ...more) => { if (/\.(webp|png|jpe?g|glb)\b/.test(url)) { asked += 1; await later; } return fetch(url, ...more); };
+    (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes(name)), 'The video in the list')).click();
+    const large = await until(() => document.querySelector('#title').value === name && [...document.querySelectorAll('.composer-left button')].find((b) => b.textContent === 'See it large'), 'The button beside the picture');
+    await until(() => asked, 'That the scene is being opened');
+    large.click();
+    await new Promise((r) => { setTimeout(r, 300); });
+    const before = [...told, document.querySelector('dialog.large-picture') ? 'a picture that nobody has drawn yet' : 'nothing yet'];
+    if (other) (await until(() => document.querySelector(other), other)).click();
+    come();
+    window.fetch = fetch;
+    const veil = document.querySelector('.composer-veil');
+    await until(() => veil.hidden, 'The scene');
+    const picture = other ? await new Promise((r) => { setTimeout(() => r(document.querySelector('dialog.large-picture img')), 1500); }) : await until(() => (told.length ? 'nothing' : document.querySelector('dialog.large-picture[open] img')), 'The large picture');
+    if (told.length) return { before, told };
+    await picture?.decode();
+    const size = picture && [picture.naturalWidth, picture.naturalHeight];
+    picture?.closest('dialog').close();
+    return { before, told, size, open: [...document.querySelectorAll('dialog[open]')].map((x) => x.id) };
+  }, title, open);
+  assert.deepEqual(await early('The can is looked at closely', null), { before: ['nothing yet'], told: [], size: [1080, 1920], open: [] });
+  assert.deepEqual(await early('Something else is opened', '#pilot-open'), { before: ['nothing yet'], told: [], size: null, open: ['pilot'] }, 'it doesn\'t come over a window that was opened meanwhile');
+});
