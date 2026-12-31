@@ -7,7 +7,7 @@
 import { linear } from './light.js';
 import { clamp, FAR, mix, RAD, soft as ease } from './moves.js';
 import { NEARER } from './nearer.js';
-import { WIND } from './wind.js';
+import { TIPS, WIND } from './wind.js';
 
 const RIM = 0.004; // so much at the edges of a picture isn't used: often there is a line, or it gets soft
 const round = Math.round;
@@ -871,15 +871,20 @@ ${NEARER}${WIND}
     bool below = ray.y < -1e-5 && dot(g, g) < FAR * FAR;
     Seen s;
     vec3 look = ray;
-    float light = 1., grass = 0.;
+    float grass = 0.;
     if ((wind.x > 0. || told > 0.) && below) {
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
-      float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
+      vec2 much = vec2(mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare), 0.);
+      if (wind.x > 0.) {
+        float metre = crop.w * float(textureSize(place, 0).y) / (lens.y * length(vec3(g, lens.w))), near_ = max(0., log2(${TIPS[0]} * metre)), wide = max(1., log2(${TIPS[1]} * metre));
+        much.y = dot(s.w, vec2(tipOf(textureLod(place, s.one, near_).rgb, textureLod(place, s.one, wide).rgb), tipOf(textureLod(place, s.two, near_).rgb, textureLod(place, s.two, wide).rgb)));
+        much.y = mix(much.y, .5, s.bare);
+      }
       if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), besideIt(s.beyond, g.x), vec3(g.x, 0., -g.y));
-      grass = much;
-      g -= blown(g, much, light);
-      light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
+      grass = much.x;
+      // Right below somebody's eyes a few millimetres are a lot, and far away nobody sees them.
+      if (wind.x > 0.) { float off_ = length(vec3(g.x, 0., -g.y) - from); g -= much.x * much.y * mix(.4, 1., smoothstep(1., 2.6, off_)) * (1. - smoothstep(4., 8., off_)) * sway(g); }
     } else if (wind.x > 0.) look = drifted(ray);
     // From afar the ground was seen flat, so a point of the picture is much longer than it is wide there, and whatever stands upright lies on the ground a
     // metre long. From close by that would be streaks, and somebody who paints the place anew would paint them too.
@@ -914,6 +919,6 @@ ${NEARER}${WIND}
         c = n == 0 ? so : mix(c, so, early);
       }
     }
-    gl_FragColor = vec4(c * light, mix(1., grass, told));
+    gl_FragColor = vec4(c, mix(1., grass, told));
   }
 `;

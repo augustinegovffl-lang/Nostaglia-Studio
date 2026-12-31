@@ -32,7 +32,7 @@ import { pointsIn } from './shrink.js';
 import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
 import { ROOM, wheelsApart } from './wheels.js';
-import { ACROSS as LEAVES, BLOWN, horizonOf, kindsIn, leavesOf } from './wind.js';
+import { GUSTS, ACROSS as LEAVES, horizonOf, kindsIn, leavesOf } from './wind.js';
 import { CAP, capAt, HAND } from './cap.js';
 import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, spoutOf, takenAt, takesAt, tiltAt, turnedAt, turnsAlong, whereOf, youOf } from './you.js';
 
@@ -203,7 +203,7 @@ const CARD_FRAGMENT = `
     vec3 c = bareSize.z < 1. ? toLight(textureLod(place, uv, lod).rgb) : vec3(0.);
     return bareSize.z > 0. ? mix(c, textureLod(bare, gl_FragCoord.xy / bareSize.xy, max(0., now + log2(bareSize.y / 1920.))).rgb, bareSize.z) : c;
   }
-  ${BLOWN}${BLADES}
+  ${GUSTS}${BLADES}
   ${EYES}
   // Whoever sits in it, seen on a picture that is turned around the middle of their face. What of the vehicle is in front of them stays in front of them.
   // usual: the picture at its point is, where nobody is turned. y: how far down in it that is. Gives it with them, and where they are seen, is and foot are
@@ -501,11 +501,11 @@ export async function createComposition(canvas, { width, height, clear = false }
   let jointed = null; // and the flat pictures with joints
   const nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   nothing.needsUpdate = true;
-  // leaf, wind and windLens: see wind.js.
-  const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() }, windLens: { value: V4() } };
+  // leaf and wind: see wind.js.
+  const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() } };
 
   // The place itself, wherever one looks: see surroundings.js.
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: { value: V4() }, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
   const behind = { value: nothing }; // the way around for the viewer's own car, see park below
   const [later, ONE] = [new THREE.Matrix4(), V3(1, 1, 1)];
