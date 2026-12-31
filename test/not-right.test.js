@@ -75,6 +75,16 @@ const wrongInTheWalk = () => page.run(async (at) => {
   return says;
 }, starts[2].at + 1);
 
+test('A finished film stays on the first page until they work on something else, however long ago that was', async () => {
+  const finished = (createdAt) => { const p = film(); p.exports[0].createdAt = createdAt; saveProject(p); };
+  const { createdAt } = film().exports[0];
+  finished('2020-01-01T00:00:00Z');
+  assert.deepEqual(isFinished(), FINISHED);
+  await ok('POST', '/api/composites', { title: 'Only a can', uses: [{ profile: who.can }], seconds: 2 });
+  assert.equal(goingOn(), null);
+  finished(createdAt);
+});
+
 test('Whoever stops the film where something is wrong gets to that scene, and to what the app can change in it', { skip: noPage }, async () => {
   assert.deepEqual(isFinished(), FINISHED);
   page = await openPage(`${base}/#${id}`);
