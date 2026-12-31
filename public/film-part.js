@@ -2,7 +2,7 @@
 // question whether a finished scene is right, beside their own pictures, whose voice says their words and how that sounds, and which of its two versions they want
 // of a scene, the app's own drawing or the film of the video AI. What it shows comes from src/autopilot/directed.js, lines.js and along.js.
 import { el } from './dom.js';
-import { button, hint, long, many, planTakes, together, upper } from './pilot-parts.js';
+import { button, hint, long, many, planTakes, playSign, together, upper } from './pilot-parts.js';
 import { labelOf, sideBySide } from './side-by-side.js';
 
 const MARK = { found: '✗', fine: '✓', open: '○' };
@@ -104,13 +104,15 @@ export function askAboutScene(asks, { goesOn, answer, compare }) {
     more ? button('Only keep it', () => answer({ yes: true }), { class: 'text' }) : null,
     compares ? button('Not sure? Compare other versions of it', () => compare(), { class: 'text', title: 'In the AI Lab: you walk slower or faster, you look for a longer or a shorter moment, and more. Your film stays as it is until you take one of them.' }) : null,
   ].filter(Boolean);
-  return sideBySide({
+  const box = sideBySide({
     question: `Is scene ${n} right? "${name}"`, says: [text, ...(next && !more ? [`After your yes it goes on by itself: ${next}.`] : [])],
     made: byAi ? 'generated' : 'composited', originals: given, result: { url, kind: 'clip' }, checks: sceneChecks(rows),
     names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
     onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
     more: quiet.length ? [el('div', { class: 'also' }, quiet)] : [],
   });
+  playSign(box.querySelector('.side-result > video'));
+  return box;
 }
 
 // How their words sound. asks: { lines, open, by, plan, then, text }, see linesOf() in src/autopilot/lines.js. then: what comes after a yes, { n } for a scene that is

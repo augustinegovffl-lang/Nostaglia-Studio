@@ -116,3 +116,41 @@ test('Whoever opens the app finds their film there, and its button is the only b
   assert.equal(goingOn(), null);
   assert.deepEqual(await page.run(() => wrong), []);
 });
+
+test('Whoever is asked whether a scene is right sees all of its film, with a sign that plays it', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    // One made scene waits for an answer.
+    const real = globalThis.fetch;
+    const asks = { step: 'scene-ok', scene: 's1', n: 1, name: 'The opening', url: '/files/none/media/none.mp4', given: [], rows: [], then: { n: 2, name: 'Getting out' }, text: 'Scene 1 is made. Only you can say whether it is right.' };
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const now = await answer.json();
+      const job = { id: 'j1', kind: 'scene', state: 'asking', title: 'Scene 1 of a film', steps: [], asks };
+      return new Response(JSON.stringify({ ...now, jobs: [job], needs: [{ what: 'answer', job: 'j1', title: job.title, text: asks.text }] }), { headers: { 'content-type': 'application/json' } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px'; // as high as it is in a window of 673 points
+    document.querySelector('#pilot-open').click();
+    const film = await until(() => document.querySelector('#pilot .side-result > video'));
+    const sign = document.querySelector('#pilot .play-sign');
+    const [f, s, body] = [film, sign, document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+    let played = 0;
+    film.play = () => { played += 1; film.dispatchEvent(new Event('play')); return Promise.resolve(); };
+    const signs = [!sign.hidden];
+    sign.click();
+    signs.push(!sign.hidden);
+    film.dispatchEvent(new Event('ended'));
+    signs.push(!sign.hidden);
+    const middle = (r) => [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
+    return { all: f.top >= body.top && f.bottom <= body.bottom, height: Math.round(f.height), shape: Math.round((f.width / f.height) * 100) / 100, middles: [middle(f), middle(s)], played, signs, bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent) };
+  });
+  assert.equal(seen.all, true, 'nothing of it lies below the edge of the window');
+  assert.ok(seen.height > 330, `it is as large as there is room for, ${seen.height} points`);
+  assert.equal(seen.shape, 0.56);
+  assert.deepEqual(seen.middles[0], seen.middles[1], 'the sign stands in its middle');
+  assert.deepEqual([seen.played, seen.signs], [1, [true, false, true]], 'gone while it plays, and there again when it is over');
+  assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
+});
