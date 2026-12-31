@@ -7,6 +7,9 @@ import path from 'node:path';
 
 export const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 export const noPage = !BROWSER && 'there is no browser here that could open the page';
+// A page that draws or waits still answers a small question in between. One that doesn't for so long hangs for good, which happens to this browser now and then without
+// any fault of the page, and the test would wait for it until somebody looks.
+const STUCK = Number(process.env.NOSTALGIA_TEST_STUCK_MS) || 4 * 60000;
 
 // Gives { go, run, first, paint, size, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
 // use press() and until() from below, and import() takes the modules of the page. paint(points): a stroke with the mouse, along points of the window.
@@ -30,10 +33,19 @@ export async function openPage(url) {
     }
   });
   for (const pipe of [to, from]) pipe.on('error', () => {});
-  child.once('exit', () => { for (const one of open.values()) one.reject(new Error('The browser has closed.')); open.clear(); });
-  const send = (method, params = {}, sessionId = undefined) => new Promise((resolve, reject) => { asked += 1; open.set(asked, { resolve, reject }); to.write(`${JSON.stringify({ id: asked, method, params, sessionId })}\0`); });
+  let [since, stuck, lives] = [0, false, null]; // since: when it was asked the small question that it hasn't answered yet
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  const over = () => new Error(stuck ? `The browser gave no answer for ${Math.round(STUCK / 1000)} seconds, so it was ended. It may have been its own fault: run this check once more.` : 'The browser has closed.');
+  child.once('exit', () => { clearInterval(lives); for (const one of open.values()) one.reject(over()); open.clear(); });
+  const send = (method, params = {}, sessionId = undefined) => new Promise((resolve, reject) => { if (gone()) { reject(over()); return; } asked += 1; open.set(asked, { resolve, reject }); to.write(`${JSON.stringify({ id: asked, method, params, sessionId })}\0`); });
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  lives = setInterval(() => {
+    if (since) { if (Date.now() - since > STUCK) { stuck = true; child.kill('SIGKILL'); } return; }
+    if (!open.size) return;
+    since = Date.now();
+    send('Runtime.evaluate', { expression: '1' }, sessionId).catch(() => {}).finally(() => { since = 0; });
+  }, Math.min(10000, STUCK / 4)).unref();
   const run = async (fn, ...args) => {
     const { result, exceptionDetails: wrong } = await send('Runtime.evaluate', { expression: `(async () => { const until = ${until}; const press = ${press}; return (${fn})(...${JSON.stringify(args)}); })()`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
     if (wrong) throw new Error(`In the page: ${wrong.exception?.description ?? wrong.text}`);
@@ -44,7 +56,7 @@ export async function openPage(url) {
     await send('Page.navigate', { url: 'about:blank' }, sessionId);
     if (!next) return;
     await send('Page.navigate', { url: next }, sessionId);
-    for (;;) { if (await run(() => document.readyState === 'complete' && location.href !== 'about:blank').catch(() => false)) return; await new Promise((r) => { setTimeout(r, 40); }); }
+    for (;;) { if (await run(() => document.readyState === 'complete' && location.href !== 'about:blank').catch(() => false)) return; if (gone()) throw over(); await new Promise((r) => { setTimeout(r, 40); }); }
   }
   async function paint(points) {
     const mouse = (type, [x, y]) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }, sessionId);
@@ -58,10 +70,10 @@ export async function openPage(url) {
   return {
     go, run, first, paint, size,
     async close() {
-      const over = child.exitCode === null && child.signalCode === null ? new Promise((r) => { child.once('exit', r); }) : null;
+      const ended = gone() ? null : new Promise((r) => { child.once('exit', r); });
       await send('Browser.close').catch(() => {});
       child.kill('SIGKILL');
-      await over;
+      await ended;
       // Its helpers end a moment later, and on a busy computer they are still writing then. What stays of its folder is no fault of the test.
       try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* it lies with the temporary files */ }
     },
