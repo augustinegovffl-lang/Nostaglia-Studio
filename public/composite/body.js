@@ -11,6 +11,7 @@ import { closeLight } from './close-light.js';
 import { clothLimb, loadCloth } from './cloth-limb.js';
 import { inTheGrass } from './in-the-grass.js';
 import { jacket } from './jacket.js';
+import { loadLooks, realHand } from './real-hand.js';
 import { shoe } from './shoe.js';
 import { filmTime } from './moves.js';
 import { easedAt, gripAt, shownAt, tiltAt } from './you.js';
@@ -44,9 +45,9 @@ const load = () => (brought ??= Promise.all([
   ...['sleeve', 'leg'].map(async (name) => [`${name}Folds`, await loadCloth(`${PICTURES}${name}.bin`)]),
 ]).then((list) => Object.fromEntries(list)));
 
-// tall: metres. Gives the body with everything that a scene needs of it.
-export async function makeBody({ tall }) {
-  const [skin] = await Promise.all([load(), loadHands()]);
+// tall: metres. skin: 'real' for hands as in a photograph, see real-hand.js, 'drawn' for the painted ones. Gives the body with everything that a scene needs of it.
+export async function makeBody({ tall, skin: kind = 'real' }) {
+  const [skin, , looks] = await Promise.all([load(), loadHands(), kind === 'real' ? loadLooks() : null]);
   const object = new THREE.Group();
   const made = [];
   const own = (m) => { made.push(m); return m; };
@@ -73,17 +74,25 @@ export async function makeBody({ tall }) {
     },
   });
   const light = {}; // of every part, see close-light.js
+  const real = {}; // hands as in a photograph, see real-hand.js
   for (const side of ['right', 'left']) {
     const { mesh } = viewer.hands[side];
     const was = mesh.material;
-    // Skin lets a little light in, so its shaded side is never grey.
-    mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: skin.hand, bumpScale: 1.1, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
-    light[side] = closeLight([mesh.material, own(viewer.hands[side].withArm())], 'skin', { deep: [0.75, 1.1, 1.25], cool: [0.66, 0.88] });
+    if (looks) {
+      real[side] = realHand(viewer.hands[side], looks);
+      made.push(real[side].material);
+      light[side] = { bars() {}, light: real[side].light };
+    } else {
+      // Skin lets a little light in, so its shaded side is never grey.
+      mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: skin.hand, bumpScale: 1.1, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
+      light[side] = closeLight([mesh.material, own(viewer.hands[side].withArm())], 'skin', { deep: [0.75, 1.1, 1.25], cool: [0.66, 0.88] });
+    }
     was.map.dispose();
     was.bumpMap.dispose();
     was.dispose();
   }
-  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve'), leg: closeLight([leg], 'trousers'), shoe: closeLight(Object.values(parts), 'shoe'), trunk: closeLight([front], 'jacket') });
+  const how = looks ? { warm: [0.5, 1.45], cool: [0.25, 0.65] } : {}; // beside hands as in a photograph the clothes look as in one, too
+  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve', how), leg: closeLight([leg], 'trousers', how), shoe: closeLight(Object.values(parts), 'shoe', how), trunk: closeLight([front], 'jacket', how) });
   const grass = inTheGrass(Object.values(parts), { size: viewer.size });
   // Everything that takes light away from something close to it, as round bars.
   const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
@@ -190,6 +199,7 @@ export async function makeBody({ tall }) {
     const seen = viewer.set({ ...more, hands: jobs });
     // An arm that is too short brings the thing closer instead of letting it hang in the air.
     for (const x of held.values()) if (!x.goes) x.at = viewer.fist(x.hand);
+    for (const x of Object.values(real)) x.set(viewer.eye);
     shade();
     now = { t, seen, held, caps };
     return now;
@@ -212,7 +222,7 @@ export async function makeBody({ tall }) {
   }
 
   return {
-    object, viewer, set, tall,
+    object, viewer, set, tall, real,
     // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
     light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
     // The grass around the shoes, see in-the-grass.js.
