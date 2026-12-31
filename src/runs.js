@@ -2227,7 +2227,9 @@ async function composeScene(run, sceneId) {
   change(run, (p) => { const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
-  run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
+  // In a film that follows a plan the later scenes aren't put together yet, so "2 of 2" would sound like the last one.
+  const n = position(project, sceneId) + 1;
+  run.step = project.direction ? `Drawing scene ${n}, "${scene.title}"` : project.scenes.length > 1 ? `Drawing scene ${n} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
   const key = drawnKey(project, scene);

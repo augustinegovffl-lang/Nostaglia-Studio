@@ -125,10 +125,12 @@ export function composerPage(box, hooks) {
     soonHeard();
   }
   // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
-  // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it.
-  const wordsNow = () => ({ words: scene().narration, long: project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration) });
+  // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it. As long as no voice says them nobody knows that,
+  // so it stays then too, and nobody has to say yes to it twice for words that they write down later.
+  const spokenIn = () => project().shots?.[scene().id]?.voice?.seconds;
+  const wordsNow = () => ({ words: scene().narration, long: spokenIn() ?? secondsToSay(scene().narration) });
   const isFinished = () => !!project().shots?.[scene().id]?.ready;
-  const fit = (s, stays = false) => (stays && isFinished() && hasTime(project(), s, wordsNow()) ? s : timed(project(), s, wordsNow()));
+  const fit = (s, stays = false) => (stays && isFinished() && (!spokenIn() || hasTime(project(), s, wordsNow())) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };

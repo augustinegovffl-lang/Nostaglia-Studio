@@ -108,4 +108,17 @@ test('Every line of a film is written once, in one place, and each scene gets it
   assert.deepEqual(both, ['Oh. Hello.', 'Is that you?', '4 lines', []]);
   await until(() => film().scenes[0].narration === 'Is that you?', 'it was never kept');
   assert.equal(film().direction.words.opening, 'Is that you?', 'if that scene is ever put together anew, it gets the newest words');
+
+  // A finished scene keeps its yes when somebody writes longer words for it. How long they really take is known once a voice says them.
+  const [{ id: first }] = film().scenes;
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: first });
+  await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === id && ['queued', 'running'].includes(r.status)), 'the scene was never made');
+  await ok('POST', `/api/projects/${id}/review`, { sceneId: first, state: 'kept' });
+  const made = film().scenes[0].composite;
+  await page.go(`${base}/#${id}`);
+  await page.run(async () => { await until(() => document.querySelector('.composer-lines textarea')); });
+  const long = 'Is that you? After all of these years, out here, in the same old cart, with the same old wheels?';
+  await write(0, long);
+  await until(() => film().scenes[0].narration === long, 'it was never kept');
+  assert.deepEqual([film().scenes[0].composite, film().review[first]?.state, (await ok('GET', `/api/projects/${id}`)).shots[first].ready], [made, 'kept', true]);
 });
