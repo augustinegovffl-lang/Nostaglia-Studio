@@ -156,6 +156,45 @@ test('Whoever opens the app finds their film there, and its button is the only b
   assert.deepEqual(await page.run(() => wrong), []);
 });
 
+test('What somebody asked for last is what they see, also when the answer to something before that comes later', { skip: noBrowser || noPage }, async (t) => {
+  const who = await add('betsy', 'can');
+  await ok('POST', '/api/composites', { title: 'Another can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  const page = await openPage();
+  t.after(() => page.close());
+  // The page needs a moment to start, and one to open a video. Here the answers that it waits for then are kept back until they are let go.
+  await page.first(() => {
+    const real = window.fetch;
+    Object.assign(window, { wrong: [], held: [] });
+    for (const what of ['error', 'unhandledrejection']) addEventListener(what, (e) => window.wrong.push(e.message ?? String(e.reason)));
+    window.fetch = async (...asks) => { const answer = await real(...asks); if (/\/api\/(writer|projects\/[^/]+)$/.test(asks[0])) await new Promise((go) => { window.held.push({ of: asks[0], go }); }); return answer; };
+  });
+  await page.go(`${base}/`);
+  const letGo = (what) => page.run(async (part) => {
+    const about = (h) => h.of.includes(part);
+    await until(() => window.held.some(about), `An answer about ${part}`);
+    for (const h of window.held.filter(about)) { window.held.splice(window.held.indexOf(h), 1); h.go(); }
+  }, what);
+  const opens = () => page.run(() => press('Go on with it', { inside: '#going' }));
+  const isThere = () => page.run(async () => { await until(() => location.hash && !document.querySelector('#new-form').checkVisibility()); return document.querySelector('#title').value; });
+  // They leave it again, and only then everything else is answered.
+  const leaves = () => page.run(async () => {
+    document.querySelector('#new').click();
+    for (let i = 0; i < 8; i += 1) { await new Promise((r) => { setTimeout(r, 100); }); for (const h of window.held.splice(0)) h.go(); }
+    return [document.querySelector('#new-form').checkVisibility(), location.hash];
+  });
+
+  await opens();
+  await letGo('projects/');
+  assert.equal(await isThere(), 'Another can for Betsy');
+  await letGo('writer');
+  await page.run(() => new Promise((r) => { setTimeout(r, 700); }));
+  assert.deepEqual(await leaves(), [true, ''], 'the page has started only now, and did not open it once more');
+  await opens();
+  await page.run(() => until(() => window.held.some((h) => h.of.includes('projects/')), 'The answer with the film'));
+  assert.deepEqual(await leaves(), [true, ''], 'they had left it before it was there');
+  assert.deepEqual(await page.run(() => window.wrong), []);
+});
+
 test('Whoever is asked whether a scene is right sees all of its film, with a sign that plays it', { skip: noBrowser || noPage }, async (t) => {
   const page = await openPage(`${base}/`);
   t.after(() => page.close());

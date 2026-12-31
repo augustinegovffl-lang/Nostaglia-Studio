@@ -99,19 +99,28 @@ async function loadProjects() {
 const openList = (open) => { $('.sidebar').classList.toggle('open', open); $('#list-open').setAttribute('aria-expanded', String(open)); };
 $('#list-open').addEventListener('click', () => openList(!$('.sidebar').classList.contains('open')));
 
+// Goes up with everything that somebody opens. What they asked for last is what they see, also when the answer to something from before comes later.
+let openings = 0;
+// Gives whether this video is on the page now, so that nobody goes on with another one.
 async function openProject(id) {
+  const mine = openings += 1;
   await flushSave();
+  const found = await api(`/api/projects/${id}`);
+  if (mine !== openings) return false;
   const other = project?.id !== id;
-  project = await api(`/api/projects/${id}`);
+  project = found;
   location.hash = id;
   openList(false);
   render();
   if (other) scrollTo(0, 0); // whoever comes from further down on another page sees where this one begins
   await loadProjects();
+  return mine === openings;
 }
 
 $('#new').addEventListener('click', safely(async () => {
+  const mine = openings += 1;
   await flushSave();
+  if (mine !== openings) return;
   project = null;
   history.replaceState(null, '', '/');
   openList(false);
@@ -365,7 +374,7 @@ const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api,
 // In a small window the one bright button of a film lies below the edge, and nobody looks for what they can't see.
 const toBright = () => { if (isComposite() && $('#asks').hidden) [...$('#composer').querySelectorAll('.primary')].find((b) => b.offsetParent)?.scrollIntoView({ block: 'nearest' }); };
 const openFilm = safely(async (id, scene) => {
-  await openProject(id);
+  if (!await openProject(id)) return;
   if (scene && isComposite()) composer.openScene(scene);
   toBright();
 });
@@ -1335,8 +1344,7 @@ const review = reviewPanel($('#review'), {
   startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => (isComposite() ? (review.close(), composer.openScene(id)) : showCard(id)),
   closed: async (again) => {
     if (!again) return refresh();
-    await openProject(project.id);
-    review.open('all');
+    if (await openProject(project.id)) review.open('all');
   },
 });
 // The box of one scene further down, opened to change it by hand.
@@ -1398,7 +1406,7 @@ $('#shelf').addEventListener('close', safely(async () => {
   await flushSave();
   takeAll(await api(base()));
 }));
-const takeAll = (saved) => { project = saved; know(project.scenes); knowLines(project.direction?.words); composer.render(); refresh(); };
+const takeAll = (saved) => { if (project?.id !== saved.id) return; project = saved; know(project.scenes); knowLines(project.direction?.words); composer.render(); refresh(); };
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll, toBright: () => toBright(),
@@ -2085,8 +2093,9 @@ function showUsual() {
   showWriter(await api('/api/writer'));
   await loadProfiles();
   await refreshStatus();
+  // Everything before this takes a moment, and somebody may have opened something else in it.
   const id = location.hash.slice(1);
-  if (id) await openProject(id).catch(() => { project = null; render(); });
+  if (id && !openings) await openProject(id).catch(() => { if (openings === 1) { project = null; render(); } });
   await loadProjects();
   await offerSizes().catch((err) => console.error(err));
 })().catch((err) => alert(err.message));
