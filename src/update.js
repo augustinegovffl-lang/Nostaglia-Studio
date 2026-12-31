@@ -43,7 +43,12 @@ let found = null; // what was found: { commit, at, tree, files, gone }
 // For the page. last: how the last update ended, { step: 'done' or 'back', commit, at }, until somebody has read it.
 export const describeUpdate = () => ({ ...now, last: store.readJson(stateFile(), null) });
 export const readUpdate = () => fs.rmSync(stateFile(), { force: true });
-const isBusy = () => listRuns().some((r) => ['running', 'queued'].includes(r.status)) || !!looking() || !!inShort()?.working;
+// What the app is making right now, in words, or nothing.
+function making() {
+  const run = listRuns().find((r) => ['running', 'queued'].includes(r.status));
+  const title = inShort()?.working ?? run?.title;
+  return title ? `"${title}"` : run ? 'a video' : looking() ? 'your pictures' : '';
+}
 
 // bytes: how large it is, so that a slow line gets its time.
 async function ask(url, bytes = 0) {
@@ -138,7 +143,7 @@ const nextTo = () => path.join(path.dirname(ROOT), `${path.basename(ROOT)}-next`
 export function getUpdate() {
   mayUpdate();
   if (!found || now.step !== 'newer') throw say('Look for a newer version first.');
-  if (isBusy()) throw say('The app is making something right now. Get the new version when that is done.');
+  if (making()) throw say(`The app is at work on ${making()} right now. Get the new version when that is done.`);
   const { bavail, bsize } = fs.statfsSync(path.dirname(ROOT));
   if (bavail * bsize < ROOM) throw say('There is too little free space on this Mac for a new version. It needs half a gigabyte for a moment.');
   const { commit, at, tree, files, gone } = found;
@@ -174,7 +179,7 @@ export function getUpdate() {
 // port: the one that this app listens on.
 export function changeNow(port) {
   if (now.step !== 'ready') throw say('The new version isn\'t here yet.');
-  if (isBusy()) throw say('The new version is here, but the app is making something right now. Press "Update" once more when that is done.');
+  if (making()) throw say(`The new version is here, but the app is at work on ${making()} right now. Press "Update" once more when that is done.`);
   const { commit, at } = found;
   // It has to outlive this app and both folders, so it works from a place of its own.
   const own = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-swap-')), 'swap-app.mjs');

@@ -96,7 +96,7 @@ test('one press gets what is new, the app closes and opens again with it, and th
   await it.api('/api/writer', { key: `sk-ant-${'a'.repeat(40)}` }, 'PUT');
   const { id } = (await it.api('/api/projects', { idea: 'The last video store', mode: 'cinematic', setup: { seconds: 30 }, then: 'write', options: { voice: '', captions: true } })).body;
   const waits = await it.api('/api/update', { what: 'change' });
-  assert.deepEqual([waits.status, /making something right now/.test(waits.body.error)], [409, true], JSON.stringify(waits.body));
+  assert.deepEqual([waits.status, /at work on "[^"]+" right now/.test(waits.body.error)], [409, true], JSON.stringify(waits.body));
   await it.api(`/api/projects/${id}/stop`, {});
   for (let i = 0; i < 50 && (await it.api('/api/status')).body.runs.some((r) => ['queued', 'running'].includes(r.status)); i += 1) await wait(100);
   assert.equal((await it.api('/api/update', { what: 'change' })).body.step, 'closing');
