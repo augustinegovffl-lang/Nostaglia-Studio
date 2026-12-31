@@ -43,7 +43,7 @@ export async function updateWindow(box, { api, done }) {
     if (u.step === 'same') show(line(`You have the newest version. It is from ${when(u.at)}.`));
     else if (u.step === 'newer') {
       const get = button('Get it', () => { get.disabled = true; act('get')(); }, { class: 'primary big' });
-      show(line(`There is a newer version, from ${when(u.at)}.`),
+      show(line(`There is a newer version, from ${when(u.at)}.`), u.news && line(`New in it: ${u.news.replace(/[^.!?]$/, '$&.')}`),
         hint(`It is ${mb(u.bytes)} and takes about a minute. Your films, pictures and settings stay as they are. The app closes for a moment, and this page comes back by itself.`), get);
       get.focus();
     } else if (u.step === 'getting') { show(line(u.files ? `Getting it: ${u.done} of ${many(u.files, 'file')}` : 'Getting it'), el('progress', { max: u.files || 1, value: u.done })); follow(); }

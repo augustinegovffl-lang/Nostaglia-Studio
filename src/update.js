@@ -76,6 +76,8 @@ export function whatDiffers(root, tree) {
   return { files, gone: [...here].filter((f) => !there.has(f)) };
 }
 
+// What is new, in one sentence: how a version is called where it was put together. GitHub writes that below its own first line.
+const newsIn = (message) => (/^Merge pull request /.test(message) ? message.split('\n\n')[1] ?? '' : message).split('\n')[0].trim().slice(0, 240);
 function mayUpdate() {
   if (fs.existsSync(path.join(ROOT, '.git'))) throw say('This copy of the app comes from the workshop and not from the installer, so it isn\'t updated here.');
   if (!path.relative(ROOT, store.dataDir()).startsWith('..')) throw say('Your films lie in the folder of the app itself, so it can\'t be put aside. Get the new version with the line for the Terminal.');
@@ -90,11 +92,12 @@ export async function lookForUpdate() {
   under('looking');
   try {
     const { sha, commit } = await askFor(`${API}/repos/${OWN}/commits/${BRANCH}`);
-    const { tree } = await askFor(`${API}/repos/${OWN}/git/trees/${commit.tree.sha}?recursive=1`);
+    const { tree, truncated } = await askFor(`${API}/repos/${OWN}/git/trees/${commit.tree.sha}?recursive=1`);
+    if (truncated) throw say('GitHub, where the app comes from, didn\'t name all files of the new version. Tell Claude about it.'); // what it leaves out would be taken away here
     const all = tree.filter((f) => f.type === 'blob');
     const { files, gone } = whatDiffers(ROOT, all);
     found = { commit: sha, at: commit.committer.date, tree: all, files, gone };
-    now = { step: files.length + gone.length ? 'newer' : 'same', at: found.at, commit: sha.slice(0, 7), files: files.length, bytes: files.reduce((sum, f) => sum + (f.size ?? 0), 0) };
+    now = { step: files.length + gone.length ? 'newer' : 'same', at: found.at, commit: sha.slice(0, 7), files: files.length, bytes: files.reduce((sum, f) => sum + (f.size ?? 0), 0), news: newsIn(commit.message ?? '') };
   } catch (err) { failed(err); }
   return describeUpdate();
 }

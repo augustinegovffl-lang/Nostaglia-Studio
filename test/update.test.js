@@ -23,21 +23,21 @@ const small = fs.readdirSync(ROOT, { recursive: true, withFileTypes: true }).fil
 async function github(t, other = {}, broken = null) {
   const bytes = (f) => (typeof other[f] === 'string' ? Buffer.from(other[f]) : fs.readFileSync(path.join(ROOT, f)));
   const names = [...new Set([...small, ...Object.keys(other)])].filter((f) => other[f] !== null);
-  const asked = [];
+  const hub = { asked: [], cut: false }; // cut: true = a list of files that ends too early
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url);
-    asked.push(url);
+    hub.asked.push(url);
     const json = (body) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
     if (url.startsWith('/v1/')) return req.method === 'GET' ? json({ id: 'claude-opus-5-6', type: 'model' }) : null; // and a paid writer who never gets done, so that something is being made
-    if (/^\/repos\/[^/]+\/[^/]+\/commits\/claude\/project-thread-\w+$/.test(url)) return json({ sha: COMMIT, commit: { committer: { date: AT }, tree: { sha: 'abc' } } });
-    if (url.endsWith('/git/trees/abc?recursive=1')) return json({ tree: [{ path: 'src', type: 'tree', sha: 'x' }, ...names.map((f) => ({ path: f, type: 'blob', sha: numberOf(bytes(f)), size: bytes(f).length }))] });
+    if (/^\/repos\/[^/]+\/[^/]+\/commits\/claude\/project-thread-\w+$/.test(url)) return json({ sha: COMMIT, commit: { committer: { date: AT }, tree: { sha: 'abc' }, message: 'Merge pull request #99 from somebody/a-branch\n\nThe grass stands still, and the hands swing' } });
+    if (url.endsWith('/git/trees/abc?recursive=1')) return json({ tree: [{ path: 'src', type: 'tree', sha: 'x' }, ...names.map((f) => ({ path: f, type: 'blob', sha: numberOf(bytes(f)), size: bytes(f).length }))], truncated: hub.cut });
     const file = url.split(`/${COMMIT}/`)[1];
     if (!names.includes(file)) { res.statusCode = 404; return res.end(); }
     return res.end(file === broken ? 'half of it' : bytes(file));
   }).listen(0, '127.0.0.1');
   await new Promise((r) => { server.once('listening', r); });
   t.after(() => { server.close(); server.closeAllConnections(); });
-  return { address: `http://127.0.0.1:${server.address().port}`, asked };
+  return Object.assign(hub, { address: `http://127.0.0.1:${server.address().port}` });
 }
 const freeDoor = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 // An app as the installer leaves it, opened by its own starter, with one video in it. old: { path: text } of files that were different then.
@@ -49,7 +49,7 @@ async function installed(t, hub, old = {}) {
   fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'node_modules')), path.join(app, 'node_modules'));
   fs.writeFileSync(path.join(app, 'src/version.txt'), '1111111 2026-12-30\n');
   const port = await freeDoor();
-  const env = { ...process.env, HOME: home, PORT: String(port), NOSTALGIA_DATA_DIR: data, NOSTALGIA_NO_OPEN: '1', NOSTALGIA_GITHUB_API: hub.address, NOSTALGIA_GITHUB_FILES: hub.address, NOSTALGIA_CLAUDE_URL: hub.address };
+  const env = { ...process.env, HOME: home, PORT: String(port), TMPDIR: home, NOSTALGIA_DATA_DIR: data, NOSTALGIA_NO_OPEN: '1', NOSTALGIA_GITHUB_API: hub.address, NOSTALGIA_GITHUB_FILES: hub.address, NOSTALGIA_CLAUDE_URL: hub.address };
   const address = `http://127.0.0.1:${port}`;
   const api = async (url, body, method = body ? 'POST' : 'GET') => { const r = await fetch(address + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   t.after(async () => {
@@ -63,8 +63,8 @@ async function installed(t, hub, old = {}) {
   const says = async (is, ms = 90000) => { for (const until = Date.now() + ms; Date.now() < until; await wait(200)) { const u = await api('/api/update').then((r) => r.body, () => null); if (u && is(u)) return u; } throw new Error(`It never came so far: ${JSON.stringify(await api('/api/update').catch((e) => e.message))} ${fs.existsSync(path.join(data, 'update.log')) ? fs.readFileSync(path.join(data, 'update.log'), 'utf8') : ''}`); };
   const has = (f) => fs.existsSync(path.join(app, f)) && fs.readFileSync(path.join(app, f), 'utf8');
   const there = async () => JSON.stringify((await api('/api/projects')).body).includes('My film');
-  // Nothing but the app and its data is left, a moment later.
-  const alone = async () => { const beside = () => fs.readdirSync(home).filter((f) => f.startsWith('app')).sort(); for (let i = 0; i < 40 && beside().length > 2; i += 1) await wait(200); assert.deepEqual(beside(), ['app', 'app-data']); };
+  // Nothing but the app and its data is left, a moment later, also of what was put aside for a while.
+  const alone = async () => { const beside = () => fs.readdirSync(home).filter((f) => /^(app|nostalgia-(new|swap)-)/.test(f)).sort(); for (let i = 0; i < 40 && beside().length > 2; i += 1) await wait(200); assert.deepEqual(beside(), ['app', 'app-data']); };
   return { app, data, address, api, says, has, there, alone };
 }
 
@@ -85,7 +85,7 @@ test('one press gets what is new, the app closes and opens again with it, and th
   const it = await installed(t, hub, { 'public/left-over.js': '// from before\n' });
   assert.equal((await it.api('/api/update', { what: 'get' })).status, 409, 'not before somebody has seen what is there');
   const { body } = await it.api('/api/update', { what: 'look' });
-  assert.deepEqual([body.step, body.at, body.commit, body.files], ['newer', AT, 'c0ffee0', 2]);
+  assert.deepEqual([body.step, body.at, body.commit, body.files, body.news], ['newer', AT, 'c0ffee0', 2, 'The grass stands still, and the hands swing']);
   assert.ok(!hub.asked.some((url) => url.includes(COMMIT)), 'nothing is fetched before the press');
   assert.equal((await it.api('/api/update', { what: 'get' })).status, 200);
   assert.equal((await it.api('/api/update', { what: 'get' })).status, 409, 'a second press');
@@ -118,7 +118,10 @@ test('a version that doesn\'t start, a broken file and no Internet change nothin
   const hub = await github(t, { 'server.js': 'this is no program\n' });
   const it = await installed(t, hub);
   const server = it.has('server.js');
-  await it.api('/api/update', { what: 'look' });
+  hub.cut = true;
+  assert.match((await it.api('/api/update', { what: 'look' })).body.said, /didn't name all files/, 'what the list leaves out would be taken away');
+  hub.cut = false;
+  assert.equal((await it.api('/api/update', { what: 'look' })).body.step, 'newer');
   await it.api('/api/update', { what: 'get' });
   const u = await it.says((x) => x.step === 'failed');
   assert.match(u.said, /doesn't start on this Mac/);
@@ -167,7 +170,7 @@ test('the page says what is there, waits while the app is closed, comes back by 
     const box = document.querySelector('#update');
     return { text: box.innerText.replace(/\s+/g, ' '), bright: [...box.querySelectorAll('button')].filter((b) => getComputedStyle(b).backgroundColor === 'rgb(212, 255, 0)').map((b) => b.textContent), wide: document.documentElement.scrollWidth > innerWidth };
   });
-  assert.match(seen.text, /There is a newer version, from .*\. It is 0\.1 MB and takes about a minute\. Your films, pictures and settings stay as they are\./);
+  assert.match(seen.text, /There is a newer version, from .*\. New in it: The grass stands still, and the hands swing\. It is 0\.1 MB and takes about a minute\. Your films, pictures and settings stay as they are\./);
   assert.deepEqual([seen.bright, seen.wide], [['Get it'], false]);
   // Until the page has loaded itself again. Gives what its window said while the app was closed.
   const comesBack = async () => {
