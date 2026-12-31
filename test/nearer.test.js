@@ -2,6 +2,7 @@
 // the first moment stays as it was, and that the app finds the spots by itself. The place is a plain pattern on the ground that this test draws itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -404,6 +405,29 @@ test('a video that was made with less of a place gets the rest when it is opened
   const before = JSON.stringify(own);
   assert.deepEqual([bringMore(own), JSON.stringify(own)], [false, before]);
   assert.equal((await bringPlace(now, 'evening-hill')).asset.id, asset.id, 'it is never there twice');
+});
+
+test('a flaw that was taken out of the picture of a place goes out of the videos that have it, too', async () => {
+  // At the edge of the field on the evening hill were tire marks. Beyond the edge the picture goes on as in a mirror, so they became a strange sign on the ground.
+  const { bringMore, createComposite, placesHere } = await import('../src/composite/film.js');
+  const sum = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const { id } = await createComposite({ title: 'With a flaw', background: { place: 'evening-hill' }, uses: [] });
+  const project = getProject(id);
+  const [asset] = Object.values(project.kit).filter((a) => a.place === 'evening-hill');
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', asset.id, asset.original[0].file);
+  const clean = fs.readFileSync(file);
+  const flawed = Buffer.concat([clean, Buffer.from('tire marks')]);
+  fs.writeFileSync(file, flawed);
+  const knowing = (cleaned) => () => placesHere().map((p) => ({ ...p, ...(p.id === 'evening-hill' && { cleaned }) }));
+  const [key, scenes] = [drawnKey(project, project.scenes[0]), JSON.stringify(project.scenes)];
+  // As long as the place doesn't say that this very picture had a flaw, it is somebody's choice and stays.
+  for (const others of [undefined, [], [sum(clean)]]) assert.deepEqual([bringMore(project, knowing(others)), fs.readFileSync(file).equals(flawed)], [false, true]);
+  assert.deepEqual([bringMore(project, knowing([sum(flawed)])), fs.readFileSync(file).equals(clean), asset.original[0].bytes], [true, true, clean.length]);
+  assert.equal(bringMore(project, knowing([sum(flawed)])), false, 'only once');
+  // That takes back no yes and no finished film.
+  assert.deepEqual([drawnKey(project, project.scenes[0]), JSON.stringify(project.scenes)], [key, scenes]);
+  // And no place says it about the picture that it has now.
+  for (const p of placesHere()) assert.ok(!p.cleaned?.includes(sum(fs.readFileSync(new URL(`../public/composite/places/${p.id}/${p.picture}`, import.meta.url)))), p.id);
 });
 
 test('the meadow of the evening hill ends at the same place, whichever painting shows its edge', () => {

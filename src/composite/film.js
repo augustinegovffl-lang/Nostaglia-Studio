@@ -4,6 +4,7 @@
 //
 // Such a video has options.kind 'composite'. Each of its scenes keeps what it is made of in scene.composite, see public/composite/plan.js, and
 // the video keeps its own copies of the files in its kit: project.kit[id of the file].
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,25 +80,33 @@ function known({ view, nearer = [], road = null, stands = [] }, asset) {
 }
 const along = ({ nearer = [], stands = [] }) => [...nearer.flatMap((n) => [n.file, n.front?.file]), ...stands.map((x) => x.file)].filter(Boolean);
 function alongWith(place, dir, asset) {
-  for (const file of along(place)) fs.copyFileSync(path.join(PLACES, place.id, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE);
+  for (const file of [place.picture, ...along(place)]) fs.copyFileSync(path.join(PLACES, place.id, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE);
   return known(place, asset);
 }
 // Whether the app knows more about a place by now than this video does: another painting of it, or a better one with the same name, whose file has another
 // size then. Its picture is still the one from when it came, and further paintings only fit that picture for which they were made.
 const bytesOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size;
+// The picture of a place itself is only taken in place of the one that a video has when it is the same one with a flaw taken out: a place says of which
+// pictures that is true (cleaned: the first letters of their SHA-256).
+const isFlawed = (place, file) => place.cleaned?.includes(createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 16)) ?? false;
 function knowsLess(project, a, place) {
   const [dir, now] = [kitDir(projectDir(project.id), a.id), path.join(PLACES, place.id)];
   const told = Object.entries(known(place, a.id)).every(([key, what]) => JSON.stringify(a[key]) === JSON.stringify(what));
-  if (told && along(place).every((file) => bytesOf(path.join(dir, file)) === bytesOf(path.join(now, file)))) return false;
+  if (told && [place.picture, ...along(place)].every((file) => bytesOf(path.join(dir, file)) === bytesOf(path.join(now, file)))) return false;
   const mine = path.join(dir, a.original?.[0]?.file ?? '');
-  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(now, place.picture)));
+  if (path.basename(mine) !== place.picture || !fs.existsSync(mine)) return false;
+  return fs.readFileSync(mine).equals(fs.readFileSync(path.join(now, place.picture))) || isFlawed(place, mine);
 }
-// A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
-// somebody has changed in a scene. Says whether there was anything.
-export function bringMore(project) {
-  const places = Object.values(project.kit ?? {}).some((a) => a.place) ? placesHere() : [];
+// A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, but for a flaw in it, and so
+// does everything that somebody has changed in a scene. Says whether there was anything. here: the places that the app knows.
+export function bringMore(project, here = placesHere) {
+  const places = Object.values(project.kit ?? {}).some((a) => a.place) ? here() : [];
   const less = Object.values(project.kit ?? {}).map((a) => [a, a.place && places.find((p) => p.id === a.place)]).filter(([a, p]) => p && knowsLess(project, a, p));
-  for (const [a, place] of less) Object.assign(a, alongWith(place, kitDir(projectDir(project.id), a.id), a.id));
+  for (const [a, place] of less) {
+    const dir = kitDir(projectDir(project.id), a.id);
+    Object.assign(a, alongWith(place, dir, a.id));
+    a.original[0].bytes = bytesOf(path.join(dir, place.picture));
+  }
   // And so do the two files of somebody who sits in a vehicle, when they came before the app could turn them towards the viewer.
   const seated = Object.values(project.kit ?? {}).filter((a) => a.joined && !a.layers).map((a) => [a, layersFor(a, kitDir(projectDir(project.id), a.id))]).filter(([, layers]) => layers);
   for (const [a, layers] of seated) a.layers = layers;
