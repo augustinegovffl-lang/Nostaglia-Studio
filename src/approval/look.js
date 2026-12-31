@@ -114,7 +114,14 @@ export function hasYes(project, scene) {
   if (look?.said === 'yes' && isCovered(look, project, scene)) return true;
   return isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene) || ((!look || look.said === 'yes') && onlyGoesOn(project, scene));
 }
-export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s));
+// A finished scene with a yes stays as it is, also when a file in it becomes another one after that, for example because the pupils are marked a little better. Nothing
+// of it is drawn again, so there is no picture of it to ask about. The next scene that is drawn shows what has changed. Whoever changes something in the scene
+// itself, or wants it made once more, has taken that yes back.
+export function staysAsItIs(project, scene) {
+  const { state, files } = stateOf(project, scene);
+  return state === 'kept' && !!files.clip;
+}
+export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s) || staysAsItIs(project, s));
 // The app has worked out once more where a scene begins, because a newer version of it moves the viewer a little otherwise, see src/composite/begins.js. Nobody can
 // see that, and everybody in it looks as before. So what somebody has said about it still counts.
 export function staysSaid(project, scene, change) {
@@ -271,10 +278,10 @@ export function onlyGoesOn(project, scene) {
   const n = project.scenes.findIndex((s) => s.id === scene.id);
   if (!project.direction || n < 1) return false;
   const before = project.scenes.slice(0, n);
-  if (!before.every((s) => s.composite && isKept(project, s))) return false;
+  if (!before.every((s) => s.composite && staysAsItIs(project, s)) || !isKept(project, before.at(-1))) return false;
   const [key, on] = [lookKey(project, scene), onwardFrom(project, cleanScene(before.at(-1).composite))];
   if (key !== lookKey(project, { composite: on }) && key !== lookKey(project, { composite: asItBegins(project, n, on) })) return false;
-  const seen = before.map((s) => planNow(project, s)).flatMap((p) => p.things.map((thing) => ({ plan: p, thing })));
+  const seen = before.filter((s) => isKept(project, s)).map((s) => planNow(project, s)).flatMap((p) => p.things.map((thing) => ({ plan: p, thing })));
   const [plan, looks] = [planNow(project, scene), eyesTold(project, scene)];
   const { best } = judgedIn(plan);
   // Seen before, and not only as a small spot far away. Whose eyes look elsewhere here were seen looking elsewhere, too.

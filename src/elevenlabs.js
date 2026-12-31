@@ -33,10 +33,14 @@ export const canPerform = () => !!saved().key && !staysHere('voice');
 // Sean speaks in gaming videos. Augustin's own choice, by ear. He is found by name when the key is added.
 export const seanHere = () => { const { voiceId: id, voiceName: name } = saved(); return id ? { id, name } : null; };
 
+// What it calls a problem is in "status", and since 2026 also in "code", with other names. A key that was just made may do nothing at all.
 const WRONG = [
-  [/quota/i, 'your ElevenLabs plan has no credits left'],
-  [/missing_permissions/i, 'this key may not do everything the voices need. Give it access to Text to Speech, and to read Voices and User'],
+  [/quota|insufficient_credits/i, 'your ElevenLabs plan has no credits left'],
+  [/(missing|insufficient)_permissions/i, 'this key may not do everything that the voices need. On the page with your keys at ElevenLabs press the three dots beside it, then "Edit". Set Text to Speech to "Access", Voices to "Read" and User to "Access", and save it there. The key itself stays the same'],
   [/voice_limit|voice_add_edit/i, 'there is no room for another voice in your ElevenLabs account. Remove one under My Voices there'],
+  [/unusual_activity/i, 'ElevenLabs has stopped the free plan of your account for now, because something looked unusual there, such as a VPN'],
+  [/daily_generation_limit/i, 'ElevenLabs makes no more recordings for your plan today. It goes on tomorrow'],
+  [/paid_plan|free_users|limited_access|subscription_required|feature_not_available|(model|voice)_access_denied/i, 'your ElevenLabs plan does not let an app use this voice. That needs one of their paid plans, or another voice under Voices'],
 ];
 // In plain words, and without anything from the request. signal: somebody pressed Stop. paid: what was asked for has to be paid as soon as
 // it has begun, so nobody hangs up after that.
@@ -56,13 +60,13 @@ async function ask(key, method, url, body, signal, { paid = false } = {}) {
     const { detail } = await res.json().catch(() => ({}));
     const what = typeof detail === 'string' ? detail : `${detail?.status || ''} ${detail?.code || ''}`;
     const known = WRONG.find(([sign]) => sign.test(what));
-    if (known) throw Object.assign(problem(known[1]), { denied: /missing_permissions/i.test(what) });
-    if (res.status === 401 || res.status === 403) throw problem('ElevenLabs did not accept the key');
+    if (known) throw Object.assign(problem(known[1]), { denied: /_permissions/i.test(what) });
+    if (res.status === 401) throw problem('ElevenLabs did not accept the key');
     // It never began, so asking again costs nothing.
     if ([429, 503].includes(res.status) && turn < AGAIN.length) { await pause(AGAIN[turn], undefined, { signal }).catch(() => {}); continue; }
     if (res.status === 429) throw problem('ElevenLabs is busy. Try again in a minute');
     // Its own short name for the problem, such as "model_not_found", helps whoever has to find the reason.
-    const name = [detail?.status, detail?.code].find((n) => /^[a-z]+(_[a-z]+)*$/.test(n));
+    const name = [detail?.status, detail?.code].find((n) => /^[a-z]+(_[a-z]+)*$/.test(n ?? ''));
     throw Object.assign(problem(`ElevenLabs had a problem (${[res.status, name].filter(Boolean).join(', ')})`), { gone: res.status === 404 || /voice_(not_found|does_not_exist)/i.test(what) });
   }
 }
@@ -93,7 +97,7 @@ export async function changeKey({ key }) {
       const sean = own.find((v) => /expressive/i.test(v.name)) || own[0] || seans(await inLibrary(next.key, 'Sean').catch(() => [])).find((v) => /expressive/i.test(v.name) && !(v.rate > 1));
       if (sean) Object.assign(next, { voiceId: sean.voice_id, voiceName: sean.name });
     } catch (err) {
-      throw problem(`The key was not saved, because ${err.message}.`);
+      throw problem(`The key was not saved, because ${err.message}.${err.denied ? ' Then press Connect here once more.' : ''}`);
     }
   } else fs.rmSync(creditsFile(), { force: true });
   // Made private before the key is in it.

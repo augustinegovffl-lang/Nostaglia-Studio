@@ -683,7 +683,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     own.patches.value = patches;
     own.reach.value = at.reach;
     own.grains.value.set(...[0, 1].map((i) => pieces[i]?.grains ?? 0));
-    [own.way.value, behind.value] = [way, plain].map((list) => list && Object.assign(new THREE.DataTexture(list, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }));
+    [own.way.value, behind.value] = [way, plain].map((list) => list && Object.assign(new THREE.DataTexture(list, TURNS, 4, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }));
     behind.value ??= own.way.value;
     own.lines.value = half(lines.flat(), lines.length, 1);
     own.calm.value = half(calm.data, calm.width, calm.height);

@@ -71,9 +71,13 @@ export function voicesWindow(box, { now, save, listen, connects = false }) {
       ...(state.onlyHere ? [el('p', { class: 'warn', textContent: 'A free voice speaks in your videos, because "Only on this Mac" is switched on at the top. Switch it off to use the voices of ElevenLabs.' })] : []),
       ...(!state.ready ? [
         el('p', { textContent: only ? 'Connect your account once. Then this window closes, and you go on with your film.' : 'Every kind of video has its own voice from ElevenLabs. Connect your account once to use them.' }),
+        el('ol', { class: 'steps' }, [
+          el('li', {}, [el('a', { href: 'https://elevenlabs.io/app/developers/api-keys', target: '_blank', rel: 'noreferrer', textContent: 'Open the page with your keys at ElevenLabs' }), ' and press "Create Key" there.']),
+          el('li', { textContent: 'A new key may do nothing at first. Set these three, and leave everything else as it is: Text to Speech to "Access", Voices to "Read", and User to "Access".' }),
+          el('li', { textContent: 'Press "Create Key" again and copy the key right away, because ElevenLabs shows it only once.' }),
+        ]),
         el('label', {}, ['Paste your ElevenLabs key', key]),
-        el('div', { class: 'row' }, [connect, el('a', { href: 'https://elevenlabs.io/app/developers/api-keys', target: '_blank', rel: 'noreferrer', textContent: 'Where do I find the key?' })]),
-        el('p', { class: 'hint', textContent: 'The link opens the page of ElevenLabs with your keys. Create one there and copy it. If you restrict what it may do, it still needs Text to Speech, and has to read Voices and User.' }),
+        el('div', { class: 'row' }, [connect]),
       ] : []),
       ...(usable ? [
         el('p', { textContent: ['The app picks the voice by itself. Change one here if you like another better.', creditsLeft(state), `A 70 second video takes about ${number(creditsFor(70))}, and one of In This Town about ${number(creditsFor(70, true))}, because somebody talks all the time.`].filter(Boolean).join(' ') }),

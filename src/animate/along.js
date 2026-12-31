@@ -49,7 +49,7 @@ export const filmOf = (project, scene) => { const key = drawnKey(project, scene)
 export function whyNotAlong(project, scene) {
   if (!isComposite(project.options) || !scene?.composite) return 'This only works for a scene that you put together from your own files.';
   const id = chosen(project);
-  if (!id) return 'First choose the best way in the movement test.';
+  if (!VERSIONS[id]) return 'First choose the best way in the movement test.';
   const { letter, addon, scenes } = VERSIONS[id];
   if (id !== CAN) return `You chose version ${letter} in the movement test. ${scenes}`;
   if (!hasAddon(addon)) return `The free add-on of version ${letter} is not on this Mac any more (${megabytes(addon)} MB). The movement test fetches it again.`;

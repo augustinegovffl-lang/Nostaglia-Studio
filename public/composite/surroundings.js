@@ -470,10 +470,11 @@ export function columnsOf(small, tones, at) {
   return list.map((c, n) => ({ ...c, alone: clamp((other[n] - middle * 1.5 - 0.03) / 0.12) }));
 }
 const chance = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
-// Three rows of four numbers for every direction. First: which direction of the picture is seen there, how it goes on from one to the next (-1: it runs
+const LONGER = 0.4; // where the picture runs back as in a mirror, clouds get longer by that, or one would see two halves of the same
+// Four rows of four numbers for every direction. First: which direction of the picture is seen there, how it goes on from one to the next (-1: it runs
 // back), and the same for the part that comes after it. Second: how much of that one is seen already, how much of its calm colours, which go over into
 // each other more slowly, and how high the lower two lines of the hills are there. Third: how much the right edge counts for the light, and how high the
-// upper line is, above which the sky begins, and how much of the second one is seen already in the sky.
+// upper line is, above which the sky begins, and how much of the second one is seen already in the sky. Fourth: the same as the first for the clouds.
 // back: for how many degrees the picture runs back beyond its left edge before another part of it follows. A road at that edge simply goes on then, while in
 // another part it can lie elsewhere, and one would see a step in it. That much is put in the place of whole parts, and all others stay as they are without it.
 export function wayAround({ left, right }, columns, back = 0) {
@@ -533,17 +534,27 @@ export function wayAround({ left, right }, columns, back = 0) {
     const during = (long) => (k === 0 ? [0, long] : atEdge ? [open - long, open] : [middle - long / 2, middle + long / 2]);
     return { quick: during(atEdge ? rim : fade), slow: during(gently), sky: during(Math.min(CLOUDS, gently)) };
   });
-  const list = new Float32Array(TURNS * 12);
+  // The clouds over the part k of them. They get longer from the edge at which it turns round. The runs that begin at an edge of the picture can go on past
+  // its middle and even past the other edge, and stay with the one they began at all along: otherwise the clouds jump there, with an upright line in the sky.
+  const above = (k, q) => {
+    if (k === 0) return [Math.max(left, right - LONGER * q), -LONGER];
+    if (k === all.length - 1) return [Math.min(right, left + LONGER * (open - q)), -LONGER];
+    const [way, runs] = seen(all[k], q);
+    return runs > 0 ? [way, runs] : [way > (left + right) / 2 ? right - LONGER * (right - way) : left + LONGER * (way - left), -LONGER];
+  };
+  const list = new Float32Array(TURNS * 16);
   const lineAt = (way, k) => { const x = clamp(((way - left) / own) * COLUMNS - 0.5, 0, COLUMNS - 1.001); return mix(columns[Math.floor(x)].lines[k], columns[Math.floor(x) + 1].lines[k], x - Math.floor(x)); };
   for (let i = 0; i < TURNS; i += 1) {
     const q = ((i + 0.5) / TURNS) * open;
     const k = turns.findIndex(({ slow }) => q < slow[1]);
     const turn = k >= 0 && q >= turns[k].slow[0] ? turns[k] : null;
-    const [a, b] = turn ? [seen(all[k], q), seen(all[k + 1], q)] : [0, 1].map(() => seen(all[k < 0 ? all.length - 1 : k], q));
+    const two = turn ? [k, k + 1] : [0, 1].map(() => (k < 0 ? all.length - 1 : k));
+    const [a, b] = two.map((n) => seen(all[n], q));
     const [quick, slow, sky] = turn ? [turn.quick, turn.slow, turn.sky].map(([x, y]) => ease((q - x) / (y - x))) : [0, 0, 0];
     list.set([...a, ...b], i * 4);
     list.set([quick, slow, ...[0, 1].map((n) => mix(lineAt(a[0], n), lineAt(b[0], n), slow))], (TURNS + i) * 4);
     list.set([1 - ease(q / open / 0.5 - 0.5), mix(lineAt(a[0], 2), lineAt(b[0], 2), slow), sky, 0], (TURNS * 2 + i) * 4);
+    list.set(two.flatMap((n) => above(n, q)), (TURNS * 3 + i) * 4);
   }
   return list;
 }
@@ -598,12 +609,12 @@ export const AROUND_FRAGMENT = `
 
   // Beyond its edges: which direction of the picture is seen there and whether it runs back, for the two parts that are seen there (a), how much of
   // the second one, of its calm colours and of its sky (much), how high the hills are there (hills), see linesOf, and how much the right edge of the
-  // picture counts for the light (share).
-  void elsewhere(float az, out vec4 a, out vec3 much, out vec3 hills, out float share) {
+  // picture counts for the light (share). sky: the same as a for the clouds.
+  void elsewhere(float az, out vec4 a, out vec4 sky, out vec3 much, out vec3 hills, out float share) {
     float open = ROUND - edge.y + edge.x;
     float q = (az > edge.y ? az - edge.y : az - edge.y + ROUND) / open * ${TURNS}.;
     float i = clamp(floor(q), 0., ${TURNS}. - 1.), d = (q - i - .5) * open / ${TURNS}.;
-    a = texelFetch(way, ivec2(int(i), 0), 0);
+    a = texelFetch(way, ivec2(int(i), 0), 0); sky = texelFetch(way, ivec2(int(i), 3), 0);
     // What stands between two of the directions is in between, except where the next part begins.
     float k = d / (open / ${TURNS}.);
     int here = int(i), next = int(clamp(i + sign(k), 0., ${TURNS}. - 1.));
@@ -611,7 +622,7 @@ export const AROUND_FRAGMENT = `
     if (abs(e.y - b.y) > .5) { e.xy = b.xy; f.z = c.z; }
     b = mix(b, e, abs(k)); c = mix(c, f, abs(k));
     much = vec3(b.xy, c.z); hills = vec3(b.zw, c.y); share = c.x;
-    a.xz = clamp(a.xz + d * a.yw, edge.x, edge.y);
+    a.xz = clamp(a.xz + d * a.yw, edge.x, edge.y); sky.xz = clamp(sky.xz + d * sky.yw, edge.x, edge.y);
   }
   float highest(float s) { return atan((lens.z - edge.z) * lens.y * cos(s)); }
   vec3 linesAt(float s, float low, float high) { return clamp(texture2D(lines, vec2((s - edge.x) / (edge.y - edge.x), .5)).xyz, low + .01, high - .01); }
@@ -667,8 +678,6 @@ export const AROUND_FRAGMENT = `
     vec3 most = vec3(mix(3., 12., land)), small = min(one, most) * w.x + min(two, most) * w.y + max(0., 1. - w.x - w.y);
     return mix(calmOne * lightOf(a.x, own.x, up, share, land), calmTwo * lightOf(a.z, own.y, up, share, land), slow) * small;
   }
-  // Where the picture runs back from its edge, as in a mirror, clouds get longer, or one would see two halves of the same.
-  float longer(float s, float runs) { return runs > 0. ? s : s > .5 * (edge.x + edge.y) ? edge.y - .4 * (edge.y - s) : edge.x + .4 * (s - edge.x); }
   // Grass and stones run back for a much shorter way than hills. near: how close by they are.
   float shorter(float much, vec4 a, float near) { return a.y < 0. ? min(1., much * (1. + 2. * near)) : a.w < 0. ? max(0., 1. - (1. - much) * (1. + 2. * near)) : much; }
   float uneven(float much, vec2 p) { return much <= 0. || much >= 1. ? much : smoothstep(.22, .78, much + (1.5 * cloudy(p) + .9 * cloudy(p.yx * 2.7 + 3.1)) * much * (1. - much)); }
@@ -740,7 +749,8 @@ export const AROUND_FRAGMENT = `
     bool outside = az < edge.x || az > edge.y;
     Seen s;
     s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.ahead = g.y; s.beyond = max(edge.x - az, az - edge.y); s.over = 0.; s.top = 0.; s.far = 0.; s.copy_ = 0.;
-    if (outside) { elsewhere(az, s.a, s.much, s.hills, s.share); s.ahead = r * cos(az > 0. ? edge.y : edge.x); }
+    vec4 sky = s.a;
+    if (outside) { elsewhere(az, s.a, sky, s.much, s.hills, s.share); s.ahead = r * cos(az > 0. ? edge.y : edge.x); }
     // Nothing of the picture itself is seen where it begins further ahead. There, what is at its lower edge goes on straight: a path in the middle runs on
     // between the feet of the viewer, and behind them. The same where the picture ends before the horizon.
     s.bare = max(1. - smoothstep(begin, begin * (1.001 + soft), s.ahead), smoothstep(0., .12 * begin, begin - g.y) * (1. - smoothstep(1.2 * begin, 2.4 * begin, r)));
@@ -748,9 +758,9 @@ export const AROUND_FRAGMENT = `
     // One doesn't fade into the other. They meet along a line as uneven as the grass is.
     if (s.bare > 0. && s.bare < 1.) s.bare = smoothstep(.3, .7, s.bare + .34 * cloudy(g * 21. / begin) + .22 * cloudy(g.yx * 57. / begin));
     s.up = -atan(lens.w / r); s.land = landAt(s.up, s.hills);
-    s.a.xz = mix(vec2(longer(s.a.x, s.a.y), longer(s.a.z, s.a.w)), s.a.xz, s.land);
+    s.a.xz = mix(sky.xz, s.a.xz, s.land);
     s.much.x = uneven(shorter(s.much.x, s.a, smoothstep(.1, .25, -s.up)), vec2(az * 38., log(r) * 22.));
-    s.w = mix(clouds(s.much.z, vec2(az, s.up) * 20., s.a), vec2(1. - s.much.x, s.much.x), s.land);
+    s.w = mix(clouds(s.much.z, vec2(az, s.up) * 20., sky), vec2(1. - s.much.x, s.much.x), s.land);
     s.one = spotAt(s.a.x, s.a.y, r, u, gx, gy, s.hills, outside, s.own.x, s.oneX, s.oneY);
     s.two = spotAt(s.a.z, s.a.w, r, u, gx, gy, s.hills, outside, s.own.y, s.twoX, s.twoY);
     return s;
@@ -822,7 +832,8 @@ export const AROUND_FRAGMENT = `
     float az = atan(w.x, -w.z);
     Seen s;
     s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.up = atan((w.y - lens.w) / FAR); s.beyond = max(edge.x - az, az - edge.y); s.bare = 0.; s.ahead = FAR; s.far = 0.; s.copy_ = 0.;
-    if (s.beyond > 0.) elsewhere(az, s.a, s.much, s.hills, s.share);
+    vec4 sky = s.a;
+    if (s.beyond > 0.) elsewhere(az, s.a, sky, s.much, s.hills, s.share);
     // Above its upper edge the sky goes on with what is right below it, softer and softer.
     float high = s.beyond > 0. ? mix(highest(edge.x), highest(edge.y), s.share) : highest(az);
     s.over = s.up - high; s.top = high;
@@ -840,9 +851,9 @@ export const AROUND_FRAGMENT = `
     s.land = landAt(s.up, s.hills);
     s.own = vec2(s.up);
     if (s.beyond > 0.) {
-      s.a.xz = mix(vec2(longer(s.a.x, s.a.y), longer(s.a.z, s.a.w)), s.a.xz, s.land);
+      s.a.xz = mix(sky.xz, s.a.xz, s.land);
       s.much.x = uneven(s.much.x, vec2(az, s.up) * 48.);
-      s.w = mix(clouds(s.much.z, vec2(az, s.up) * 20., s.a), vec2(1. - s.much.x, s.much.x), s.land);
+      s.w = mix(clouds(s.much.z, vec2(az, s.up) * 20., sky), vec2(1. - s.much.x, s.much.x), s.land);
       s.own = vec2(bent(s.a.x, s.up, s.hills), bent(s.a.z, s.up, s.hills));
     }
     s.copy_ += fine + 6. * s.far;

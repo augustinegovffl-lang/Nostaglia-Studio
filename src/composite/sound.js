@@ -112,10 +112,13 @@ export function heardInAll(project, scenes, { last = 0 } = {}) {
   }
   return { seconds: begins, loops, hits, moving, films, fades, ...(inside.some(([, much]) => much < 1) && { inside }) };
 }
+export const nameOf = (m) => (m.asset ? 'own' : m.name); // what drives and has a sound of its own, which somebody has brought along
 // One of those that move, for both ears.
 export const movingBy = (project, m) => goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) });
 
-// The same as one file. voice: { file, at } what the viewer says in it. Gives { file, seconds } or null when there is nothing to hear.
+// The same as one file. voice: { file, at } what the viewer says in it. Gives { file, seconds, laid } or null when there is nothing to hear. laid: [its name, second]
+// of every single sound and of everything that drives. A finished film keeps that, because a newer version of the app may lay more of them, see soundsIn in
+// src/inspect/sounding.js.
 export async function layScenes(project, scenes, target, { voice = null, last = 0 } = {}) {
   const { seconds, moving, films, ...rest } = heardInAll(project, scenes, { last });
   const ready = [];
@@ -125,7 +128,7 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
   if (!rest.loops.length && !rest.hits.length && !ready.length) return null;
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await layRecordings({ seconds, ...rest, ready, target });
-  return { file: target, seconds };
+  return { file: target, seconds, laid: [...rest.hits.map((h) => [h.name, h.at]), ...moving.map((m) => [nameOf(m), m.from])].map(([name, at]) => [name, Math.round(at * 100) / 100]) };
 }
 // Puts it under a clip. The pictures stay exactly as they are, all of them: with "-shortest" the last one was missing wherever a scene doesn't last for a whole
 // number of them, and where two scenes meet nothing moved for a moment.

@@ -188,7 +188,11 @@ export function report(at = new Date()) {
   const spent = one('SELECT coalesce(sum(seconds), 0) AS seconds, max(memory) AS memory, coalesce(sum(dollars), 0) AS dollars, coalesce(sum(credits), 0) AS credits FROM usage WHERE at >= ? AND at < ?', from, to);
   const said = one('SELECT count(*) AS n FROM feedback WHERE at >= ? AND at < ?', from, to).n;
   const tests = all("SELECT id, title, picked, mine, sure FROM experiments WHERE state = 'done' AND at >= ? AND at < ?", from, to);
-  const done = jobs.filter((j) => j.state === 'done' && ['video', 'filmed'].includes(j.kind));
+  // A film that is made scene by scene is finished when its scenes are joined, and it is still one film when that happened twice on this day. The same goes for its scenes, and each of those has a yes.
+  const over = (...kinds) => jobs.filter((j) => j.state === 'done' && kinds.includes(j.kind));
+  const done = [...new Map(over('video', 'filmed', 'whole', 'joined').map((j) => [j.project ?? j.id, j])).values()];
+  const kept = over('scene').filter((j) => j.result?.scene);
+  const scenes = [...new Set(kept.map((j) => j.project))].map((id) => { const its = kept.filter((j) => j.project === id); return { n: new Set(its.map((j) => j.result.scene)).size, title: store.getProject(id ?? '')?.title ?? its[0].title.replace(/^Scene \d+ of /, '') }; });
   const failed = jobs.filter((j) => j.state === 'failed');
   const stuck = jobs.flatMap((j) => (j.result?.stuck ?? []).map((n) => ({ n, title: j.title })));
   const newest = [...new Map(looks.map((l) => [l.project, l])).values()].filter((l) => l.percent !== null);
@@ -196,7 +200,8 @@ export function report(at = new Date()) {
   const differ = tests.filter((x) => x.mine && x.picked && x.mine !== x.picked);
   const good = fixes.filter((f) => ['fixed', 'better'].includes(f.outcome)).length;
   const lines = [
-    done.length ? `${many(done.length, 'video was', 'videos were')} finished: ${done.map((j) => `"${j.title}"`).join(', ')}.` : 'No video was finished.',
+    done.length ? `${many(done.length, 'video was', 'videos were')} finished: ${done.map((j) => `"${j.title}"`).join(', ')}.` : !scenes.length && 'No video was finished.',
+    ...scenes.map((f) => `You said yes to ${many(f.n, 'scene')} of "${f.title}".`),
     best && `The strongest one got ${Math.round(best.percent)} of 100${best.critical ? ', but it does not pass, because of a mistake that no points make up for' : ''}: "${best.title}".`,
     fixes.length && `${many(fixes.length, 'scene was', 'scenes were')} made again. ${fixes.length === 1 ? (good ? 'It got better.' : 'It did not get better, so the version from before stayed.') : good === fixes.length ? 'All of them got better.' : `${good} got better, and for the other${fixes.length - good === 1 ? '' : 's'} the version from before stayed.`}`,
     stuck.length && `${many(stuck.length, 'scene is', 'scenes are')} put aside for you: ${stuck.map((s) => `scene ${s.n} of "${s.title}"`).join(', ')}.`,

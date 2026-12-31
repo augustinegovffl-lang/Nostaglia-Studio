@@ -138,7 +138,7 @@ export function totals() {
   const all = entries();
   const sum = (key) => all.reduce((n, e) => n + (e[key] || 0), 0);
   const made = all.filter((e) => ['picture', 'clip'].includes(e.kind));
-  return { made: made.length, kept: made.filter((e) => e.verdict === 'kept').length, wrong: made.filter((e) => e.verdict === 'wrong').length, took: sum('took'), credits: sum('credits'), dollars: Math.round(sum('dollars') * 100) / 100 };
+  return { all: all.length, made: made.length, kept: made.filter((e) => e.verdict === 'kept').length, wrong: made.filter((e) => e.verdict === 'wrong').length, took: sum('took'), credits: sum('credits'), dollars: Math.round(sum('dollars') * 100) / 100 };
 }
 
 // How often the second pair of eyes was right, see src/eyes.js: { twice: { right, false, missed, clean }, look: … }. Whoever changes their mind

@@ -16,7 +16,7 @@ import { VERSIONS } from '../motion-test.js';
 import { say, stateOf } from '../review.js';
 import * as store from '../storage.js';
 import { TRIES } from '../tries.js';
-import { register, whyItWaits } from './engine.js';
+import { register, saidIn, whyItWaits } from './engine.js';
 import { projectOf } from './making.js';
 
 export const sceneOf = (me) => projectOf(me).scenes.find((s) => s.id === me.job.wants.scene) ?? (() => { throw me.final('This scene is not there any more.'); })();
@@ -92,7 +92,7 @@ register('along', { name: 'A scene of your film, filmed by the video AI', light:
 const BUSY = ['working', 'waiting', 'asking'];
 // How far the scenes of a film are with it: null as long as no way is chosen, otherwise { letter, why, scenes, open, busy, took }. jobs: the ones of this kind that
 // are not over yet. scenes: of each { scene, n, state, job, why }, where state is null as long as nothing is to be said about it, or 'open', 'film', 'drawn',
-// 'astray', or what its job does, and why is what this Mac has too little of when that job doesn't go on. open: the numbers of those that could be filmed now. took: how often somebody has taken a film so far, and how often the app's own
+// 'astray', or what its job does, and why is what this Mac has too little of when that job doesn't go on. said: what they have chosen already, 'film' or 'drawn', until that is written down. open: the numbers of those that could be filmed now. took: how often somebody has taken a film so far, and how often the app's own
 // drawing. why: why none of them can be filmed, in one sentence, when that is so.
 export function filming(project, jobs) {
   const way = stepsOf(project)?.movement;
@@ -104,7 +104,8 @@ export function filming(project, jobs) {
     const why = whyNotFilmed(project, scene);
     if (why && stateOf(project, scene).state === 'kept') whys.push(why);
     const state = job ? job.state : took === 'film' ? 'film' : why ? null : took && took !== 'again' ? took : 'open';
-    return { scene: scene.id, n: i + 1, state, job: job?.id ?? null, why: job && whyItWaits(job) };
+    const chosen = job && saidIn(job, 'film-ok');
+    return { scene: scene.id, n: i + 1, state, job: job?.id ?? null, why: job && !chosen ? whyItWaits(job) : null, ...(chosen && { said: chosen.pick === 'film' ? 'film' : 'drawn' }) };
   });
   const many = (what) => scenes.filter((s) => s.state === what).length;
   const open = scenes.filter((s) => ['open', 'paused', 'failed'].includes(s.state)).map((s) => s.n);

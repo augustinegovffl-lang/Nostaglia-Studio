@@ -1,6 +1,7 @@
 // Where the film that somebody has a direction for stands right now, in one sentence, with the one button that goes on with it, see public/going-part.js. Whoever
 // opens the app sees that on its first page, and never has to know which window comes next. It is read off what is there, like everything in directed.js, so it
 // can't say anything else than the place that the button leads to.
+import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
 import { stepsOf } from '../composite/steps.js';
 import { describeMotionTest } from '../motion-test.js';
@@ -22,9 +23,9 @@ function beforeScenes({ opening, asks, test }) {
   return { says: 'You said yes to the opening picture. Next is the short test: the first 16 seconds, the way your film will play. It costs nothing.', button: 'Go to the short test', to: 'test' };
 }
 // film: see describeFilm() in directed.js. asks: what is shown beside their own pictures and waits for a yes. ready: whether the scenes can be made. finished: when
-// the film was joined, or null.   Gives { says, button, to, scene, busy }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
+// the film was joined, or null.   Gives { says, button, to, scene, busy, watch }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
 // scenes that were made before the app drew something better made once more, see makeBetter() in directed.js. scene: the one
-// that is opened in the film. busy: nobody has to do anything, it is only shown.
+// that is opened in the film. busy: nobody has to do anything, it is only shown. watch: the finished film is to be seen.
 export function whereItStands({ film, asks = [], ready, opening, test, finished = null }) {
   if (!ready) return beforeScenes({ opening, asks, test });
   const { scenes, next, comes, voice, films, whole, joins } = film;
@@ -45,7 +46,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   if (films?.busy) return { says: 'The video AI films it now.', button: 'Show me', to: 'pilot', busy: true };
   if (BUSY.includes(joins?.state)) return { says: 'Every scene has your yes, and they are joined to one film now.', button: 'Show me', to: 'pilot', busy: true };
   if (joins) return { says: 'Every scene has your yes. Joining them to one film has stopped.', button: 'Look at it', to: 'pilot' };
-  if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film' } : null;
+  if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film', watch: true } : null;
   if (comes) return { says: `You said yes to scene ${comes.n - 1}. The next one is "${comes.name}".`, button: 'Go on with it', to: 'film' };
   if (next?.does === 'look') return { says: `${called(scenes[next.n - 1])} is made. Look at it beside your originals, and say whether it is right.`, button: 'Go on with it', to: 'film', scene: next.scene };
   if (next?.does === 'make') {
@@ -56,15 +57,19 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   return next ? { says: `Every scene has your yes. ${THEN[next.does]}`, button: 'Go on', to: 'pilot' } : { says: 'It waits for you.', button: 'Open it', to: 'film' };
 }
 
-// { project, title, picture, says, button, to, scene, busy } for the first page, or null when there is nothing to go on with. picture: its opening
+// { project, title, picture, says, button, to, scene, busy, watch } for the first page, or null when there is nothing to go on with. picture: its opening
 // picture, as soon as it was shown.
 export function goingOn() {
   answeredElsewhere();
   const project = theFilm();
-  const { opening, ready } = (project && stepsOf(project)) ?? {};
-  if (!project || ready === undefined) return null;
-  const joined = (project.exports ?? []).find((x) => x.film && !x.preview);
-  const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt });
-  const file = project.approval?.looks?.[project.scenes[0].id]?.pictures?.[0]?.file;
-  return step && { project: project.id, title: project.title, picture: file ? `/files/${project.id}/media/${file}` : null, ...step };
+  if (!project) return null;
+  const picture = project.approval?.looks?.[project.scenes[0]?.id]?.pictures?.[0]?.file;
+  const film = { project: project.id, title: project.title, picture: picture ? `/files/${project.id}/media/${picture}` : null };
+  return anyway('Where the film stands', () => {
+    const { opening, ready } = stepsOf(project) ?? {};
+    if (ready === undefined) return null;
+    const joined = (project.exports ?? []).find((x) => x.film && !x.preview);
+    const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt });
+    return step && { ...film, ...step };
+  }, { ...film, says: 'Everything that you have made is there. Open it to go on.', button: 'Open your film', to: 'film' });
 }

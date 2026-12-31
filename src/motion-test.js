@@ -95,7 +95,7 @@ export const testDir = () => path.join(store.dataDir(), 'motion-test');
 const at = (file) => path.join(testDir(), file);
 const FILE = () => at('roadside.json');
 const GARDEN = () => at('test.json'); // the test before this one, in a garden. What was filmed there can still be seen.
-const load = () => store.readJson(FILE(), { versions: {} });
+const load = () => ({ versions: {}, ...store.readJson(FILE(), {}) });
 const change = (edit) => { const t = load(); edit(t); store.writeJson(FILE(), t); return t; };
 const has = (file) => !!file && fs.existsSync(at(file));
 let active = null; // { id, step } while it is made
