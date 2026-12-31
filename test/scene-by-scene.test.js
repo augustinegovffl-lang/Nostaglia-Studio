@@ -72,8 +72,9 @@ test('Without a film nothing is begun, and somebody can allow other videos again
 });
 
 // Three scenes of one film: the viewer stands there and sees somebody, the engine starts and they look to the side once, and the old cart drives off.
+let who; // their files in the library
 async function filmOf() {
-  const who = await add('wren', 'can', 'hill', 'betsy');
+  who ??= await add('wren', 'can', 'hill', 'betsy');
   const made = await ok('POST', '/api/composites', { title: 'Wren waits', uses: [{ profile: who.wren }, { profile: who.can }, { profile: who.betsy }], background: { profile: who.hill }, seconds: 2 });
   const project = getProject(made.id);
   const c = project.scenes[0].composite;
