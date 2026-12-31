@@ -109,6 +109,8 @@ export function wishOf(project) {
 }
 // Whether somebody has said yes to the scene of this job already, or chosen one of its two versions. It is only written down when the app has finished what it is at work on, and nothing is made again for it.
 export const saidYes = (job) => !!(job.kind === 'scene' ? saidIn(job, 'scene-ok') : job.kind === 'along' ? saidIn(job, 'film-ok') : null);
+// Whether a voice has said their lines, and they still have to listen to them, for the page of the film.
+export const linesWait = (project) => !!project.direction && jobsOf(project.id, "'lines'").some((job) => job.state === 'asking');
 // The scene whose question stands in the window of the Autopilot right now, for the page of the film: its id, or null.
 export const askingOf = (project) => (project.direction ? jobsOf(project.id, "'scene'") : []).find((j) => j.state === 'asking' && j.step === 'scene-ok')?.wants.scene ?? null;
 // Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.
@@ -428,6 +430,7 @@ export async function makeNext({ scene = null, film = null, join = false, voice 
     return next?.does === 'join' ? begin(project, next) : null;
   }
   const next = scene ? { scene, n: numberOf(project, scene), does: 'make' } : join && (now.next?.does === 'film' || now.sounds) ? { scene: null, n: null, does: 'join' } : now.next;
+  if (!next && (now.voice?.job || now.joins)) return null; // that waits for them already or is at work, and the window that opens now shows it
   if (!next) throw fail(now.scenes.some((s) => s.state !== 'kept') ? 'A scene waits for you already.' : now.films?.busy ? 'The video AI is still at work on a scene, or a scene waits for your choice.' : now.ends ? 'Every scene has your yes, and the film is joined.' : soFar(now.comes), 409);
   return THEIRS.includes(next.does) ? null : begin(project, next);
 }
