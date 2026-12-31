@@ -422,6 +422,8 @@ Paste this into Terminal once. It puts a Nostalgia Studio icon on the Desktop, a
 
 To install another branch, add `_ branch-name` after the closing quote. Videos are kept in `~/NostalgiaLocal/app-data` and survive updates.
 
+**Update** at the top of the page gets the newest version without the Terminal. It asks GitHub only after that press, compares every file with the one that is here, and fetches only those that differ. The new version is started once beside the old one, with an empty data folder. Only when it answers do the two folders change places, while the app is closed for a few seconds. When it doesn't open in its place, the version from before comes back (`src/update.js`, `scripts/swap-app.mjs`). The branch it asks for stands in `src/update.js`. Voices and tools that are missing on a Mac only come with the line for the Terminal.
+
 The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missing:
 
 | Tool | Used for |
@@ -728,6 +730,7 @@ test/                node:test tests
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |
 | POST | `/api/projects/:id/export` | Silent test video with coloured cards |
 | POST | `/api/quit` | Close the app |
+| GET / POST | `/api/update` | The newest version of the app itself: `{ what: "look" }`, then `get`, then `change`, which closes it for a moment. `read` when somebody has seen how it ended |
 | GET | `/api/projects/:id/estimate` | Paid-generation estimate |
 | GET | `/api/budget` | Cap, spent, reserved, remaining, approvals |
 | POST | `/api/projects/:id/approvals` | Request approval for the current estimate |

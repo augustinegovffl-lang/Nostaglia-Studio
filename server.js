@@ -80,6 +80,7 @@ import { motionVideo } from './src/motions.js';
 import { shownIn } from './src/motion-test.js';
 import { reportName, reportPage } from './src/mactest/report.js';
 import { heardVerdict } from './src/autopilot/feedback.js';
+import { changeNow, describeUpdate, getUpdate, lookForUpdate, readUpdate } from './src/update.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -390,6 +391,13 @@ async function handle(req, res) {
     if (a === 'quit' && m === 'POST') {
       send(res, 200, { ok: true });
       return shutDown();
+    }
+    // The newest version of the app itself, see src/update.js.
+    if (a === 'update' && m === 'GET') return send(res, 200, describeUpdate());
+    if (a === 'update' && m === 'POST') {
+      const { what } = await readBody(req);
+      if (what === 'read') readUpdate();
+      return send(res, 200, what === 'look' ? await lookForUpdate() : what === 'get' ? getUpdate() : what === 'change' ? changeNow(req.socket.localPort) : describeUpdate());
     }
 
     // The open page draws the 3D shots, see src/draw.js.
