@@ -113,8 +113,15 @@ test('Where somebody looks on their way: down once, or ahead all the time, at th
   assert.deepEqual(differences(film, ahead.p), ['the movement']);
   // Somebody has chosen before that they never look down. Then that is the scene as it is, and the other one is the change.
   const [now, down] = versionsOf('gaze', ahead.p);
-  assert.deepEqual([now.label, now.change, down.label], ['You keep looking ahead', {}, 'You look down on the way']);
-  assert.deepEqual(youOf(down.p), youOf(film));
+  assert.deepEqual([now.label, now.change, down.label], ['You keep looking ahead', {}, 'You look down for a moment']);
+  const below = (p) => { const [from, to] = youOf(p).looks.filter((l, i, all) => l.down < -40 || all[i - 1]?.down < -40).map((l) => l.at); return to - from; };
+  near(below(down.p), 0.8, 0.01, 'the eyes are up again after a moment');
+  assert.ok(below(film) > 1.4, `${below(film)}: as long as usual, when nobody has said how long`);
+  assert.deepEqual([youOf(down.p).walks, differences(ahead.p, down.p)], [youOf(film).walks, ['the movement']]);
+  // Down for a moment already, as with the can in the hand on the way to the one who needs it: then the eyes are not up as it is.
+  const [moment, up] = versionsOf('gaze', down.p);
+  assert.deepEqual([moment.label, moment.change, up.label], ['You look down on the way', {}, 'You keep looking ahead']);
+  assert.deepEqual(youOf(up.p), youOf(ahead.p));
   assert.equal(whyNotVary('gaze', filmOf({ does: [{ what: 'walk', thing: 't1', near: 1.8 }] })), 'The way is so short that you look at where you go all the time.');
   assert.equal(whyNotVary('gaze', filmOf({ does: [{ what: 'wait', seconds: 3 }] })), 'Nobody walks here.');
 });

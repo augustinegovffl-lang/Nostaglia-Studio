@@ -48,8 +48,10 @@ const planFor = (project, composite) => planOf(project, cleanScene(composite));
 const walksOf = (project, composite) => planFor(project, composite).you.walks.filter((w) => !w.back && w.face === undefined);
 const waysIn = (project) => byMyself(project).flatMap((c) => walksOf(project, c));
 // On a longer way they look down once, at their own feet or at what they carry. Whether a way is that long only the plan says, so both are planned.
+// long: for how many seconds, true for as long as usual, or false when the eyes stay up, see glance in public/composite/you.js.
 const GOES = new Set(['walk', 'take', 'give', 'pour', 'put', 'touch']);
-const looksDown = (on) => (you) => { for (const a of you.does) if (GOES.has(a.what)) { if (on) delete a.glance; else a.glance = false; } };
+const A_MOMENT = 0.8; // seconds: enough to see the own feet, and nobody feels that they only see the ground
+const looksDown = (long) => (you) => { for (const a of you.does) if (GOES.has(a.what)) { if (long === true) delete a.glance; else a.glance = long; } };
 function looksIn(project, c, edit = () => {}) { const you = structuredClone(c.you); edit(you); return JSON.stringify(planFor(project, { ...c, you }).you.looks); }
 const withGaze = (project) => byMyself(project).filter((c) => looksIn(project, c, looksDown(true)) !== looksIn(project, c, looksDown(false)));
 // The steps of a certain kind that really happen, because what can't happen is left out of the plan.
@@ -165,9 +167,10 @@ export const VARIABLES = {
     choices: (project) => {
       const [c] = withGaze(project);
       if (!c) return [];
-      const down = looksIn(project, c) === looksIn(project, c, looksDown(true));
-      const both = [{ label: 'You look down on the way', change: { gaze: true } }, { label: 'You keep looking ahead', change: { gaze: false } }];
-      return (down ? both : both.reverse()).map((v, i) => (i ? v : { ...AS_IT_IS, label: v.label }));
+      const up = looksIn(project, c) === looksIn(project, c, looksDown(false));
+      return up
+        ? [{ ...AS_IT_IS, label: 'You keep looking ahead' }, { label: 'You look down for a moment', change: { gaze: A_MOMENT } }]
+        : [{ ...AS_IT_IS, label: 'You look down on the way' }, { label: 'You keep looking ahead', change: { gaze: false } }];
     },
   },
   glance: {

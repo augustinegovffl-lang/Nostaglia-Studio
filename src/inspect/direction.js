@@ -449,12 +449,15 @@ function seenIn(project, direction, e, findings) {
     const [many, left] = ['count', 'left'].map((k) => e.shown.reduce((n, s) => n + (s[k] ?? 0), 0));
     answer('shown', wrong, `${many.toLocaleString('en')} pictures of the film were laid next to your scenes, one by one. All of them are there, at their moment, and their colours differ by ${once(Math.max(...e.shown.map((s) => s.usual)))} of 255, which nobody sees.${left ? ` Only the ${left} pictures were left out in which one scene goes over softly into the next.` : ''}`);
   } else answers.shown = { state: 'open', items: [], how: e.own ? 'This film was checked before the app could tell. Check it once more.' : 'The app can only tell that for films out of your own files. Look at it from the beginning to the end.', by: 'film' };
-  // The words that can be heard, and how long nobody speaks.
-  if (e.words) {
-    const spoken = e.words.reduce((n, w) => n + (w.end - w.start), 0);
-    const rests = e.words.map((w, i) => ({ from: i ? e.words[i - 1].end : 0, to: w.start })).concat(e.words.length ? [{ from: e.words.at(-1).end, to: total }] : []);
-    const longest = rests.slice(1, -1).reduce((n, r) => Math.max(n, r.to - r.from), 0);
-    if (e.words.length) answer('silence', [...(spoken > total * rules.talks ? [{ text: `Somebody speaks ${Math.round((spoken / total) * 100)} of 100 seconds.`, scene: null, n: null, at: null }] : []), ...(longest < rules.rest ? [{ text: 'There is no real pause between the lines.', scene: null, n: null, at: null }] : [])], `You speak for ${once(spoken)} of ${once(total)} seconds, and the longest silence between two lines takes ${once(longest)}.`);
+  // How long nobody speaks. The app has laid every line there itself, so it knows when each of them begins and ends. In a film that doesn't say so, it goes by
+  // the words that were heard. One line alone has no silence between two of them.
+  const said = e.spoken ?? (e.words ?? []).map((w) => [w.start, w.end]);
+  if (said.length) {
+    const talks = said.reduce((n, [from, to]) => n + to - from, 0);
+    const longest = Math.max(0, ...said.slice(1).map(([from], i) => from - said[i][1]));
+    const none = said.length > 1 && longest < rules.rest;
+    answer('silence', [...(talks > total * rules.talks ? [{ text: `Somebody speaks ${Math.round((talks / total) * 100)} of 100 seconds.`, scene: null, n: null, at: null }] : []), ...(none ? [{ text: 'There is no real pause between the lines.', scene: null, n: null, at: null }] : [])],
+      `You speak for ${once(talks)} of ${once(total)} seconds${said.length > 1 ? `, and the longest silence between two lines takes ${once(longest)}` : ''}.`);
   }
   // Every sound that was laid under the scenes, looked for in the film.
   if (e.sounds) for (const [id, a] of Object.entries(soundsHeard(e.sounds, (t, text) => (t === null ? { text, scene: null, n: null, at: null } : at(t, text)), (n) => e.scenes.find((x) => x.n === n)?.line))) answers[id] = { ...a, by: 'film' };
@@ -487,7 +490,7 @@ export function checkDirection(project, report = null) {
   return { id: direction.id, name, rules: Object.entries(rules).map(([id, text]) => {
     // What is wrong in the scenes is wrong, also when the film was made before that.
     const [a, b] = [now[id], then[id]];
-    const best = a?.state === 'found' ? a : b?.state === 'found' ? b : [b, a].find((x) => x?.state === 'fine') ?? b ?? a ?? { state: 'open', items: [], how: 'It can be told once the film is made.', by: 'film' };
+    const best = a?.state === 'found' ? a : b?.state === 'found' ? b : [b, a].find((x) => x?.state === 'fine') ?? b ?? a ?? { state: 'open', items: [], how: report ? 'The app could not tell that from the finished film. Watch it with this in mind.' : 'It can be told once the film is made.', by: 'film' };
     return { id, name: text, how: null, ...best };
   }) };
 }
