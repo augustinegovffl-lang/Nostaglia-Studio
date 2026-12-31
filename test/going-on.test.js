@@ -99,9 +99,27 @@ test('Whoever opens the app finds their film there, and its button is the only b
   // With a yes to that one the scenes begin, and the button opens the one that is next.
   choice({ id: 'd', way: 'manual' });
   await comes('Next is scene 1, "The opening".');
+  // Beside another app the window is only half as wide as the screen. Their film is in sight there too, and the list of all their videos behind one button.
+  await page.size(746, 800);
+  const list = await page.run(async () => {
+    const [videos, more] = ['#project-list', '#list-open'].map((x) => document.querySelector(x));
+    const button = document.querySelector('#going button').getBoundingClientRect();
+    const all = [button.top > 0 && button.bottom < 400, videos.checkVisibility()];
+    for (let i = 0; i < 2; i += 1) { more.click(); all.push([videos.checkVisibility(), more.getAttribute('aria-expanded')]); }
+    more.click();
+    return [...all, document.documentElement.scrollWidth <= innerWidth];
+  });
+  assert.deepEqual(list, [true, false, [true, 'true'], [false, 'false'], true]);
   await page.run(async () => { await press('Go on with it', { inside: '#going' }); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.deepEqual([(await seen()).strip, (await seen()).bright], [null, ['Make this scene']], 'and there is only one bright button again');
   assert.equal(await page.run(() => document.querySelector('#title').value), 'A can for Betsy');
+  const beside = await page.run(async () => {
+    await until(() => !document.body.innerText.includes('Opening the scene'));
+    const at = ['.composer-screen', '.composer-lines', '.composer-makes .primary'].map((x) => document.querySelector(x).getBoundingClientRect());
+    return [document.querySelector('#project-list').checkVisibility(), at.map((r) => r.top >= 0 && r.bottom <= innerHeight), at[0].right < at[1].left, document.documentElement.scrollWidth <= innerWidth];
+  });
+  assert.deepEqual(beside, [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  await page.size(1280, 1260);
   assert.equal(await page.run(async () => { await until(() => !document.body.innerText.includes('Opening the scene')); const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), true, 'which can be seen without scrolling');
   // Whoever presses it reads in its place that something is happening, because how far it is stands on top of the page.
   const inPlace = () => page.run(() => document.querySelector('.composer-makes').innerText.replace(/\s+/g, ' '));
@@ -160,6 +178,16 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.deepEqual([seen.played, seen.signs], [3, [true, false, true]], 'gone while it plays, and there again when it is over');
   assert.deepEqual([seen.ways, seen.shows], [['Only this scene', 'Your film up to here, 10 seconds'], [['none.mp4', true, false], ['up-to-here.mp4', false, true], ['none.mp4', true, false]]]);
   assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
+  // In a window that stands beside another app it is smaller, but still beside the question.
+  await page.size(746, 800);
+  const beside = await page.run(() => {
+    document.querySelector('#pilot').style.height = '';
+    const [film, says, keep, body] = ['.side-result > video', '.side-left > h2', '.side-left .primary', '.pilot-body'].map((x) => document.querySelector(`#pilot ${x}`).getBoundingClientRect());
+    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200];
+  });
+  assert.deepEqual(beside, [true, [true, true, true], 0.56, true]);
+  await page.size(1280, 1260);
+  await page.run(() => { document.querySelector('#pilot').style.height = '632px'; });
   // Something is wrong with it: there is what the app can change by itself, and one press sends that. The box is for everything else.
   const wrong = await page.run(async () => {
     const [answers, sent] = [globalThis.fetch, []];

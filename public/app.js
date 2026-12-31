@@ -95,11 +95,18 @@ async function loadProjects() {
   }))));
 }
 
+// In a narrow window the list waits behind one button, so that it doesn't push down what somebody is working on.
+const openList = (open) => { $('.sidebar').classList.toggle('open', open); $('#list-open').setAttribute('aria-expanded', String(open)); };
+$('#list-open').addEventListener('click', () => openList(!$('.sidebar').classList.contains('open')));
+
 async function openProject(id) {
   await flushSave();
+  const other = project?.id !== id;
   project = await api(`/api/projects/${id}`);
   location.hash = id;
+  openList(false);
   render();
+  if (other) scrollTo(0, 0); // whoever comes from further down on another page sees where this one begins
   await loadProjects();
 }
 
@@ -107,6 +114,7 @@ $('#new').addEventListener('click', safely(async () => {
   await flushSave();
   project = null;
   history.replaceState(null, '', '/');
+  openList(false);
   render();
   await loadProjects();
   $('#idea').focus();

@@ -228,8 +228,16 @@ video, .media img, .blank { display: block; width: 100%; aspect-ratio: 9 / 16; o
 audio { height: 34px; max-width: 230px; }
 .goodbye { padding: 4rem 1rem; text-align: center; font-size: 1.1rem; }
 
+/* A window beside another app is only half as wide as the screen. What somebody works on is in sight there, and the list of their videos behind one button. */
+#list-open { display: none; }
+.sidebar > .wide + .wide { margin-top: 0.5rem; }
 @media (max-width: 860px) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .sidebar { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .sidebar > .wide, .sidebar > .wide + .wide { flex: 1 1 auto; width: auto; margin: 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  .sidebar > #list-open { display: inline-block; }
+  .sidebar > :is(.queue, .project-list) { flex: 1 0 100%; margin-top: 0.2rem; }
+  .sidebar:not(.open) > .project-list { display: none; }
 }
 @media (max-width: 560px) {
   .kinds { grid-template-columns: minmax(0, 1fr); }
@@ -775,7 +783,6 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 .examples .link { width: auto; padding: 0.1rem 0; }
 
 /* The library of somebody's own files, and scenes that are put together from them. */
-#meet-open, #animate, #shelf-open { margin-top: 0.5rem; }
 .see-through { background-color: #8b8b90; background-image: linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%), linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
 dialog#shelf { width: min(1240px, 96vw); height: min(920px, 94vh); max-height: none; flex-direction: column; gap: 0.6rem; padding: 0; overflow: hidden; }
 dialog#shelf[open] { display: flex; }
@@ -1002,6 +1009,15 @@ dialog.card.brush p { margin: 0; }
 @media (max-width: 760px) {
   .shelf-body { display: block; overflow: auto; }
   .shelf-side { border: 0; border-top: 1px solid var(--line); }
+}
+/* Beside another app the picture of a scene is smaller, but it still stands next to the words and the next step. */
+@media (max-width: 860px) {
+  .composer { grid-template-columns: minmax(230px, 38%) minmax(0, 1fr); gap: 1rem; }
+  .composer-screen { min-width: 0; }
+  .composer-time { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .composer-time .clock { grid-column: 1 / -1; order: 1; text-align: center; }
+}
+@media (max-width: 620px) {
   .composer { grid-template-columns: minmax(0, 1fr); }
   .composer-left { position: static; }
 }
@@ -1179,7 +1195,9 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .gets-left li { display: flex; align-items: center; gap: 0.6rem; }
 .gets-left img { width: 40px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--blank); }
 .wish-note { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
-@media (max-width: 900px) {
+/* Beside another app too, whoever is asked about something sees it next to the question. */
+@media (max-width: 900px) { .side-result > :is(img, video) { width: 210px; height: auto; min-height: 0; } }
+@media (max-width: 640px) {
   .side-by-side, .side-by-side.without { grid-template-columns: minmax(0, 1fr); }
-  .side-result > :is(img, video) { height: auto; width: min(100%, 340px); }
+  .side-result > :is(img, video) { width: min(100%, 340px); }
 }

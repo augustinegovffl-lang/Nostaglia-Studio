@@ -8,8 +8,9 @@ import path from 'node:path';
 export const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 export const noPage = !BROWSER && 'there is no browser here that could open the page';
 
-// Gives { go, run, paint, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
+// Gives { go, run, paint, size, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
 // use press() and until() from below, and import() takes the modules of the page. paint(points): a stroke with the mouse, along points of the window.
+// size(width, height): a window of that size from now on.
 export async function openPage(url) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-page-'));
   const child = spawn(BROWSER, ['--headless=new', '--no-sandbox', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
@@ -47,8 +48,9 @@ export async function openPage(url) {
     await mouse('mouseReleased', points.at(-1));
   }
   await go(url);
+  const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   return {
-    go, run, paint,
+    go, run, paint, size,
     async close() {
       const over = child.exitCode === null && child.signalCode === null ? new Promise((r) => { child.once('exit', r); }) : null;
       await send('Browser.close').catch(() => {});
