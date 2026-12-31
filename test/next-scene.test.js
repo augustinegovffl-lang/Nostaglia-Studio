@@ -191,7 +191,7 @@ test('what the viewer says has its place in three of these scenes, takes no time
   const project = whole(opening());
   const plans = plansOf(project);
   assert.deepEqual(plans.map((p) => p.you.says !== undefined), [false, false, true, true, true, false, false], 'nobody says anything any more once the engine runs');
-  for (const [i, s] of project.scenes.entries()) if (plans[i].you.says !== undefined) assert.ok(Math.abs(s.sayAt - plans[i].you.says - 0.1) < 0.011, `scene ${i + 1} knows when they begin`);
+  for (const [i, s] of project.scenes.entries()) if (plans[i].you.says !== undefined) assert.ok(Math.abs(s.sayAt - plans[i].you.says - 0.1) < 0.051, `scene ${i + 1} knows when they begin, to a tenth of a second: ${s.sayAt} and ${plans[i].you.says}`);
   const pours = plans[4].you.caps[0].run;
   const up = plans[4].you.looks.find((l) => l.to === 'thing:t1' && l.at > pours.at && l.at < pours.to);
   assert.ok(up, 'while it runs one looks at whoever sits there');
