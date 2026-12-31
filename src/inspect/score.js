@@ -38,7 +38,7 @@ const CRITERIA = [
   ['story', 'clear', 4, 'It can be followed', (e, f, story) => (story?.listener ? judged('story', 1 - story.listener.missing.length / story.listener.of, 0.6, story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.') : null)],
   ['story', 'ending', 2, 'It ends well', (e, f, story) => (story?.ending ? judged('ending', story.ending.yes ? 1 : 0, 0.4, `Gemma says: ${story.ending.why}.`) : null)],
   ['story', 'script', 2, 'It is built like a story', (e) => byRules(e, 'story', 'The lines follow from each other, and the end uses what was there before. Whether it is a good story, words alone can\'t show.')],
-  ['story', 'plan', 1, 'Everything in it fits together', (e, f) => clean(f.owner, 0.5, 'Nothing changes hands without a reason in the plan.')],
+  ['story', 'plan', 1, 'Everything in it fits together', (e, f) => clean(f.owner, 0.5, e.held ? f.owner.how : 'Nothing changes hands without a reason in the plan.')],
   ['story', 'person', 3, 'You like the story', (e) => said(e, 'story')],
   ['animation', 'alive', 4, 'Things really move', (e, f, story, r) => (f.zoom.state === 'open' ? null : { share: share(1 - Math.max(0, f.zoom.share - r.still) * 1.4), sure: 0.95, why: f.zoom.share ? `${Math.round(f.zoom.share * 100)} of 100 seconds are a still picture that is only zoomed.` : 'No part of it is only a still picture.' })],
   ['animation', 'smooth', 3, 'It moves smoothly', (e, f) => clean(f.frozen, 0.9, 'It never stands still and does not stutter.')],

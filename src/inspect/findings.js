@@ -17,6 +17,7 @@ import { readNumbers } from '../sight/index.js';
 import { bytesOf, hasTool, TOOLS } from '../sight/tools.js';
 import { cutList } from '../story/index.js';
 import { CHECKS, judgedSure, MEASURED, SEEN_AS, sureOf } from './catalogue.js';
+import { sayHeld } from './held.js';
 import { rulesFor } from './rules.js';
 import { measuredIn } from './stage.js';
 
@@ -68,6 +69,9 @@ const found = (items, sure) => ({ state: 'found', sure, items });
 const fine = (sure, how = null) => ({ state: 'fine', sure, items: [], ...(how && { how }) });
 const open = (how) => ({ state: 'open', sure: null, items: [], how });
 const LOOK = 'Nothing on this Mac can tell this reliably, so it is for you to look at.';
+// Who has what in a film out of somebody's own files, see held.js.
+const holding = ({ all, lost, told }, item) => (lost.length ? (told ? open('Something in your hand is not the same where two scenes meet. Your direction names the scene.') : found(lost.map(({ at, text }) => item(at, text)), 0.9))
+  : all.length ? fine(0.9, sayHeld(all)) : open('Nobody takes anything in this video.'));
 
 // e: what gather.js gives, with { scenes, … } of what was planned, or without. story: what judge.js gives, or null.
 export function findingsIn(e, { story = null } = {}) {
@@ -122,7 +126,8 @@ export function findingsIn(e, { story = null } = {}) {
   }
 
   // ---------- The plan ----------
-  answers.owner = e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
+  answers.owner = e.held ? holding(e.held, item)
+    : e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
     : e.plan.length ? found(e.plan.map(({ text, n }) => { const s = scenes.find((x) => x.n === n); return { text, at: s ? round(s.from, 100) : null, ...(s && { scene: s.id, n }) }; }), 0.7) : fine(0.5, 'Only the plan was compared, not the picture.');
 
   // ---------- The picture ----------

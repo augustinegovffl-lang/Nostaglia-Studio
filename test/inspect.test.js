@@ -567,3 +567,17 @@ test('a voice that only says a few words is told from an engine that hums all th
   assert.ok(voice.voiced > 3 && voice.voiced < 7, `only the words are the voice, ${JSON.stringify(voice)}`);
   assert.ok(heardAt(null).voiced > 20, 'where nobody knows the words, everything with a tone counts');
 });
+
+test('In a film out of own files the plan of its scenes says who has what, and one mistake is told once', () => {
+  const owner = (held) => findingsIn(video({ own: true, plan: null, held: { all: [], lost: [], told: false, ...held } })).owner;
+  const can = { name: 'Fuel can', hand: 'right', from: 4.1, to: null, then: null };
+  const lost = [{ n: 3, at: 6, text: 'The Fuel can is no longer in your right hand when scene 3 begins.' }];
+  assert.deepEqual([owner({ all: [can] }).state, owner({ all: [can] }).how], ['fine', 'Your right hand takes the Fuel can at 4.1 seconds, and has it until the end.']);
+  assert.match(owner({ all: [{ ...can, to: 7.5, then: 'give' }] }).how, /, and gives it away at 7\.5\.$/);
+  assert.deepEqual([owner({}).state, owner({}).how], ['open', 'Nobody takes anything in this video.'], 'what was not in it gets no points');
+  assert.deepEqual([owner({ all: [can], lost }).state, owner({ all: [can], lost }).items.map((i) => [i.n, i.at])], ['found', [[3, 6]]]);
+  assert.equal(owner({ all: [can], lost, told: true }).state, 'open', 'the direction of the film names it already');
+  const e = video({ own: true, plan: null, held: { all: [can], lost: [], told: true } });
+  const plan = scoreOf(e, findingsIn(e, { story: STORY }), { story: STORY }).parts.find((p) => p.id === 'story').criteria.find((c) => c.id === 'plan');
+  assert.deepEqual([plan.points, plan.why], [plan.of, 'Your right hand takes the Fuel can at 4.1 seconds, and has it until the end.']);
+});

@@ -75,7 +75,7 @@ function ownMeasured(e, item) {
     ...(bad.walking ? [answer('walking')] : []), ...(bad.frozen ? [answer('frozen')] : []),
     ...['face', 'clothes', 'morph', 'proportions', 'hands', 'fingers', 'limbs'].map((id) => (bad[id] ? answer(id) : built(id, SAME))),
     built('twice', 'Everybody is there as often as you put them there.'), built('stranger', 'Nobody is in it whom you did not put there.'),
-    built('place', 'The background is one file of yours.'),
+    built('place', 'The place is shown as it was painted, and nothing in it is made anew from one picture to the next.'),
   ]);
 }
 
