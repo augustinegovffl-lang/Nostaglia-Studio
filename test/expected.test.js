@@ -92,6 +92,7 @@ test('nobody knows who else is in a picture that somebody brought', () => {
   assert.deepEqual([like('Moss waves.'), like('Moss pats a dog.')], [{ first: null, most: 1 }, { first: null, most: 2 }], 'the words say how many there are at least');
   assert.deepEqual(['A dog runs into the picture.', 'Somebody comes in.', 'Moss joins a crowd.', 'Her friends appear.', 'Moss waves at another dog.'].map((m) => like(m)), Array(5).fill(null));
   assert.equal(like('Moss waves.', { still: true }), null, 'in the picture itself nothing is wrong');
+  assert.deepEqual([like('My hand opens the door.'), like('I walk over to Moss.'), like('Moss waves in it.')].map((x) => x?.own ?? false), [true, true, false], 'who sees it through their own eyes may have their hands in it');
   assert.equal(third.like, undefined, 'and the app paints this one, so its words say who is there');
   const none = scene('Two old photos.', { start: 'mine' });
   const own = { options: { kind: 'scenes' }, uses: [], scenes: [none], media: { [none.id]: { pictures: [], clips: [], base } } };
@@ -110,6 +111,9 @@ test('of a clip out of somebody\'s own scene the app knows who should be there, 
   assert.deepEqual([named(first), first.things, first.alone.name, first.alone.model.length], ['Moss', ['your Betsy'], 'Moss', 2], 'the lamp is there for too short a time to be looked for');
   assert.deepEqual(first.like, { first: `whole-${one.id}.png`, most: 1, began: 1, stay: [['Moss'], ['Moss'], ['Moss']], sees: [{ began: true, at: [true, true, false] }] });
   assert.deepEqual([second.like.most, second.like.began, second.like.stay, second.alone], [2, 1, [['Moss'], [], []], null], 'who goes away is not missed, and who comes may come');
+  p.media[one.id].knows.own = true;
+  assert.deepEqual(expectedIn(p, one).like, { ...first.like, own: true });
+  delete p.media[one.id].knows.own;
   // What the app itself puts in front of the movement when it makes the clip again changes nothing.
   const still = (motion) => { const was = one.motion; one.motion = motion; const is = [one, two].map((s) => !!knownOf(p, s)); one.motion = was; return is.join(); };
   for (const more of ['Exactly those who are there in the first moment stay in the picture until the last, each of them once.', 'Everybody keeps exactly the same face, colours and clothes as in the first moment.', 'The place and the light stay exactly the same from the first moment to the last.']) assert.equal(still(`${more} The character waves.`), 'true,true', more);
@@ -149,6 +153,14 @@ test('a clip is compared with the picture that it began with', () => {
   assert.deepEqual([hints(comes, [bot], [bot], [bot, man], [bot, man]), hints(comes, [bot], [bot, man, man], [bot, man, man], [bot]).length, hints(goes, [bot], [bot], [], []), hints(goes, [bot], [], [], [])], [[], 1, [], []]);
   assert.deepEqual(whoIsNew({ most: 0, began: 0 }, [], [man].map((b) => ({ ...b, kind: 'person' }))).map((w) => w.text), ['It sees one living being, and there should be nobody.']);
   assert.deepEqual(whoIsNew({ most: 2, began: 2, stay: ['Moss', 'Elias'] }, [{ kind: 'robot' }, { kind: 'person' }], [{ kind: 'robot' }]).map((w) => w.text), ['It sees one living being, and Moss and Elias should be there.']);
+  // In a film that is seen through the viewer's own eyes their hands and legs are in the picture, and that is somebody for it, also when it is asked again. These are its own words about
+  // pictures of the app, asked on 31 December 2026: it never named a head there, and of everybody else it did.
+  const [jacket, legs, hat, driver] = [being('man', { looks: 'brown jacket, pale skin, holding a red container' }), being('person', { looks: 'blue jeans, white shoes, and a green jacket' }), being('man', { looks: 'red beard, blue hat, green plaid shirt, blue jeans' }), being('driver', { looks: 'brown hair, striped orange shirt' })];
+  const [mine, nobody] = [{ ...known, own: true }, { most: 0, began: 0, stay: [[], [], []] }];
+  assert.deepEqual([hints(nobody, [], [jacket], [legs], [jacket, legs]).length, hints({ ...nobody, own: true }, [], [jacket], [legs], [jacket, legs])], [1, []], 'own hands are nobody else');
+  assert.deepEqual([hints({ ...nobody, own: true }, [], [hat], [hat, legs], [jacket, hat]).length, hints({ ...nobody, own: true }, [], [cat], [cat, legs], [cat])], [1, ['stranger: It sees somebody who is not in the scene: cat. later']], 'but somebody who comes is, and an animal');
+  assert.deepEqual([hints(mine, [driver], [driver, jacket], [driver], [legs, driver]), hints(mine, [driver, legs], [driver, driver], [driver, driver, jacket], [driver])], [[], ['twice: It sees two living beings, and there should be one. later']]);
+  assert.deepEqual([hints(known, [driver], [jacket], [legs], [jacket]), hints(mine, [driver], [jacket], [legs], [jacket])], [[], ['gone: It can\'t find Moss. later']], 'and they don\'t stand in for him when he is gone');
   // Of a picture that somebody brought nobody knows who is in it, only how many it sees.
   assert.deepEqual([hints({ most: 1 }, [dog, dog], [dog, dog], [dog, dog], [dog, dog]), hints({ most: 1 }, [dog], [dog, dog], [dog, dog], [dog]), hints({ most: 1 }, [dog], [], [], [])], [[], ['twice: It sees two living beings, and there should be one. later'], []]);
 

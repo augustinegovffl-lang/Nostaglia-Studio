@@ -34,6 +34,10 @@ const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0
 const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|arms?|sleeves?|fingers?|legs?|knees?|feet|foot|shoes?|unseen|none|nobody|nothing)\b/i;
 // Somebody on the wall: "man, dark hair, framed portrait".
 const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
+// What grows is no animal, whatever it is called: of dark grass the real Gemma says "an animal, green grass" now and then, and yes when it is asked for that one again.
+const GROWS = /^\W*(?:(?:tall|short|long|dry|wet|wild|thick|dark|light|bright|pale|deep|green|brown|yellow|golden|red|orange|and)\W+)*(?:grass(?:es)?|leaves|foliage|bush(?:es)?|branches|weeds|reeds|hay|wheat|straw|field|meadow|hill(?:side|s)?)\W*$/i;
+// What only somebody else has in a picture that is seen through the viewer's own eyes. Of themselves one sees hands, sleeves, legs and shoes, and never this.
+const HEAD = /\b(\w*hair(?:ed)?|redhead|blonde?|brunette|bald|\w*beard(?:ed)?|moustache|mustache|stubble|heads?|faces?|eyes?|eyebrows?|nose|mouth|ears?|hats?|caps?|hood(?:ed)?|helmet|beanie|bonnet|\w*glasses)\b/i;
 const NAMES = { person: ['person', 'people'], farm: ['farm animal', 'farm animals'], wild: ['wild animal', 'wild animals'], mouse: ['mouse', 'mice'], fish: ['fish', 'fish'], fox: ['fox', 'foxes'] };
 const called = (kind, n) => { const [one, more] = NAMES[kind] ?? [kind, `${kind}s`]; return n === 1 ? `one ${one}` : `${['no', 'one', 'two', 'three', 'four', 'five'][n] ?? n} ${more}`; };
 
@@ -61,7 +65,7 @@ export function readLiving(answer, sure = {}) {
   // An answer that was cut off still names the ones before the cut.
   const all = Array.isArray(whole) ? whole : objectsOf(`{"all": ${answer.slice(from)}`, 'all', 'none');
   return all.filter((b) => b && typeof b === 'object').map((b) => ({ who: small(b.who), looks: small(b.looks), where: small(b.where).toLowerCase(), size: small(b.size).toLowerCase() }))
-    .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
+    .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !GROWS.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
 }
 export const readYes = (answer) => (/^\W*yes\b/i.test(answer) ? true : /^\W*no\b/i.test(answer) ? false : null);
 // It says yes easily, so its word is only whatever is a little likelier. How much likelier yes was than no (more, a logarithm, see
@@ -90,9 +94,12 @@ export function whoIsWrong(people, seen) {
 // The same for a clip that began with a picture of somebody. Only what is different from that picture counts, because it was right: a robot that the model
 // takes for a thing, or somebody in the background of a photo, is so in both.
 //   most    how many living beings are in the clip at least, by the scene or by its words      began   how many of them can be seen in that picture
-//   stay    the names of those who were there and should still be there now                    first, seen   who it saw in the picture, and now
-export function whoIsNew({ most, began = null, stay = [] }, first, seen) {
-  if (first.length >= LISTED) return []; // there may be more than it names
+//   stay    the names of those who were there and should still be there now                    before, now   who it saw in the picture, and now
+//   own     the clip is seen through the viewer's own eyes. Their own hands and legs are somebody for it, "a man in a brown jacket", and it also says yes when it is asked for him
+//           again. But it never names a head then, and of everybody else it nearly always does.
+export function whoIsNew({ most, began = null, stay = [], own = false }, before, now) {
+  if (before.length >= LISTED) return []; // there may be more than it names
+  const [first, seen] = [before, now].map((all) => (own ? all.filter((b) => isAnimal(b) || HEAD.test(b.looks ?? '')) : all));
   const should = began === null ? Math.max(most, first.length) : most + Math.max(0, first.length - began);
   const say = (n) => `${['no', 'one', 'two', 'three', 'four', 'five'][n] ?? n} living being${n === 1 ? '' : 's'}`;
   if (seen.length > should) {
