@@ -15,8 +15,9 @@ const { dataDir, getProject, saveProject, writeJson } = await import('../src/sto
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
 
 // The first scene of a film: they stand there, an old cart is on the other side, and a can stands in the grass.
+let who;
 async function filmOf() {
-  const who = await add('can', 'hill', 'betsy');
+  who ??= await add('can', 'hill', 'betsy');
   const { id } = await ok('POST', '/api/composites', { title: 'Betsy stands there', uses: [{ profile: who.can }, { profile: who.betsy }], background: { profile: who.hill }, seconds: 2 });
   const project = getProject(id);
   const c = project.scenes[0].composite;
@@ -76,11 +77,19 @@ test('Every line of a film is written once, in one place, and each scene gets it
   // The app puts the next scene together while they are still writing. It is there on the page after that, with its words, and the next thing that is kept there doesn't throw it out.
   await ok('POST', `/api/projects/${id}/composite/scene`, { story: true });
   assert.deepEqual(says(), [['The opening', 'Oh. Is that really you over there?'], ['Walking over', 'It has been a while.']]);
+  // The answer to what is kept takes its time, and they don't wait for it: the page hears of the new scene only after they have written another line for it.
+  await page.run(async () => {
+    const real = globalThis.fetch;
+    const held = new Promise((r) => { globalThis.letThrough = () => { globalThis.fetch = real; r(); }; });
+    globalThis.fetch = async (...all) => { const answer = await real(...all); if (all[1]?.method === 'PUT') await held; return answer; };
+  });
   await write(0, 'Oh. Is that you?');
   await until(() => film().scenes[0].narration === 'Oh. Is that you?', 'it was never kept');
   assert.deepEqual(says(), [['The opening', 'Oh. Is that you?'], ['Walking over', 'It has been a while.']]);
   await write(1, 'It really has been a while.');
+  await page.run(async () => { letThrough(); });
   await until(() => film().scenes[1]?.narration === 'It really has been a while.', 'it never reached the scene that is there now');
+  assert.deepEqual(film().direction.words, { opening: 'Oh. Is that you?', walk: 'It really has been a while.' });
   assert.equal(await page.run(() => document.activeElement === document.querySelectorAll('.composer-lines textarea')[1]), true, 'whoever writes stays in their field');
 
   // All lines in one piece, out of a letter: each goes into its own field.
@@ -121,4 +130,27 @@ test('Every line of a film is written once, in one place, and each scene gets it
   await write(0, long);
   await until(() => film().scenes[0].narration === long, 'it was never kept');
   assert.deepEqual([film().scenes[0].composite, film().review[first]?.state, (await ok('GET', `/api/projects/${id}`)).shots[first].ready], [made, 'kept', true]);
+});
+
+test('A line that somebody writes for a scene while the app puts it together gets into it', async () => {
+  const id = await filmOf();
+  const says = () => getProject(id).scenes.map((s) => s.narration ?? '');
+  const long = () => getProject(id).scenes[1].composite.seconds;
+  const opening = getProject(id).scenes[0].id;
+  // What the page sends: the lines that were written on it, and which scenes it knows.
+  const keeps = (words, ...knows) => ok('PUT', `/api/projects/${id}`, { part: true, scenes: [opening, ...knows].map((one) => ({ id: one })), knows: [opening, ...knows], words });
+  await keeps({ walk: 'It has been', pour: 'I still know you.' });
+  await ok('POST', `/api/projects/${id}/composite/scene`, { story: true });
+  assert.deepEqual(says(), ['', 'It has been']);
+  const before = long();
+  await keeps({ walk: 'It has been a while.' });
+  assert.deepEqual([says(), getProject(id).direction.words], [['', 'It has been a while.'], { walk: 'It has been a while.', pour: 'I still know you.' }], 'and the other lines stay');
+  // Or it hears of the scene just after the line was written, and before it is kept. More words get more time.
+  const second = getProject(id).scenes[1].id;
+  await keeps({ walk: `It really has been a while.${' And I never came back to you, not even once.'.repeat(3)}` }, second);
+  assert.match(says()[1], /^It really has been a while\. And I never/);
+  assert.ok(long() > before + 1, `${long()} seconds, and ${before} before`);
+  // What is written in the scene itself stays as long as nobody writes another line for it.
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: opening }, { id: second, narration: 'Such a long time.' }], knows: [opening, second], words: {} });
+  assert.deepEqual(says(), ['', 'Such a long time.']);
 });

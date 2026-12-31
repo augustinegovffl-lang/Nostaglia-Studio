@@ -795,7 +795,7 @@ async function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   const { id, title, scenes, options, cast, lines, setup, direction } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction?.words } });
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction && newLines() } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -815,6 +815,16 @@ let stale = false; // the cards show something from before
 const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
 const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
 const partsOf = (...all) => new Set(all.flatMap(Object.keys));
+// The same for what the viewer says in a film: { key: text }, see write() in composer-page.js. Only the lines that were written here are sent, and what was written here
+// stays, whatever comes back meanwhile.
+let linesKnown = {};
+const knowLines = (words) => { linesKnown = { ...words }; };
+const newLines = () => Object.fromEntries(Object.entries(project.direction?.words ?? {}).filter(([key, text]) => text !== (linesKnown[key] ?? '')));
+function takeDirection(saved) {
+  const words = { ...saved.words, ...newLines() };
+  project.direction = { ...saved, ...(Object.keys(words).length && { words }) };
+  knowLines(saved.words);
+}
 function changesOf(scene) {
   const old = known.get(scene.id);
   if (!old) return scene;
@@ -847,7 +857,7 @@ function take(saved) {
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
-  if (saved.direction) project.direction = { ...saved.direction, ...(saveTimer && { words: project.direction?.words }) }; // what is just being written stays
+  if (saved.direction) takeDirection(saved.direction);
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
@@ -870,6 +880,7 @@ function render() {
     return showForm();
   }
   know(project.scenes);
+  knowLines(project.direction?.words);
   stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
@@ -1345,7 +1356,7 @@ $('#shelf').addEventListener('close', safely(async () => {
   await flushSave();
   takeAll(await api(base()));
 }));
-const takeAll = (saved) => { project = saved; know(project.scenes); composer.render(); refresh(); };
+const takeAll = (saved) => { project = saved; know(project.scenes); knowLines(project.direction?.words); composer.render(); refresh(); };
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,

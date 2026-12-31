@@ -17,5 +17,14 @@ export function putNext(project) {
   if (words) { added.narration = words; giveTime(project, added); }
   return added;
 }
-// What the page sends of them: { key: text }.
-export const cleanWords = (words) => Object.fromEntries(SPOKEN.filter((key) => typeof words?.[key] === 'string').map((key) => [key, words[key].slice(0, 600)]));
+// What the page sends of them: { key: text }. A line is never longer than the words of a scene can be, see sanitizeScenes() in src/storyboard.js.
+const LONGEST = 400;
+export const cleanWords = (words) => Object.fromEntries(SPOKEN.filter((key) => typeof words?.[key] === 'string').map((key) => [key, words[key].slice(0, LONGEST)]));
+// Lines that somebody has just written, only the new ones. Each belongs to the scene of its moment, also when that one was put together while they were still
+// writing and their page didn't know of it yet.
+export function takeWords(project, words) {
+  const fresh = cleanWords(words);
+  if (!Object.keys(fresh).length) return;
+  project.direction.words = { ...project.direction.words, ...fresh };
+  for (const { key, scene } of momentsToSpeak(project)) if (scene && fresh[key] !== undefined) scene.narration = fresh[key].trim();
+}

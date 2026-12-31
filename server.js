@@ -54,7 +54,7 @@ import { bringMore, isComposite } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether, leanCloser } from './src/composite/meeting.js';
 import { showThings } from './src/composite/things.js';
-import { cleanWords } from './src/composite/next.js';
+import { takeWords } from './src/composite/next.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { giveTime } from './src/composite/words.js';
@@ -586,6 +586,7 @@ async function handle(req, res) {
             // The next scene of a film may have been put together somewhere else in that time. The page doesn't know it yet (knows), so nobody has taken it away there.
             if (isComposite(project.options) && Array.isArray(body.knows)) for (const [i, s] of project.scenes.entries()) if (!body.knows.includes(s.id) && !sent.some((x) => x?.id === s.id)) sent.splice(i, 0, s);
             project.scenes = sanitizeScenes(sent);
+            if (body.words !== undefined && project.direction) takeWords(project, body.words);
             // The scene after one that has become longer or shorter may be there already.
             for (const [i, s] of project.scenes.entries()) {
               const was = before.get(s.id)?.composite;
@@ -606,7 +607,6 @@ async function handle(req, res) {
               else if (was && s.motion !== was.motion) byHand(project, s.id, 'clip');
             }
           }
-          if (body.words !== undefined && project.direction) project.direction.words = cleanWords(body.words); // for scenes that aren't there yet
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };

@@ -582,7 +582,7 @@ export function composerPage(box, hooks) {
   const plain = (v) => (Math.abs(v) < 0.005 ? 'As it is' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}`);
 
   // What the viewer does there, see composer-you.js.
-  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { class: 'own-words', rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project()).find((m) => m.scene === scene()) ?? { scene: scene() }, e.target.value) })]);
+  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { class: 'own-words', rows: 2, maxLength: 400, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project()).find((m) => m.scene === scene()) ?? { scene: scene() }, e.target.value) })]);
   const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, look: seeWith, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
@@ -1242,7 +1242,7 @@ export function composerPage(box, hooks) {
     lines.replaceChildren(el('details', { class: 'fold', open }, [
       el('summary', {}, [el('span', { textContent: 'What you say in your film' }), el('small', { textContent: inShort(written) })]),
       el('p', { class: 'hint', textContent: 'Write your words here once, and every scene gets its own. You can also paste all of them into the first field, each on its own line. They get their voice when every scene has your yes.' }),
-      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 600, value: lineOf(m), placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
+      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 400, value: lineOf(m), placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
     ]));
   }
   const inShort = (n) => (n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'Nothing yet');
