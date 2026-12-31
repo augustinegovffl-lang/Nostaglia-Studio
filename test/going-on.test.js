@@ -473,13 +473,13 @@ test('The page of a finished film leads to what the app has found in it, as soon
   t.after(() => page.close());
   const seen = await page.run(async () => {
     const real = globalThis.fetch;
-    const answers = [{ report: null, job: { state: 'working' } }, { report: { file: 'film.mp4', points: 37.04, of: 44 }, job: null }];
+    const answers = [{ report: null, job: { state: 'waiting', note: 'Only 16 GB are free. Make some room.' } }, { report: null, job: { state: 'working' } }, { report: { file: 'film.mp4', points: 37.04, of: 44 }, job: null }];
     globalThis.fetch = (url, ...more) => (/\/inspect$/.test(url) ? Promise.resolve(new Response(JSON.stringify(answers.length > 1 ? answers.shift() : answers[0]), { headers: { 'content-type': 'application/json' } })) : real(url, ...more));
     await until(() => document.querySelector('#project-list button'));
     await press('Only a can', { begins: true, inside: '#project-list' });
     const row = () => { const b = [...document.querySelectorAll('#film button')].find((x) => /the app/.test(x.textContent)); return b ? [b.textContent, b.nextSibling.textContent] : null; };
     const all = [];
-    for (const words of ['checking it right now', 'has checked']) { await until(() => row()?.[1].includes(words), words); all.push(row()); }
+    for (const words of ['Only 16 GB', 'checking it right now', 'has checked']) { await until(() => row()?.[1].includes(words), words); all.push(row()); }
     return all;
   });
   // Whoever presses "Watch your film" in the window of the Autopilot may stand anywhere on that page, and sees the film, not what stood there before.
@@ -489,7 +489,8 @@ test('The page of a finished film leads to what the app has found in it, as soon
       const answer = await real(url, ...more);
       if (!/\/api\/autopilot$/.test(url)) return answer;
       const film = { project, title: 'Only a can', name: 'Only a can', why: null, scenes: [], next: null, comes: null, whole: true, joins: null, ends: true, voice: null, films: null };
-      return new Response(JSON.stringify({ ...await answer.json(), film }), { headers: { 'content-type': 'application/json' } });
+      const jobs = [['a', 'waiting', 'Only 16 GB are free. Make some room.', 30], ['b', 'waiting', null, null], ['c', 'paused', 'You stopped it', 120]].map(([job, state, note, left]) => ({ id: job, title: job, kind: 'joined', state, note, left, steps: [] }));
+      return new Response(JSON.stringify({ ...await answer.json(), film, jobs }), { headers: { 'content-type': 'application/json' } });
     };
     let played = 0;
     HTMLMediaElement.prototype.play = () => { played += 1; return Promise.resolve(); };
@@ -498,13 +499,15 @@ test('The page of a finished film leads to what the app has found in it, as soon
     const before = film();
     document.querySelector('#pilot-open').click();
     await until(() => [...document.querySelectorAll('#pilot .pilot-film button')].some((b) => b.textContent === 'Watch your film'));
+    const line = [...document.querySelectorAll('#pilot .queued li .hint')].map((x) => x.textContent);
     await press('Watch your film', { inside: '#pilot' });
     await until(() => played);
     const now = film();
-    return { above: before < 0, top: now >= 0 && now < 24, played, open: document.querySelector('#pilot').open };
+    return { line, above: before < 0, top: now >= 0 && now < 24, played, open: document.querySelector('#pilot').open };
   }, id);
-  assert.deepEqual(watched, { above: true, top: true, played: 1, open: false }, 'the film lies at the top of the window, and it plays');
+  assert.deepEqual(watched, { line: ['Waits for its turn. Only 16 GB are free. Make some room. Less than a minute of work.', 'Waits for its turn', 'Paused: You stopped it. About 2 minutes of work.'], above: true, top: true, played: 1, open: false }, 'the film lies at the top of the window, and it plays');
   assert.deepEqual(seen, [
+    ['Let the app check all of it', 'The app checks it by itself. Only 16 GB are free. Make some room.'],
     ['Let the app check all of it', 'The app is checking it right now.'],
     ['See what the app has found', 'It has checked all of it. 37 of 44 points, for what could be checked.'],
   ]);

@@ -3,7 +3,7 @@
 import { el } from './dom.js';
 import { askAboutLines, askAboutScene, askWhichOne, filmCard } from './film-part.js';
 import { otherwise } from './otherwise.js';
-import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, inSentences, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
 import { OWN_IDEA, ownChoice, ownSettings, ownWhy, ownWords } from './own-part.js';
@@ -175,7 +175,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   const queue = part({ class: 'queued' }, (jobs) => (jobs.length ? [
     el('h3', { textContent: 'Next' }),
     el('ul', {}, jobs.map((j, i) => el('li', {}, [
-      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : `${STATE[j.state]}${j.note && j.state !== 'waiting' ? `: ${j.note}` : j.note ? `. ${j.note}` : ''}${j.left ? `. ${upper(j.left)} of work.` : ''}`)]),
+      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : inSentences(...(j.note && j.state !== 'waiting' ? [`${STATE[j.state]}: ${j.note}`] : [STATE[j.state], j.note]), j.left && `${upper(j.left)} of work`))]),
       el('div', { class: 'row tight' }, [
         j.state === 'paused' || j.idle ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
         button('Take out', act(`/jobs/${j.id}`, { what: 'stop' }), { class: 'quiet' }),

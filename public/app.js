@@ -1230,7 +1230,7 @@ function wholeCheck(video, open) {
       press.textContent = 'See what the app has found';
       says.textContent = `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`;
     } else if (['waiting', 'working'].includes(job?.state)) {
-      says.textContent = 'The app is checking it right now.';
+      says.textContent = job.state === 'working' ? 'The app is checking it right now.' : job.note ? `The app checks it by itself. ${job.note}` : 'The app checks it as soon as it is its turn.';
       setTimeout(() => { if (press.isConnected) look().catch(() => {}); }, 5000);
     }
   };
