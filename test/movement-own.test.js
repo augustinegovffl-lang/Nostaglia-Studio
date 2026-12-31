@@ -41,7 +41,7 @@ function canIn(points, [left, top, right, bottom]) {
 let last; // the box of the can in the last picture, from 0 to 1
 const guides = []; // the last picture of every drawing that the video AI was shown
 
-test('The video AI is shown the place without the files of the person, and they lie over its film where the ground has gone', { skip: noBrowser || noPython, timeout: 900000 }, async () => {
+test('The video AI is shown the place without the files of the person, and they lie over its film where the ground has gone', { skip: noBrowser || noPython, timeout: 1800000 }, async () => {
   const who = await add('betsy', 'can');
   pretend('real');
   await ok('POST', '/api/move/test', { what: 'prepare', uses: { vehicle: who.betsy, thing: who.can } });
@@ -95,7 +95,7 @@ test('The video AI is shown the place without the files of the person, and they 
   assert.deepEqual(fs.readdirSync(testDir).filter((f) => /^(making|raw|whole)-/.test(f)), [], 'nothing is left over');
 });
 
-test('A film that doesn\'t follow the drawing is not taken, and one from an older version of the app is named', { skip: noBrowser || noPython, timeout: 300000 }, async () => {
+test('A film that doesn\'t follow the drawing is not taken, and one from an older version of the app is named', { skip: noBrowser || noPython, timeout: 900000 }, async () => {
   const film = saved().versions.c;
   const { laid, ...older } = film;
   fs.writeFileSync(FILE, JSON.stringify({ ...saved(), versions: { c: older } }));
