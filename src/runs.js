@@ -2225,7 +2225,8 @@ async function composeScene(run, sceneId) {
   // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants what the app draws better now.
   const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && olderIn(p, s, v)) && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
   // What the app knows about its places by now comes along first, also when nobody has opened the film since it was updated.
-  change(run, (p) => { bringMore(p); const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
+  // And it is drawn once more anyway, so words that were written since the last time get their time in it now, and not only when a voice says them.
+  change(run, (p) => { bringMore(p); const s = p.scenes.find((x) => x.id === sceneId); if (s?.composite && run.anew) giveTime(p, s); if (s && !drawnAs(p, s)) beginAgain(p, s); });
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
   // In a film that follows a plan the later scenes aren't put together yet, so "2 of 2" would sound like the last one.

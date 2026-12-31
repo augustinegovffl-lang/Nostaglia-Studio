@@ -1237,6 +1237,7 @@ export function composerPage(box, hooks) {
     if (all.length < 2 || all.length > fields.length) return;
     e.preventDefault();
     for (const [i, text] of all.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
+    hooks.toBright(); // their words are in, so the next step comes into sight
   }
   let linesShown = null;
   // While somebody writes in it, the box stays as it is.

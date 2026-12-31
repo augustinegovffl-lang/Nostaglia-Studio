@@ -95,14 +95,19 @@ test('Every line of a film is written once, in one place, and each scene gets it
   assert.deepEqual(film().direction.words, { opening: 'Oh. Is that you?', walk: 'It really has been a while.' });
   assert.equal(await page.run(() => document.activeElement === document.querySelectorAll('.composer-lines textarea')[1]), true, 'whoever writes stays in their field');
 
-  // All lines in one piece, out of a letter: each goes into its own field.
-  await page.run(() => {
+  // All lines in one piece, out of a letter: each goes into its own field. In a window beside another one the next step lies below them, so it comes into sight.
+  await page.size(746, 800);
+  const inSight = await page.run(async () => {
+    document.querySelector('.composer-lines').scrollIntoView({ block: 'start' });
     const field = document.querySelector('.composer-lines textarea');
     field.focus();
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', '1. "Oh. Hello."\n2. "Such a long time."\n\n3. Is it empty again? Wait there.\n4. I... I still know you.\n');
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
   });
+  assert.equal(inSight, true, 'whoever has pasted their words sees what comes next');
   await until(() => film().direction.words?.pour, 'the pasted lines were never kept');
   assert.deepEqual([says(), film().direction.words.take, film().direction.words.pour], [[['The opening', 'Oh. Hello.'], ['Walking over', 'Such a long time.']], 'Is it empty again? Wait there.', 'I... I still know you.']);
 
@@ -238,6 +243,13 @@ test('Words that somebody writes while their scene is being drawn don\'t make th
   await until(() => film().scenes[0].narration === other, 'it was never kept');
   await saved();
   assert.deepEqual([(await now())[0], await lasts(), film().review[first]?.state, await page.run(() => wrong)], [drawn, before, 'kept', []]);
+  // Later the app draws something in it better, and they have it made once more. It is drawn again anyway, so their words get their time in it right then. Otherwise it
+  // would have to be drawn a third time as soon as a voice says them.
+  const right = timed(film(), drawn, { words: other, long: secondsToSay(other) }).seconds;
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: first, anew: true });
+  await over();
+  const [again, long, , clips, ready] = await now();
+  assert.deepEqual([again.seconds, long, clips, ready, film().review[first]?.state], [right, right, 2, true, undefined]);
 
   // Only a voice says how long they really take. Whoever says them with their own needs more time than there is, and then it is another scene.
   const voice = spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=6,volume=0.8', '-f', 'wav', '-'], { maxBuffer: 1e8 }).stdout;
