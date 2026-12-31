@@ -195,6 +195,31 @@ test('What somebody asked for last is what they see, also when the answer to som
   assert.deepEqual(await page.run(() => window.wrong), []);
 });
 
+test('Whatever breaks while the app works out how far a film is, the way into it stays', async (t) => {
+  const who = await add('betsy', 'can');
+  const { id } = await ok('POST', '/api/composites', { title: 'A third can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  const film = getProject(id);
+  const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: film.scenes[0].id }, project: id });
+  edit('jobs', job, { state: 'asking', step: 'scene-ok', note: 'Scene 1 is made. Only you can say whether it is right.' });
+  const [log, usual] = [[], console.error];
+  console.error = (what) => log.push(what);
+  t.after(() => { console.error = usual; stopJob(job); saveProject(film); });
+  assert.match(goingOn().says, /^First comes its opening picture/);
+
+  // Nothing of that can be read any more: its clips and its finished films are no lists.
+  saveProject({ ...film, exports: 7, media: { [film.scenes[0].id]: { clips: 7 } } });
+  for (let i = 0; i < 2; i += 1) {
+    assert.deepEqual(await ok('GET', '/api/autopilot/next'), { project: id, title: film.title, picture: null, says: 'Everything that you have made is there. Open it to go on.', button: 'Open your film', to: 'film' });
+    const now = await ok('GET', '/api/autopilot');
+    assert.deepEqual([now.film.project, now.film.title, now.film.scenes, now.film.next], [id, film.title, [], null]);
+    assert.match(now.film.why, /Everything that you have made is still there\.$/);
+    // The question is still there with its words, only without what is shown beside it.
+    assert.deepEqual([now.jobs.map((j) => [j.id, j.asks]), now.needs.filter((n) => n.job === job).map((n) => n.text)], [[[job, null]], ['Scene 1 is made. Only you can say whether it is right.']]);
+  }
+  assert.equal(new Set(log).size, log.length, `and each mistake stands in the log once: ${log}`);
+  assert.ok(log.length >= 3, `${log}`);
+});
+
 test('Whoever is asked whether a scene is right sees all of its film, with a sign that plays it', { skip: noBrowser || noPage }, async (t) => {
   const page = await openPage(`${base}/`);
   t.after(() => page.close());

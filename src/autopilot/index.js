@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { drawnClip, filmToSee } from '../animate/along.js';
+import { anyway } from '../anyway.js';
 import { originalsOf } from '../approval/pieces.js';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
@@ -25,7 +26,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, comesNext, describeFilm, isSettled, nextJobOf, onlyJoins, QUIET, soFar, theFilm } from './directed.js';
+import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, nextJobOf, onlyJoins, QUIET, soFar, theFilm } from './directed.js';
 import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
@@ -117,7 +118,7 @@ export function describeJob(job) {
     id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: (job.state === 'waiting' && engine.heldBy(job.id)?.text) || job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
     idle: job.state === 'waiting' && engine.sleeps(job), // it is one of the Autopilot's own, and the Autopilot is off
     answered: job.state === 'waiting' && job.step === 'keep', // somebody has said yes, and that is written down as soon as the app has finished what it is at work on
-    made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: asksOf(job),
+    made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: anyway('What a question shows', () => asksOf(job)), // without that, its words are still there
   };
 }
 // Everything that somebody needs to answer, so that they don't have to look for it.
@@ -226,7 +227,7 @@ export async function describeAutopilot() {
   const eleven = elevenStatus();
   const biggest = there ? one('SELECT max(memory) AS memory FROM (SELECT memory FROM usage ORDER BY id DESC LIMIT 60)').memory : null;
   return {
-    can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), film: describeFilm(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
+    can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), film: filmForPage(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
     done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
     mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), ...(CAN_MAKE[id].own && { own: true }) })), own: { ways: describeWays().map((w) => ({ ...w, why: whyNotOwn({ ...now, way: w.id, star: null }) })), players: describePlayers(now) },

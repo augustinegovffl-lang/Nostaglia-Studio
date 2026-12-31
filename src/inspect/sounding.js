@@ -4,6 +4,7 @@
 // Only for films out of somebody's own files. Nothing is sent anywhere, and no AI model listens.
 import path from 'node:path';
 import { isYou, youOf } from '../../public/composite/you.js';
+import { anyway } from '../anyway.js';
 import { around as inThePlace } from '../around.js';
 import { heardIn, heardInAll, movingBy, nameOf } from '../composite/sound.js';
 import { currentClip, currentSpeech } from '../media.js';
@@ -297,9 +298,11 @@ function splitBy(laid, sounds, drive) {
 const told = { file: null, now: null };
 export function newSounds(project, film, laidIn) {
   if (told.file !== film.file) {
-    const laid = laidIn();
-    const { hits, moving } = laid ? heardInAll(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite }))) : {};
-    const newer = laid ? splitBy(laid, hits, moving).newer : [];
+    const newer = anyway('Which sounds a film has', () => {
+      const laid = laidIn();
+      const { hits, moving } = laid ? heardInAll(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite }))) : {};
+      return laid ? splitBy(laid, hits, moving).newer : [];
+    }, []);
     Object.assign(told, { file: film.file, now: newer.length ? { many: newer.length, kinds: kindsOf(newer) } : null });
   }
   return told.now;

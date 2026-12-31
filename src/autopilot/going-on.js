@@ -1,6 +1,7 @@
 // Where the film that somebody has a direction for stands right now, in one sentence, with the one button that goes on with it, see public/going-part.js. Whoever
 // opens the app sees that on its first page, and never has to know which window comes next. It is read off what is there, like everything in directed.js, so it
 // can't say anything else than the place that the button leads to.
+import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
 import { stepsOf } from '../composite/steps.js';
 import { describeMotionTest } from '../motion-test.js';
@@ -61,10 +62,14 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
 export function goingOn() {
   answeredElsewhere();
   const project = theFilm();
-  const { opening, ready } = (project && stepsOf(project)) ?? {};
-  if (!project || ready === undefined) return null;
-  const joined = (project.exports ?? []).find((x) => x.film && !x.preview);
-  const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt });
-  const file = project.approval?.looks?.[project.scenes[0].id]?.pictures?.[0]?.file;
-  return step && { project: project.id, title: project.title, picture: file ? `/files/${project.id}/media/${file}` : null, ...step };
+  if (!project) return null;
+  const picture = project.approval?.looks?.[project.scenes[0]?.id]?.pictures?.[0]?.file;
+  const film = { project: project.id, title: project.title, picture: picture ? `/files/${project.id}/media/${picture}` : null };
+  return anyway('Where the film stands', () => {
+    const { opening, ready } = stepsOf(project) ?? {};
+    if (ready === undefined) return null;
+    const joined = (project.exports ?? []).find((x) => x.film && !x.preview);
+    const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt });
+    return step && { ...film, ...step };
+  }, { ...film, says: 'Everything that you have made is there. Open it to go on.', button: 'Open your film', to: 'film' });
 }

@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { whatIsNext } from '../../public/composite/stories.js';
 import { whatIsBetter } from '../../public/older.js';
+import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
 import { olderIn } from '../composite/film.js';
 import { stepsOf } from '../composite/steps.js';
@@ -115,6 +116,13 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
     sounds: whole && !jobs.some((j) => j.kind === 'joined') ? soundsSince(project, filmIn(project)) : null,
     ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films,
   };
+}
+// The same for a page. When something in there breaks, the window still opens, and it leads into the film.
+const LOST = 'The app can\'t tell right now how far it is. Everything that you have made is still there.';
+export function filmForPage() {
+  const project = theFilm();
+  const { id, title } = project ?? {};
+  return anyway('How far the film is', () => describeFilm(project), () => ({ project: id, title, name: null, why: LOST, scenes: [], better: null, next: null, comes: null, whole: false, joins: null, sounds: null, ends: false, voice: null, films: null }));
 }
 // The scene that has to be put together next: { name, n }, or null. open: whether one that is there still waits for a yes.
 export const comesNext = (project, open) => (open || whyNotYet(project) || hasItsEnd(project) ? null : whatIsNext(project));
@@ -398,22 +406,24 @@ async function haveFilmed(project, which) {
 // Somebody has said yes to a scene somewhere else, in its review or on the page of the film, or has changed it instead of answering. Then nobody has to be asked for it again.
 export function answeredElsewhere() {
   if (!isThere()) return;
-  for (const { id, project, step, wants } of all("SELECT id, project, step, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'")) {
+  // One question of which that can't be told stays open, and the others don't have to wait for it.
+  const each = (rows, work) => { for (const row of rows) anyway('Whether a question is answered already', () => work(row)); };
+  each(all("SELECT id, project, step, wants FROM jobs WHERE kind = 'scene' AND state = 'asking'"), ({ id, project, step, wants }) => {
     const video = store.getProject(project ?? '');
     // Before it is made, it can only wait for a yes to its first picture. Whoever changes the scene meanwhile has made that picture an old one.
-    if (step === 'film') { if (video && !asksOf(video).length) asksNoMore(id); continue; }
+    if (step === 'film') { if (video && !asksOf(video).length) asksNoMore(id); return; }
     const scene = video?.scenes.find((s) => s.id === wants.scene);
     const seen = one("SELECT gave FROM steps WHERE job = ? AND name = 'look'", id)?.gave?.file;
     if (scene && seen && stateOf(video, scene).state === 'kept' && currentClip(video, scene)?.file === seen) answer(id, { yes: true });
-  }
+  });
   // When there are no words left in the film, nobody has to listen to them.
-  for (const { id, project } of all("SELECT id, project FROM jobs WHERE kind = 'lines' AND state = 'asking'")) if (!store.getProject(project ?? '')?.scenes.some(hasWords)) stopJob(id);
+  each(all("SELECT id, project FROM jobs WHERE kind = 'lines' AND state = 'asking'"), ({ id, project }) => { if (!store.getProject(project ?? '')?.scenes.some(hasWords)) stopJob(id); });
   // The same for a film of the video AI that somebody has taken in the review. When the scene is another one by now, there is nothing left to choose.
-  for (const { id, project, wants } of all("SELECT id, project, wants FROM jobs WHERE kind = 'along' AND state = 'asking'")) {
+  each(all("SELECT id, project, wants FROM jobs WHERE kind = 'along' AND state = 'asking'"), ({ id, project, wants }) => {
     const video = store.getProject(project ?? '');
     const scene = video?.scenes.find((s) => s.id === wants.scene);
     const seen = one("SELECT gave FROM steps WHERE job = ? AND name = 'film'", id)?.gave?.file;
     if (!scene || filmToSee(video, scene)?.file !== seen) stopJob(id);
     else if (stateOf(video, scene).state === 'kept' && currentClip(video, scene)?.file === seen) answer(id, { yes: true, pick: 'film' });
-  }
+  });
 }

@@ -407,7 +407,7 @@ The window **Animate something** has the three ways to animate a picture, a libr
 
 Whoever has said yes to the opening picture of a first-person meeting gets the **short test** first: the beginning of that film in one take of about 16 seconds, played exactly like its scenes. You sit there, get out with one short look at the door handle, walk over with your eyes on whoever you meet, find the can in the grass, pick it up, and look back at them. One button makes it. The app draws it by itself, with the wind, the door and your steps, and your files exactly as they are. A tick brings the real gas can there instead of your own one. With **Yes, make my film like this** your film gets what you have seen, and the yes to its opening still counts. Whoever is curious can have the video AI film the same seconds along that drawing, and compare the two.
 
-While you work on such a film, it stands on top of the first page of the app: its opening picture, one sentence about where it is right now, and one button that goes on with it. So you never have to look for the right window first.
+While you work on such a film, it stands on top of the first page of the app: its opening picture, one sentence about where it is right now, and one button that goes on with it. So you never have to look for the right window first. When something in it can't be read, the film still stands there, with a button that opens it.
 
 The larger test films the same eight seconds three times, once in each way: just out of the car at a roadside in a red sunset, a few steps through the grass, and a look to the right. Choose your own vehicle, driver and gas can from the library for it, or leave a spot empty. The app shows your originals beside the first picture, and nothing is filmed before you say yes to it. In the first two ways the video AI paints your files anew with everything else. In the third it never sees them: it films the place and your own hands and legs, and your files are laid over that film exactly as they are, as in the scenes of a first-person film. So you compare what you would really get. Beside the three stands **D**, the same seconds drawn by the app alone, as it draws every scene of a film: large, smooth, with your files as they are, and without any video AI. It is there after a few minutes, and you can choose it when none of the others is good enough. Size, place, light and shadow can be changed in the scene builder. It measures time and memory on this Mac. **Save this way for the movement** keeps the one you like best.
 
@@ -519,6 +519,7 @@ src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
 src/earlier.js       Stories that a new one has replaced, so that they can come back
 src/ends.js          Ends programs that hang, and those that a crash left behind
+src/anyway.js        Shows the rest of a page when one part of it breaks
 src/story/           Checks a script before anything is filmed: opening, story, pace, title, cuts, versions side by side
 src/pack.js          Asks the original Python tools of the YouTube agent skill, as a second opinion
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
