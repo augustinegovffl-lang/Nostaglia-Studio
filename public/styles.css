@@ -91,6 +91,7 @@ label .between strong { color: var(--ink); }
 .project-list { list-style: none; margin: 0.9rem 0 0; padding: 0; }
 .link { width: 100%; text-align: left; border: none; background: none; overflow: hidden; text-overflow: ellipsis; }
 .link.active { background: var(--card); color: var(--accent); font-weight: 600; }
+#project-list small { display: block; color: var(--muted); font-size: 0.78rem; font-weight: 400; }
 body[data-setup='yes'] .no-setup, body:not([data-setup='yes']) .with-setup, body:not([data-kind='memory']) .for-memory, body:not([data-kind='story']) .for-story, body:not([data-kind='star']) .for-star, body:not([data-kind='own']) .for-own, body:not([data-kind='nostalgia']) .for-nostalgia, body:not([data-kind='scenes']) .for-scenes, body[data-kind='scenes'] .not-scenes, body:not(:is([data-kind='nostalgia'], [data-kind='scenes'])) .for-hero, body[data-kind='nostalgia'] .not-nostalgia, body[data-kind='own'] .not-own, body[data-kind='composite'] .not-composite, body:is([data-kind='memory'], [data-kind='nostalgia'], [data-kind='scenes'], [data-kind='composite']) .for-shorts, body[data-maker='3d'] .for-ai, body[data-maker='ai'] .for-3d, body[data-maker='film'] :is(.for-ai, .for-3d, .not-film), body:not([data-maker='film']) .for-film { display: none; }
 .person { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem 0.8rem; margin-top: 0.6rem; }
 .person .between { min-height: 2rem; }
@@ -968,7 +969,7 @@ dialog.card.brush p { margin: 0; }
 .step-details { margin: 0 0 0.4rem 2.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; }
 .step-details > :first-child { margin-top: 0; }
 .step-next { margin: 0.7rem 0 0.35rem; }
-.composer .row > .primary { white-space: normal; text-align: left; }
+.composer .row > button { white-space: normal; text-align: left; }
 .with-it { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; }
 .with-it .hint { margin: 0; }
 .point-row { display: flex; align-items: center; gap: 0.9rem; margin: 0.6rem 0; }

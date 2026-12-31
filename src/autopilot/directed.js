@@ -57,6 +57,19 @@ export function directedFilms() {
 }
 // The one that is worked on: whichever was changed last.
 export const theFilm = () => store.getProject(directedFilms()[0] ?? '');
+// Somebody has pressed something on the page of a film. That one is worked on from now on, also when another one was changed since. of: its id.
+export function worksOn(of) {
+  const films = of ? directedFilms() : [];
+  if (!of || films[0] === of) return;
+  if (!films.includes(of)) throw fail('This film is not there any more.', 404);
+  store.saveProject(store.getProject(of));
+}
+// The film that somebody is in the middle of, for the window that begins a new one: { id, title } from the yes to its opening picture on until it is joined, or null.
+// of: the film on whose page that window was opened.
+export function filmBegun(of = null) {
+  const film = (of && store.getProject(of)) || theFilm();
+  return film && stepsOf(film)?.opening && !isWhole(film) ? { id: film.id, title: film.title } : null;
+}
 
 const LIVE = "('working', 'waiting', 'asking', 'paused', 'failed')";
 const jobsOf = (id, kinds = "'scene', 'lines', 'joined'") => (isThere() ? all(`SELECT * FROM jobs WHERE project = ? AND kind IN (${kinds}) AND state IN ${LIVE} ORDER BY made DESC`, id) : []);

@@ -52,6 +52,8 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   // work: what they have pressed. It is only done when they have answered.
   const wordsFirst = async (work) => { if (await askForLines(data?.film, api)) await work(); };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
+  // Every press on a film says which one it is about: the one that this window shows, or of, the one that a question is about. Another one can have been changed since.
+  const onFilm = (what, of = null) => act('/film', () => ({ ...what, of: of ?? data.film?.project }), 'POST');
   const go = (project, scene, how) => { box.close(); open(project, scene, how); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
   const putNext = async (project) => { failed.hidden = true; try { const { added } = await api(`/api/projects/${project}/composite/scene`, { method: 'POST', body: { story: true } }); go(project, added); } catch (err) { say(err); } };
@@ -81,9 +83,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
-  const again = () => wordsFirst(async () => { await act('/film', { better: true }, 'POST')(); body.scrollTop = 0; });
+  const again = (of) => wordsFirst(async () => { await onFilm({ better: true }, of)(); body.scrollTop = 0; });
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job, !asks.then?.look), compare: () => lab(null, { base: job.project, scene: asks.scene }), again, changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job, !asks.then?.look), compare: () => lab(null, { base: job.project, scene: asks.scene }), again: () => again(job.project), changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}&of=${job.project}`), take: async (change) => { await onFilm({ scene: asks.scene, change }, job.project)(); body.scrollTop = 0; } }) })],
     'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
@@ -169,7 +171,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => (data.film.next?.does === 'look' ? act('/film', { scene }, 'POST')() : wordsFirst(act('/film', { scene }, 'POST'))), film: (scene) => act('/film', { film: scene }, 'POST')(), join: () => wordsFirst(act('/film', { join: true }, 'POST')), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, again, put: (project) => wordsFirst(() => putNext(project)), open: go, only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => (data.film.next?.does === 'look' ? onFilm({ scene })() : wordsFirst(onFilm({ scene }))), film: (scene) => onFilm({ film: scene })(), join: () => wordsFirst(onFilm({ join: true })), speak: onFilm({ voice: true }), silent: (silent) => onFilm({ silent })(), voices, again: () => again(), put: (project) => wordsFirst(() => putNext(project)), open: go, only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {

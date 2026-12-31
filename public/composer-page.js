@@ -1208,7 +1208,7 @@ export function composerPage(box, hooks) {
       // When several scenes are made, the first of them may wait for their yes already. Nobody has to wait for the others then.
       const there = project().scenes.findIndex((s) => s.id === project().asking) + 1;
       return makes.replaceChildren(el('p', { textContent: there ? `Scene ${there} is made, and waits for your yes. Meanwhile the app goes on with the next one.` : 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [
-        there ? button(`Look at scene ${there}`, () => hooks.pilot(), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
+        there ? button(`Look at scene ${there}`, toPilot({ show: true }), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
     }
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
@@ -1323,7 +1323,8 @@ export function composerPage(box, hooks) {
   // A video opens at its first scene. Once the scenes of a film are made one by one, it opens at the one that waits.
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
-  const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // Every press says which film it is about, because another one can have been changed since this page was opened. The window of the Autopilot shows that one then, too.
+  const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body: { ...body, of: project().id } }); hooks.pilot(); });
   // What the app can change by itself in a scene that they want to be different. It stays there as long as the scene is the same one, also when the page is drawn anew.
   let offered = { key: '', box: null };
   function otherwiseIn(s) {
@@ -1331,7 +1332,7 @@ export function composerPage(box, hooks) {
     if (offered.key !== key) {
       const at = '/api/autopilot/film';
       offered = { key, box: otherwise({
-        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}`); }, take: safely(async (change) => { await hooks.flush(); await api(at, { method: 'POST', body: { scene: s.id, change } }); hooks.pilot(); }),
+        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}&of=${project().id}`); }, take: (change) => toPilot({ scene: s.id, change })(),
         then: 'Or change it yourself with everything that stands below. Then the button to make it again stands here.',
       }) };
     }
@@ -1400,7 +1401,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'How the video AI films it' }, ways.map((w) => button(w.name, () => change({ way: w.id }), { class: 'chip', 'aria-pressed': String(w.id === way) }))),
       el('p', { class: 'hint', textContent: ways.find((w) => w.id === way).about }),
       tick('Nobody in this scene is a real person. The video AI never animates a real person.', madeUp, (v) => change({ madeUp: v })),
-      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); hooks.pilot(); }), { class: 'primary big', disabled: !madeUp }), not]),
+      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); await toPilot({ show: true })(); }), { class: 'primary big', disabled: !madeUp }), not]),
       el('p', { class: 'hint', textContent: takes }),
     ])];
   }

@@ -21,7 +21,7 @@ import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
 import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
-import { copier, otherStories, part, playSign, saysEarlier } from './pilot-parts.js';
+import { copier, otherStories, part, playSign, saysEarlier, when } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { askScenes } from './scenes-part.js';
 import { scriptWindow } from './script-page.js';
@@ -85,6 +85,8 @@ function duration(seconds) {
 // ---------- Projects ----------
 async function loadProjects() {
   const list = await api('/api/projects');
+  // Videos with the same name say when they were changed last, so that somebody finds the one they mean.
+  const twice = (p) => list.some((other) => other !== p && other.title === p.title);
   $('#project-list').replaceChildren(...list.map((p) => el('li', {}, el('button', {
     class: project?.id === p.id ? 'link active' : 'link', textContent: p.title, title: p.idea,
     // The first time after an update it takes a moment to open, so the list shows at once that somebody pressed.
@@ -93,7 +95,7 @@ async function loadProjects() {
       event.currentTarget.classList.add('active');
       return openProject(p.id);
     }),
-  }))));
+  }, twice(p) ? [el('small', { textContent: `Changed ${when(p.updatedAt)}` })] : []))));
 }
 
 // In a narrow window the list waits behind one button, so that it doesn't push down what somebody is working on.
@@ -1452,7 +1454,7 @@ const takeAll = (saved) => { if (project?.id !== saved.id) return; hears(saved);
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll, toBright: () => toBright(),
-  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(), movements: () => openMoves('.move-test'),
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(project), movements: () => openMoves('.move-test'),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};
@@ -1476,7 +1478,7 @@ async function newComposite(what = {}) {
 }
 $('#shelf-open').addEventListener('click', safely(() => shelf.open()));
 // A meeting at the roadside, with one's own pictures. What the app has worked out about them is kept in the library.
-const meet = meetingWindow($('#meet'), { api, open: (made) => openProject(made.id), changed: () => newLibrary.reload().catch(() => {}) });
+const meet = meetingWindow($('#meet'), { api, open: (made) => openProject(made.id), film: (id) => (project?.id === id ? toBright() : openFilm(id)), changed: () => newLibrary.reload().catch(() => {}) });
 $('#meet-open').addEventListener('click', safely(async () => { await flushSave(); await meet.open(); }));
 // guide: the movement that its first scene follows, or null. again: an empty one that nobody has touched is opened instead of one more.
 const newScenes = safely(async (guide = null) => {
@@ -1513,7 +1515,7 @@ function brightStart() {
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
-  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async (film) => { if (!(await askForLines(film, api))) return; await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async (film) => { if (!(await askForLines(film, api))) return; await api('/api/autopilot/film', { method: 'POST', body: { better: true, of: film.project } }); openPilot(); }) },
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
