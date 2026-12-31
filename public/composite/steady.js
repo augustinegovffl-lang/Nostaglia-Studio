@@ -7,7 +7,8 @@
 // passed by then as it looked from a step before it. Until then nothing changes any more.
 //
 // Only whoever walks up to something and then looks down at it sees the ground from quite another side at the end. The thing would lie on a round rug all the way: the
-// meadow painted from above, seen from three metres away. So there it goes over slowly with every step, from how it suits the beginning of the way, see lateIn.
+// meadow painted from above, seen from three metres away, and beside it a strip that was painted from there as well. So there all of the ground goes over slowly with
+// every step, from how it suits the beginning of the way, see lateIn.
 //
 // On a long way that would show paintings from too far away, so there they still change while one walks. And at the end of a way the ground looks as it does for
 // whoever stands there, so a scene that goes on from there begins with the same picture. A way can also go on in the next scene. Then both know where it begins and
@@ -81,7 +82,7 @@ export function judgeOf({ a, begins, ends, much }, view, at, early = false, aspe
   const f = focal(view);
   const out = q[2] > -0.05 ? 9 : Math.max(Math.abs((q[0] / -q[2]) * 2 * (f / aspect)), Math.abs(2 * view.horizon - 1 - (q[1] / -q[2]) * 2 * f));
   const seen = 1 - soft(clamp((out - 1.02) / (RIM - 1.02), 0, 1));
-  return from.map((v, i) => { const on = s[i] + (d[i] - s[i]) * k; return v + (on + ((early ? s : d)[i] - on) * seen - v) * much; });
+  return from.map((v, i) => { const on = s[i] + (d[i] - s[i]) * k; return v + ((early ? s[i] : on + (d[i] - on) * seen) - v) * much; });
 }
 export const STEADY = `
   uniform vec3 judgeA, judgeS, judgeD; // see judgedAt in steady.js: a, begins and ends
@@ -92,13 +93,13 @@ export const STEADY = `
     vec4 q = judgeSees * vec4(at, 1.);
     return q.w < .05 ? 0. : 1. - smoothstep(1.02, ${RIM.toFixed(2)}, max(abs(q.x), abs(q.y)) / q.w);
   }
-  // early: 1 for the spot that suits the beginning of the way, and 0 for the one that suits its end. Only what is still seen there has two of them.
+  // early: 1 for the spot that suits the beginning of the way, the same for all of the ground, and 0 for the one that suits its end.
   // As its fourth number: 1 halfway from what is still seen at the end to what isn't, and 0 where only one of both counts.
   vec4 judgeOf(vec3 at, float early) {
     if (judgeMuch <= 0.) return vec4(judgeA, 0.);
     vec2 way = judgeD.xz - judgeS.xz;
     float goes = length(way), seen = lastSeen(at);
     vec3 on = goes < .05 ? judgeD : mix(judgeS, judgeD, clamp(dot(at.xz - judgeStep - judgeS.xz, way) / (goes * goes), 0., 1.));
-    return vec4(mix(judgeA, mix(on, mix(judgeD, judgeS, early), seen), judgeMuch), goes < .05 ? 0. : judgeMuch * 4. * seen * (1. - seen));
+    return vec4(mix(judgeA, mix(mix(on, judgeD, seen), judgeS, early), judgeMuch), goes < .05 ? 0. : (1. - early) * judgeMuch * 4. * seen * (1. - seen));
   }
 `;
