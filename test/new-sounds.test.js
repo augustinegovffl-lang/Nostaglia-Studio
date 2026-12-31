@@ -57,7 +57,7 @@ test('A film that was joined before the app had some sounds gets them with one p
   });
   assert.deepEqual(seen, {
     text: `The app has ${many} new sounds for this film by now: the can and the engine when it starts. Put them into the film Your scenes stay exactly as they are. They are joined once more, and the film that you have now stays too.`,
-    bright: ['Watch your film'], wide: true, sent: [{ join: true }],
+    bright: ['Watch your film'], wide: true, sent: [{ join: true, of: id }],
   });
 
   // That joins it once more, and says so until it is there.

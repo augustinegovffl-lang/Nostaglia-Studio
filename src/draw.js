@@ -4,7 +4,7 @@
 // into a clip here.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { drawerDrew, drawerFailed, drawerIsOpen, drawsAlone, isDrawer, knowsDrawing, openDrawer } from './drawer.js';
+import { closeDrawer, drawerDrew, drawerFailed, drawerIsOpen, drawsAlone, isDrawer, knowsDrawing, openDrawer } from './drawer.js';
 import { after, atMost } from './ends.js';
 import { newId } from './storage.js';
 import { FILM, videoCodec } from './film.js';
@@ -91,11 +91,7 @@ function offer(page, alone) {
       if (mine.first && mine.got > mine.first.got) drawerDrew(mine.page, { pictures: mine.got - mine.first.got, seconds: (mine.seen - mine.first.at) / 1000, width: mine.public.width, height: mine.public.height });
       mine.resolve();
     }
-    else if (ffmpeg.late && !mine.again) {
-      // It hung, which happens once in a few thousand times. The shot is drawn once more.
-      Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: workClock() });
-      for (const wake of waiting.splice(0)) wake();
-    }
+    else if (ffmpeg.late && !mine.again) onceMore(mine); // it hung, which happens once in a few thousand times
     else mine.reject(new Error(err.trim().split('\n').pop() || 'FFmpeg could not save the drawn shot.'));
   });
   job.ffmpeg = ffmpeg;
@@ -163,7 +159,20 @@ export function takeMeasured({ id, page, facts }) {
 
 export function drawingFailed({ id, page, message }) {
   if (job?.id !== id || job.page !== page || drawerFailed(page, String(message).slice(0, 200))) return;
+  // Something came in between. The graphics chip lets go of everything when it is reset, for example as the Mac wakes up, and can draw again a moment later. A browser
+  // that saw this may not be allowed to draw for a while, so the app opens a new one.
+  if (!job.again) {
+    if (isDrawer(page)) closeDrawer();
+    onceMore(job);
+    return;
+  }
   job.reject(new Error(`The browser could not draw this shot (${String(message).slice(0, 200)}). Try opening the app in Chrome or Safari.`));
+}
+// A shot is drawn one more time, from its first picture. A second time in the same shot is no accident any more, and somebody hears of it.
+function onceMore(mine) {
+  mine.ffmpeg?.kill('SIGKILL');
+  Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: workClock() });
+  for (const wake of waiting.splice(0)) wake();
 }
 
 // The page was closed or reloaded, so another one can go on right away.

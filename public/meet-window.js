@@ -1,7 +1,8 @@
 // The window for a meeting at the roadside: who is met, their vehicle, and what the viewer brings, each chosen from the own library. One button then does all
 // the rest: it takes the backgrounds away, finds the wheels, puts them into the seat and stands them in the opening picture. All three files stay as they
 // are, and when one is missing its place stays empty. One picture that shows somebody in their vehicle is used once, also when it was added for both. Beside the own
-// things stands what comes with the app, such as a real gas can. It is never chosen by itself. See src/composite/meeting.js and things.js.
+// things stands what comes with the app, such as a real gas can. It is only chosen by itself when somebody has chosen it in their last film. See src/composite/meeting.js
+// and things.js. A meeting always begins a new film. Whoever is in the middle of one reads that here, and the bright button leads back to it.
 import { joinAnew, putAboard, sumOf, wheelsIn } from './aboard-window.js';
 import { touchedUp } from './composite/aboard.js';
 import { el, madeBy } from './dom.js';
@@ -14,11 +15,12 @@ const SLOTS = [
   { key: 'fuel', type: 'prop', title: 'What you bring them', none: 'Nothing' },
 ];
 const ACCEPTS = 'image/*,.png,.webp,.jpg,.jpeg,.heic';
-// hooks: { api, safely, open(project): shows the new video, changed(): the library has changed }
-export function meetingWindow(dialog, { api, open, changed = () => {} }) {
+// hooks: { api, open(project): shows the new video, film(id): shows the one that somebody is in the middle of, changed(): the library has changed }
+export function meetingWindow(dialog, { api, open, film = () => {}, changed = () => {} }) {
   let library = [];
   let things = []; // what comes with the app: [{ id, name, type, url, from }]
   let chosen = {};
+  let begun = null; // the film that somebody is in the middle of: { id, title }, or null
   let busy = null; // what is being done right now, in words
   let wrong = null;
   let asked = null; // a question in the middle of it: { text, yes, no, answer }
@@ -39,6 +41,8 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
       const same = chosen[key] && choicesFor(type).find((c) => c.key === chosen[key].key);
       if (same) { chosen[key] = same; continue; }
       if (chosen[key] === null && !last) continue;
+      const brought = key === 'fuel' && last?.app && choicesFor(type).find((c) => c.app === last.app);
+      if (brought) { chosen[key] = brought; continue; }
       chosen[key] = firstOf(choices, last?.[key]);
       if (chosen[key]?.picture) chosen[key] = firstOf(choices, last?.[key], await shapesOf(choices.filter((c) => c.profile.id === chosen[key].profile.id)));
     }
@@ -164,16 +168,20 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
       el('p', { class: 'hint', textContent: 'You sit in your car. Across the road somebody waits in their vehicle, and the sun goes down. Choose your own pictures, and the app puts them there. Nothing about them is drawn anew, and your files stay as they are.' }),
       el('div', { class: 'meet-slots' }, SLOTS.map(card)),
       ...(hint && !asked ? [el('p', { class: 'hint', textContent: hint })] : []),
+      ...(begun && !busy && !asked ? [el('p', { class: 'meet-begun', textContent: `You are in the middle of your film "${begun.title}". Here you begin another one, from its opening picture on. Yours stays as it is.` })] : []),
       ...(wrong ? [el('p', { class: 'banner error', role: 'alert', textContent: wrong })] : []),
       ...(asked ? [el('div', { class: 'banner', role: 'alert' }, [el('p', { textContent: asked.text }), el('div', { class: 'row' }, [button(asked.yes, () => asked.answer(true), { class: 'primary' }), button(asked.no, () => asked.answer(false))])])] : [el('div', { class: 'row' }, busy
         ? [el('progress'), el('span', { class: 'meet-says', role: 'status', textContent: busy })]
-        : [button(who && !vehicle?.joined && isNamed(who.name) ? `Put ${who.name} into the opening picture` : 'Put them into the opening picture', make, { class: 'primary', disabled: !!missing }), el('span', { class: 'hint', textContent: missing ?? 'You can move, light and shade everything afterwards.' })])]),
+        : begun ? [button(`Go on with "${begun.title}"`, () => { dialog.close(); film(begun.id); }, { class: 'primary' }), button('Begin a new film with these', make, { disabled: !!missing }), ...(missing ? [el('span', { class: 'hint', textContent: missing })] : [])]
+          : [button(who && !vehicle?.joined && isNamed(who.name) ? `Put ${who.name} into the opening picture` : 'Put them into the opening picture', make, { class: 'primary', disabled: !!missing }), el('span', { class: 'hint', textContent: missing ?? 'You can move, light and shade everything afterwards.' })])]),
     );
   }
   return {
-    async open() {
-      const last = await api('/api/composites');
+    // from: the video on whose page somebody has pressed it, if there is one.
+    async open(from = null) {
+      const last = await api(`/api/composites${from?.direction ? `?of=${from.id}` : ''}`);
       things = last.things ?? [];
+      begun = last.film ?? null;
       chosen = {};
       wrong = null;
       await load(last);

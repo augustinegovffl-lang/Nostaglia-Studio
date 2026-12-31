@@ -7,7 +7,7 @@
 // both from the start, and the app knows that as soon as their eyes are marked in it.
 import fs from 'node:fs';
 import { needProfile } from '../library.js';
-import { getProject, listProjects, projectDir, saveProject } from '../storage.js';
+import { getProject, listProjects, projectDir, saveProject, saveQuietly } from '../storage.js';
 import { sanitizeScenes } from '../storyboard.js';
 import { tankIn } from '../../public/composite/cap.js';
 import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
@@ -114,18 +114,19 @@ export function leanCloser() {
     const now = cleanScene({ ...own, you: { ...own.you, does: LOOKS_OUT.map((d) => (d.what === 'say' ? says : d)) } });
     now.seconds = Math.max(own.seconds, Math.ceil(planOf(project, now).you.seconds * 10) / 10);
     Object.assign(scene, { composite: now, durationSec: now.seconds, sayAt: voiceBegins(project, now) });
-    saveProject(project);
+    saveQuietly(project);
   }
 }
 
-// Who was in a video together the last time, so that nobody has to look for them: { who, vehicle, fuel }, each the id of a profile that is still there.
+// Who was in a video together the last time, so that nobody has to look for them: { who, vehicle, fuel }, each the id of a profile that is still there. app: what they
+// brought came with the app, and this is its name there, see things.js. Only then it is chosen by itself.
 export function lastTogether() {
   const there = (id) => { try { return needProfile(id).id; } catch { return null; } };
   for (const { id } of listProjects().slice(0, 80)) {
     const project = getProject(id);
     const kit = project?.kit ?? {};
     const { vehicle, fuel } = project?.direction ?? {};
-    if (kit[vehicle]?.from) return { who: there(kit[vehicle].joined?.who.profile), vehicle: there(kit[vehicle].from.id), fuel: there(kit[fuel]?.from?.id) };
+    if (kit[vehicle]?.from) return { who: there(kit[vehicle].joined?.who.profile), vehicle: there(kit[vehicle].from.id), fuel: there(kit[fuel]?.from?.id), ...(kit[fuel]?.app && { app: kit[fuel].app }) };
     const one = (type) => there((project?.uses ?? []).find((u) => u.type === type)?.id);
     if (one('character') && one('vehicle')) return { who: one('character'), vehicle: one('vehicle'), fuel: one('prop') };
   }

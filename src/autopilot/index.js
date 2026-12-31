@@ -76,7 +76,7 @@ function whyItRests(film) {
 // The app has to open, whatever is wrong with the memory of the Autopilot.
 export function begin() {
   try {
-    for (const { id } of store.listProjects()) anyway('Whether a film has lost its voice', () => { const project = store.getProject(id); if (voiceBack(project)) store.saveProject(project); });
+    for (const { id } of store.listProjects()) anyway('Whether a film has lost its voice', () => { const project = store.getProject(id); if (voiceBack(project)) store.saveQuietly(project); });
     engine.begin();
     if (canRemember() && isThere()) notDone();
   } catch (err) {

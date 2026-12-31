@@ -149,6 +149,25 @@ test('one that falls over begins the shot once more, and one that always does is
   assert.equal(Math.round((await clip).seconds), 1);
 });
 
+test('when the graphics chip lets go in the middle of a scene, a new browser draws it once more, and somebody hears only of the second time', async () => {
+  // The first one draws a whole shot, so it is known that it can. The second one loses the chip, and the third one draws again.
+  await browsers('loses:2');
+  await film();
+  await closeDrawer();
+  const parts = [];
+  assert.equal(Math.round((await film(2, (part) => parts.push(part))).seconds), 2);
+  assert.deepEqual([all().length, parts], [3, [1, 1, 2, 3, 4, 5, 6].map((x) => x / 6)], 'from its first picture');
+  assert.ok(known()['loses-2'].ok);
+  await film();
+  assert.equal(all().length, 3, 'the same one goes on with the next shot');
+  await closeDrawer();
+  // Twice in one shot.
+  fs.writeFileSync(opened, 'loses:9\n');
+  fs.writeFileSync(process.env.NOSTALGIA_DRAWER, fs.readFileSync(process.env.NOSTALGIA_DRAWER, 'utf8').replace('loses:2', 'loses:9'));
+  await assert.rejects(film(), /could not draw this shot \(the graphics chip has let go of it\)/);
+  assert.deepEqual([all().length, drawsAlone()], [3, 'yes'], 'the browser is not to blame, and draws the next shot');
+});
+
 test('one that stops in the middle of a scene is ended', async () => {
   await browsers('stuck', 'draws');
   await during({ NOSTALGIA_DRAWER_STUCK_MS: '600' }, () => film());

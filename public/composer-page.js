@@ -41,6 +41,7 @@ export function composerPage(box, hooks) {
   let laid = ''; // which files the preview has
   let laying = false;
   let dirty = false;
+  let lost = false; // whether the graphics chip has let go of the preview
   let openPart = null; // which of the folded parts is open
   let side = 'size'; // which of the six ways to change somebody is open, see SIX
   let past = new Map(); // scene id -> { back: [text], on: [text] }
@@ -199,6 +200,9 @@ export function composerPage(box, hooks) {
       const { createComposition } = await import('./composite/engine.js');
       // A browser never draws again on a surface that was given back, so every opening gets a new one.
       const next = el('canvas', { class: 'composer-canvas' });
+      // The graphics chip lets go of everything when it is reset, for example as the Mac wakes up, and gives an empty canvas back. Nobody would draw on it before
+      // something is changed, so it would stay black, and what was painted only once would be missing. So the scene is opened anew.
+      next.addEventListener('webglcontextrestored', () => { if (canvas !== next || !engine) return; lost = true; look(); });
       canvas.replaceWith(next);
       canvas = next;
       engine = await createComposition(canvas, sizeNow());
@@ -223,6 +227,7 @@ export function composerPage(box, hooks) {
     try {
       do {
         dirty = false;
+        if (lost) { lost = false; engine?.close(); engine = null; laid = ''; }
         await open();
         if (!engine || !project()) return;
         const plan = planNow();
@@ -1203,7 +1208,7 @@ export function composerPage(box, hooks) {
       // When several scenes are made, the first of them may wait for their yes already. Nobody has to wait for the others then.
       const there = project().scenes.findIndex((s) => s.id === project().asking) + 1;
       return makes.replaceChildren(el('p', { textContent: there ? `Scene ${there} is made, and waits for your yes. Meanwhile the app goes on with the next one.` : 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [
-        there ? button(`Look at scene ${there}`, () => hooks.pilot(), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
+        there ? button(`Look at scene ${there}`, toPilot({ show: true }), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
     }
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
@@ -1236,13 +1241,16 @@ export function composerPage(box, hooks) {
     drawLines();
   }
   // Somebody who has all their lines in one piece pastes them into the first field, and each one goes into its own.
+  let pasted = 0;
   function pasteLines(e, from) {
     const fields = [...lines.querySelectorAll('textarea')].slice(from);
     const each = linesIn(e.clipboardData.getData('text'), momentsToSpeak(project()).slice(from));
     if (!each) return;
     e.preventDefault();
     for (const [i, text] of each.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
-    hooks.toBright(); // their words are in, so the next step comes into sight
+    // Their words are in, so the next step comes into sight. Which one that is may only be known when they are saved, see refresh().
+    pasted = Date.now();
+    hooks.toBright();
   }
   let linesShown = null;
   // While somebody writes in it, the box stays as it is.
@@ -1315,7 +1323,8 @@ export function composerPage(box, hooks) {
   // A video opens at its first scene. Once the scenes of a film are made one by one, it opens at the one that waits.
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
-  const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // Every press says which film it is about, because another one can have been changed since this page was opened. The window of the Autopilot shows that one then, too.
+  const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body: { ...body, of: project().id } }); hooks.pilot(); });
   // What the app can change by itself in a scene that they want to be different. It stays there as long as the scene is the same one, also when the page is drawn anew.
   let offered = { key: '', box: null };
   function otherwiseIn(s) {
@@ -1323,7 +1332,7 @@ export function composerPage(box, hooks) {
     if (offered.key !== key) {
       const at = '/api/autopilot/film';
       offered = { key, box: otherwise({
-        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}`); }, take: safely(async (change) => { await hooks.flush(); await api(at, { method: 'POST', body: { scene: s.id, change } }); hooks.pilot(); }),
+        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}&of=${project().id}`); }, take: (change) => toPilot({ scene: s.id, change })(),
         then: 'Or change it yourself with everything that stands below. Then the button to make it again stands here.',
       }) };
     }
@@ -1392,7 +1401,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'How the video AI films it' }, ways.map((w) => button(w.name, () => change({ way: w.id }), { class: 'chip', 'aria-pressed': String(w.id === way) }))),
       el('p', { class: 'hint', textContent: ways.find((w) => w.id === way).about }),
       tick('Nobody in this scene is a real person. The video AI never animates a real person.', madeUp, (v) => change({ madeUp: v })),
-      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); hooks.pilot(); }), { class: 'primary big', disabled: !madeUp }), not]),
+      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); await toPilot({ show: true })(); }), { class: 'primary big', disabled: !madeUp }), not]),
       el('p', { class: 'hint', textContent: takes }),
     ])];
   }
@@ -1562,6 +1571,7 @@ export function composerPage(box, hooks) {
       if (project().direction && shownFar !== howFar()) { drawStory(); drawStrip(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
       if (shownAs !== JSON.stringify(c())) { lasts(); look(); } // the app has worked out something else for it, such as how long it is
       drawMakes();
+      if (Date.now() - pasted < 4000) hooks.toBright();
       parts.querySelector('[data-part=versions]')?.replaceWith(versions());
       speaker();
       const now = project().shots?.[scene().id]?.voice?.url ?? null;

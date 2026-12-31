@@ -101,7 +101,7 @@ test('The button that has scenes made asks for the lines first, all of them can 
   assert.deepEqual(seen, {
     labels: ['In your car, when you see who is over there', 'On your way over', 'When you see what is missing, and what stands in the grass', 'While it runs into the tank'],
     out: 0, empty: [['Go on with these lines', false]], there: true, beside: ['Close', 'Nobody speaks in it'], closed: [0, false], fields: LINES, ready: [['Go on with these lines', true]],
-    sent: [['PUT', 'projects', { words }], ['POST', 'autopilot/film', { better: true }]], left: 0,
+    sent: [['PUT', 'projects', { words }], ['POST', 'autopilot/film', { better: true, of: id }]], left: 0,
   });
   assert.deepEqual([getProject(id).direction.words, getProject(id).scenes.map((s) => s.narration ?? '')], [words, [LINES[0], '']]);
 });
@@ -121,7 +121,7 @@ test('Whoever has written their lines on the page of the film a moment ago is no
     await until(() => document.querySelector('#pilot').open || document.querySelector('dialog.lines-first'), 'Anything at all');
     return { asked: !!document.querySelector('dialog.lines-first'), sent };
   }, id, { opening: LINES[0] });
-  assert.deepEqual(seen, { asked: false, sent: [{ better: true }] });
+  assert.deepEqual(seen, { asked: false, sent: [{ better: true, of: id }] });
   assert.equal(getProject(id).scenes[0].narration, LINES[0]);
 });
 

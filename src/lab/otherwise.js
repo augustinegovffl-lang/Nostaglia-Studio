@@ -36,7 +36,8 @@ export function changesFor(project, id) {
     return all.filter((c, i) => !ways[i] || ways.indexOf(ways[i]) === i).map((c) => ({ ...c, says: says(c.change, c.seconds > durationSec) }));
   });
 }
-export const describeChanges = (id) => changesFor(theFilm(), id).map(({ change, ...shown }) => shown);
+// of: the film that the scene is in, or null for the one that is worked on.
+export const describeChanges = (id, of = null) => changesFor((of && store.getProject(of)) || theFilm(), id).map(({ change, ...shown }) => shown);
 
 // Puts one of them into the film and has the scene made again. Everything else in it stays, also the scene after it, which still begins where this one ends.
 export function makeOtherwise(id, which) {
