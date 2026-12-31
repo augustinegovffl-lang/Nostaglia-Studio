@@ -3,6 +3,7 @@
 //   alike    everybody and everything of somebody's own next to the picture that they gave, twice a second, see src/sight/alike.js
 //   glance   whether the one look to the side can really be seen in the clip
 //   joins    whether the clip begins with the picture on which the one before ended, and whether both are made in the same way
+//   ground   whether the soil stands still, or goes from side to side with the wind, see ground.js
 //   and every rule that the scene breaks already as it was put together, see direction.js
 // What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
 import path from 'node:path';
@@ -16,6 +17,7 @@ import { givenIn } from '../sight/given.js';
 import { canMeasure, measure, readNumbers } from '../sight/index.js';
 import * as store from '../storage.js';
 import { checkDirection, directionOf, glancesIn } from './direction.js';
+import { groundIn, isShaking } from './ground.js';
 import { LIMITS, meets } from './joints.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -30,6 +32,10 @@ function meetingOf({ state, jump, light }, n) {
   if (state === 'open') return { state, text: `There may be a small ${far >= bright ? 'jump' : 'change of the light'} where scene ${n} goes over into this one. Look at it yourself.` };
   return { state, text: jump >= LIMITS.jump[1] ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
 }
+
+// What is said about the ground, see groundIn().
+const groundSays = (g) => (isShaking(g) ? { state: 'found', at: once(g.at), text: `The ground itself moves at ${once(g.at)} seconds, as in an earthquake: ${g.moved} of ${g.of} pieces of it lie about ${Math.round(g.points)} points beside themselves. Only blades of grass may move. That is a mistake of the app, so tell Claude about it.` }
+  : { state: 'fine', at: null, text: `The ground stands still, looked at in ${g.moments === 1 ? 'one moment' : `${g.moments} moments`} of the clip.` });
 
 // ---------- One scene ----------
 // Where the file of a clip is. in: the folder of a clip that is not in this film, see checkVersion().
@@ -66,6 +72,9 @@ export async function checkScene(project, sceneId, { onChild, file = null, keep 
     // The video AI has filmed it, and that clip was measured right after it.
     rows.push(...readNumbers(clip.sight).filter((r) => ['alike', 'twice', 'stranger', 'gone', 'who'].includes(r.what)).map((r) => ({ id: r.what === 'alike' ? 'alike' : 'who', state: STATE[r.state] ?? 'open', text: r.text, at: r.at })));
   }
+  // Blades of grass move in the wind, and the soil under them never does. Only looked at in what the app has drawn: what the video AI films goes its own ways.
+  const ground = scene.composite && !clip.along ? await groundIn(planNow(project, scene), at(clip), { onChild }) : null;
+  if (ground) rows.push({ id: 'ground', ...groundSays(ground) });
   // A film of the video AI goes on from the film of the scene before, also as long as nobody has decided between that one and the drawn scene.
   const last = i > 0 ? versionOf(project, project.scenes[i - 1], clip.along?.from) ?? currentClip(project, project.scenes[i - 1]) : null;
   if (last) rows.push({ id: 'joins', at: 0, ...meetingOf(await meets(at(last), at(clip)), i) });
