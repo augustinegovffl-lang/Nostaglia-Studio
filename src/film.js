@@ -36,6 +36,10 @@ export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_ra
 // turn orange. FFmpeg's quick way from one to the other makes everything about 2.5 of 255 darker, which takes a tenth of its light from a meadow in the evening. So
 // it is asked for the exact one. With FFmpeg 9 that takes no longer.
 export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p';
+// A film that is handed to the video AI has to be in the older system and has to say so. The library that reads it there (PyAV) goes by what the file says since
+// its version 17, and before that it took every film for an older one. The first drawings said that they were newer ones, and weren't: within four pictures the red
+// sky of a film became orange.
+export const HANDED = { scale: 'out_color_matrix=bt601:out_range=tv', tags: ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt470bg'] };
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {
