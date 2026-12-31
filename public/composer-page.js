@@ -19,6 +19,7 @@ import { youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
+import { otherwise } from './otherwise.js';
 import { zoomable } from './zoom.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
@@ -1307,6 +1308,19 @@ export function composerPage(box, hooks) {
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
   const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // What the app can change by itself in a scene that they want to be different. It stays there as long as the scene is the same one, also when the page is drawn anew.
+  let offered = { key: '', box: null };
+  function otherwiseIn(s) {
+    const key = `${s.id} ${madeAt(s)}`;
+    if (offered.key !== key) {
+      const at = '/api/autopilot/film';
+      offered = { key, box: otherwise({
+        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}`); }, take: safely(async (change) => { await hooks.flush(); await api(at, { method: 'POST', body: { scene: s.id, change } }); hooks.pilot(); }),
+        then: 'Or change it yourself with everything that stands below. Then the button to make it again stands here.',
+      }) };
+    }
+    return offered.box;
+  }
   // Scenes that were finished before the app could draw the viewer's own hands and clothes as well as now. They stay as they are until somebody wants them again.
   function withOldHands(now, busy) {
     const all = project().scenes;
@@ -1335,6 +1349,9 @@ export function composerPage(box, hooks) {
     if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
+    // They have seen it already and want something else in it. So the way back to that question is not what comes next.
+    const wish = project().wish?.scene === now.id ? project().wish.text : saidOf(now).state === 'wrong' ? saidOf(now).note ?? '' : null;
+    if (open && isMade && wish !== null) return [el('p', { textContent: `You wanted something else in scene ${n}${wish ? `: "${wish}"` : '.'}` }), otherwiseIn(now), el('div', { class: 'row' }, [look()]), ...withOldHands(now, busy)];
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));

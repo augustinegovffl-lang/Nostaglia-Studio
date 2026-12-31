@@ -160,6 +160,28 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.deepEqual([seen.played, seen.signs], [3, [true, false, true]], 'gone while it plays, and there again when it is over');
   assert.deepEqual([seen.ways, seen.shows], [['Only this scene', 'Your film up to here, 10 seconds'], [['none.mp4', true, false], ['up-to-here.mp4', false, true], ['none.mp4', true, false]]]);
   assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
+  // Something is wrong with it: there is what the app can change by itself, and one press sends that. The box is for everything else.
+  const wrong = await page.run(async () => {
+    const [answers, sent] = [globalThis.fetch, []];
+    globalThis.fetch = async (url, more = {}) => {
+      if (!/\/api\/autopilot\/film/.test(url)) return answers(url, more);
+      sent.push(more.method === 'POST' ? JSON.parse(more.body) : url.split('?')[1]);
+      if (more.method === 'POST') return answers('/api/autopilot');
+      return new Response(JSON.stringify({ changes: [['steps-1', 'I walk slower'], ['steps-2', 'I walk faster'], ['pause-1', 'I look longer at the beginning, for 3 seconds']].map(([id, says]) => ({ id, says, seconds: 5 })) }), { headers: { 'content-type': 'application/json' } });
+    };
+    await press('Something is wrong', { inside: '#pilot' });
+    const box = document.querySelector('#pilot .wish');
+    const chips = await until(() => { const all = [...box.querySelectorAll('.chip')]; return all.length && all; }, 'What the app can change');
+    const [r, body] = [box.getBoundingClientRect(), document.querySelector('#pilot .pilot-body').getBoundingClientRect()];
+    const looks = { says: box.querySelector('p').textContent, chips: chips.map((c) => c.textContent), example: box.querySelector('textarea').placeholder, inSight: r.top >= body.top && r.bottom <= body.bottom + 1 };
+    chips[1].click();
+    await until(() => sent.length > 1, 'What was pressed');
+    return { ...looks, sent };
+  });
+  assert.deepEqual([wrong.says, wrong.example], ['What should be different in this scene?', 'Something else? Write it down, for example: I turn my head too early']);
+  assert.deepEqual([wrong.chips.slice(0, 2), wrong.chips.length], [['I walk slower', 'I walk faster'], 3]);
+  assert.deepEqual(wrong.sent, ['scene=s1', { scene: 's1', change: 'steps-2' }]);
+  assert.equal(wrong.inSight, true, 'and all of it is in sight');
 });
 
 test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
