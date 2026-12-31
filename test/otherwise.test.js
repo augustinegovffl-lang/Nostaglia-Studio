@@ -127,6 +127,8 @@ test('What somebody writes instead stays in sight in the scene itself, and there
   assert.equal(film().scenes[0].composite.you.does[0].seconds, 0.5);
   assert.equal((await agreed(job.id)).step, 'scene-ok');
   assert.match(await asked(job.id), /Last time you said: "The can is hard to see", and then "I look shorter at the beginning, for 0\.5 seconds"\. The app has found /);
+  // The page that was open all the time asks about the new one, and doesn't go on with what they had wanted.
+  await page.run(async () => { await until(() => document.querySelector('.composer-makes p').textContent.startsWith('Scene 1, "The opening", is made.'), 'the page of that scene never heard of it'); });
 
   await ok('PUT', `/api/autopilot/jobs/${job.id}`, { what: 'stop' });
   await quiet();

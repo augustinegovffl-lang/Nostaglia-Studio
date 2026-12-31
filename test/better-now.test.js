@@ -168,19 +168,34 @@ test('In the question about such a scene the button for that is the bright one, 
   const seen = await page.run(async () => {
     await until(() => document.querySelector('#going').innerText.includes('once more'), 'the first page');
     const strip = document.querySelector('#going').innerText.replace(/\s+/g, ' ');
+    // Somebody who wants to write their words first finds a quiet way into the film. There the same button is in sight, and nothing of it changes when they write.
+    await press('Open the film', { inside: '#going' });
+    const field = await until(() => document.querySelector('.composer-lines textarea'), 'the lines of the film');
+    const again = await until(() => document.querySelector('.composer-makes .can-be-better .primary'), 'the same button there');
+    const { top, bottom } = again.getBoundingClientRect();
+    const opened = [again.textContent, top >= 0 && bottom <= innerHeight];
+    field.focus();
+    field.value = 'Oh. Is that really you?';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await until(() => document.querySelector('#save-state').textContent === 'Saved', 'the words were never kept');
+    field.blur();
     document.querySelector('#pilot-open').click();
     const box = await until(() => document.querySelector('#pilot .side-by-side .can-be-better'), 'the question');
     const [r, body] = [box.getBoundingClientRect(), document.querySelector('#pilot .pilot-body').getBoundingClientRect()];
-    return { strip, says: box.innerText.replace(/\s+/g, ' '), bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent), inSight: r.top >= body.top && r.bottom <= Math.min(body.bottom, innerHeight), wide: innerWidth };
+    return { strip, opened, says: box.innerText.replace(/\s+/g, ' '), bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent), inSight: r.top >= body.top && r.bottom <= Math.min(body.bottom, innerHeight), wide: innerWidth };
   });
   assert.equal(seen.wide, 746);
-  assert.match(seen.strip, /The ground stands still now, .* Scenes 1 and 2 were made before that\. Make scenes 1 and 2 once more$/);
+  assert.match(seen.strip, /The ground stands still now, .* Scenes 1 and 2 were made before that\. Open the film Make scenes 1 and 2 once more$/);
+  assert.deepEqual(seen.opened, ['Make scenes 1 and 2 once more', true]);
+  assert.equal(getProject(id).scenes[0].narration, 'Oh. Is that really you?');
   assert.match(seen.says, /Make scenes 1 and 2 once more Everything else stays/);
   assert.deepEqual(seen.bright, ['Make scenes 1 and 2 once more']);
   assert.equal(seen.inSight, true);
   // One press on the first page, and it shows how far it is.
   assert.equal(await page.run(async () => {
     document.querySelector('#pilot').close();
+    document.querySelector('#new').click();
+    await until(() => document.querySelector('#going').innerText.includes('once more'), 'the first page');
     [...document.querySelectorAll('#going button')].at(-1).click();
     await until(() => document.querySelector('#pilot').open && !document.querySelector('#pilot .can-be-better button:not([disabled])'), 'the window of the Autopilot');
     return true;

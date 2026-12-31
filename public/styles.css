@@ -413,6 +413,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .going h2 { margin: 0; font-size: 1.1rem; }
 .going p { margin: 0.25rem 0 0; }
 .going button { flex: none; margin: 0; }
+.going .text { margin-top: 0.4rem; }
 @media (max-width: 640px) { .going { flex-wrap: wrap; } }
 
 /* The start page: moving examples to begin with. */
