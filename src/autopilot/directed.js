@@ -18,6 +18,7 @@ import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
 import { asBefore } from '../composite/before.js';
 import { olderIn } from '../composite/film.js';
+import { useTake } from '../composite/line-takes.js';
 import { filesIn } from '../composite/made.js';
 import { stepsOf } from '../composite/steps.js';
 import { putNext } from '../composite/next.js';
@@ -307,16 +308,25 @@ const speak = {
     return { by: linesOf(projectOf(me))?.by ?? null };
   },
 };
+// What stands above the lines while somebody listens to them. It goes by what is in the film now, because they may take another one that was said before.
+function aboutLines(project, job) {
+  const { lines, by } = linesOf(project);
+  const longer = describeFilm(project, { but: job }).scenes.filter((s) => s.longer).map((s) => s.n);
+  const [one, scenes] = [longer.length === 1, longer.length > 1 ? `${longer.slice(0, -1).join(', ')} and ${longer.at(-1)}` : longer[0]];
+  return `${by} has said ${lines.length === 1 ? 'your line. Listen to it.' : `your ${lines.length} lines. Listen to them.`}${longer.length ? ` In scene${one ? '' : 's'} ${scenes} the words need more time than there was, so ${one ? 'that scene is made again, and you see it' : 'these scenes are made again, and you see them'} once more. ${longer.length < project.scenes.length ? 'The others stay as you said yes to them.' : ''}` : ''}`.trim();
+}
+// A line was said several times, and they take one of them. It is in the film from now on, and takes no credits. When their scenes were joined with another one, they are joined again after their
+// yes to the lines.
+export function takeLine(scene, file) {
+  const project = theFilm();
+  if (!project || !useTake(project, scene, file)) throw fail('This one is not there any more.', 404);
+  store.saveProject(project);
+  for (const { id } of all("SELECT id FROM jobs WHERE kind = 'lines' AND project = ? AND state = 'asking' AND step = 'lines-ok'", project.id)) edit('jobs', id, { note: aboutLines(project, id) });
+}
 const linesOk = {
   id: 'lines-ok', name: 'Your OK for the voice', back: 'speak', always: true, skip: (me) => !linesOf(projectOf(me)),
   told: ({ yes }) => (yes ? 'You like how your lines sound.' : 'You want to hear a line in another way.'),
-  asks(me) {
-    const project = projectOf(me);
-    const { lines, by } = linesOf(project);
-    const longer = describeFilm(project, { but: me.job.id }).scenes.filter((s) => s.longer).map((s) => s.n);
-    const [one, scenes] = [longer.length === 1, longer.length > 1 ? `${longer.slice(0, -1).join(', ')} and ${longer.at(-1)}` : longer[0]];
-    return `${by} has said ${lines.length === 1 ? 'your line. Listen to it.' : `your ${lines.length} lines. Listen to them.`}${longer.length ? ` In scene${one ? '' : 's'} ${scenes} the words need more time than there was, so ${one ? 'that scene is made again, and you see it' : 'these scenes are made again, and you see them'} once more. ${longer.length < project.scenes.length ? 'The others stay as you said yes to them.' : ''}` : ''}`.trim();
-  },
+  asks: (me) => aboutLines(projectOf(me), me.job.id),
 };
 const heard = {
   id: 'heard', name: 'Go on with the film', says: 'Writing your yes down',
@@ -347,7 +357,7 @@ const joined = {
   does(me) {
     const project = projectOf(me);
     const made = filmIn(project);
-    made.scenes = filesIn(project);
+    made.scenes ??= filesIn(project); // written down with the film itself, so whatever was changed while it was being joined isn't in it, see addFilm() in src/runs.js
     store.saveProject(project);
     return { file: made.file };
   },

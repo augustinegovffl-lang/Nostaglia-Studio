@@ -21,7 +21,7 @@ import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
-import { makeBetter, makeNext, worksOn } from './directed.js';
+import { makeBetter, makeNext, takeLine, worksOn } from './directed.js';
 import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
@@ -71,16 +71,17 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'film' && m === 'GET') return { changes: describeChanges(query.get('scene'), query.get('of')) };
   // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
   // film: the scene that the video AI shall film, or 'all'. join: all scenes are joined as they are. voice: the voice that the page has named says their lines.
-  // hear: what was said is heard once more, and a line can be said in another way. silent: the film is made without them, and false takes that back.
+  // hear: what was said is heard once more, and a line can be said in another way. take: the line of a scene as it was said in this file, when it was said several times. silent: the film is made without them, and false takes that back.
   // change: one of the changes above, and the scene is made again with it.
   // better: every scene in which the app draws something better by now is made once more.
   // of: the film on whose page it was pressed. show: nothing is made, somebody only wants to see how far that one is.
   if (a === 'film' && m === 'POST') {
-    const { of, show, scene, film, join, voice, hear, silent, change, better } = await read();
+    const { of, show, scene, film, join, voice, hear, take, silent, change, better } = await read();
     worksOn(of ? String(of) : null, { looks: show === true });
     if (show === true) return everything();
     if (better === true) makeBetter();
     else if (change) makeOtherwise(String(scene ?? ''), String(change));
+    else if (take) takeLine(String(scene ?? ''), String(take));
     else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, hear: hear === true, silent: typeof silent === 'boolean' ? silent : null });
     return everything();
   }

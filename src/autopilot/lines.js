@@ -4,6 +4,7 @@
 //
 // This is asked for, and never just done: the voice that fits such a film uses credits of their own ElevenLabs plan. A free one never steps in here without a word.
 import { noteFor } from '../composite/how-said.js';
+import { nextTake, noteFirst, takesOf } from '../composite/line-takes.js';
 import { canPerform, elevenStatus, seanHere, tooFew } from '../elevenlabs.js';
 import { currentSpeech, hasWords, sayOf } from '../media.js';
 import { spokenOnly } from '../narration.js';
@@ -23,10 +24,10 @@ export const isLeftOut = (project) => !project.options.voice && !!project.unsaid
 export const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceFor(kindOf(project));
 
 // Everything that is said in the film, for the page, or null when there are no words in it.
-//   lines    [{ scene, n, text, how, url, own, again }], in the order of the scenes. how: how it should sound, as somebody wrote it, or as the story asks for as
+//   lines    [{ scene, n, text, how, url, own, again, takes }], in the order of the scenes. how: how it should sound, as somebody wrote it, or as the story asks for as
 //            long as nobody has said it. url: the voice, or null as
 //            long as nobody has said it. own: it is a recording of theirs. again: how many credits it takes to say this one once more, without what somebody writes
-//            about how it should sound
+//            about how it should sound. takes: [{ file, how, now, url }], when it was said several times and they can choose, see src/composite/line-takes.js
 //   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words, and then out is true
 //   by       whose voice says them. plan: whether it comes from their ElevenLabs plan. credits: about how many that takes. left: how many there are, if that is known
 //   few      { need, left, until } when there are not enough for it, see tooFew() in src/elevenlabs.js, or null
@@ -49,7 +50,7 @@ export function linesOf(project) {
   return {
     lines: spoken.map((s) => {
       const [own, said] = [ownOf(project, s), currentSpeech(then, s)];
-      return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
+      return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0, takes: takesOf(then, s).map((t) => ({ ...t, url: `/files/${project.id}/media/${t.file}` })) };
     }),
     open: open.map(numberOf), out, by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
     credits: inTens(letters), left: plan ? status.credits?.left ?? null : null, few: plan && status.ready && letters ? tooFew(letters) : null,
@@ -65,7 +66,8 @@ export function chooseVoice(project, { again = [], how = '' } = {}) {
   project.options.voice = voiceOf(project);
   for (const it of ['spare', 'unsaid', 'unsaidBy']) delete project[it];
   for (const s of project.scenes.filter((x) => again.includes(x.id) && !ownOf(project, x))) {
-    s.edit = { ...s.edit, take: (s.edit?.take ?? 0) + 1 };
+    noteFirst(project, s);
+    s.edit = { ...s.edit, take: nextTake(project, s) };
     if (wish) s.say = wish; else delete s.say;
   }
   return store.saveProject(project);

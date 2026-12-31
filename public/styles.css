@@ -617,7 +617,8 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 .said-lines > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.7rem; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .said-lines p { margin: 0; }
 .said-lines audio { width: 220px; height: 34px; }
-.said-lines .row { grid-column: 2 / -1; margin: 0.3rem 0; scroll-margin-bottom: 5.6rem; } /* above the buttons that stay in sight */
+.said-lines :is(.row, .about-takes) { grid-column: 2 / -1; margin: 0.3rem 0; }
+.said-lines :is(li, .row) { scroll-margin-bottom: 5.6rem; } /* above the buttons that stay in sight */
 .said-lines .row input { flex: 1; min-width: min(19rem, 100%); margin: 0; } /* a whole direction can be read in it */
 .said-lines + .row { position: sticky; bottom: 0; margin: 0; padding: 0.7rem 0 0.2rem; background: var(--card); }
 /* Down to the edge of the window of the Autopilot, as much as .pilot-body leaves there, so that nothing looks out below these buttons. */

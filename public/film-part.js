@@ -155,11 +155,16 @@ export function askAboutScene(asks, { goesOn, answer, compare, changes, again })
 
 // How their words sound. asks: { lines, open, by, plan, then, text }, see linesOf() in src/autopilot/lines.js. then: what comes after a yes, { n } for a scene that is
 // made again, { join } for the whole film, or null when they have to say something else before.   goesOn: whether that happens by itself.   open(scene): shows a
-// scene, so that they can write other words.   first: the scene whose line they want to hear in another way, or null. Then they can say how right away.
-export function askAboutLines(asks, { goesOn, answer, open: show, first = null }) {
+// scene, so that they can write other words.   first: the scene whose line they want to hear in another way, or null. Then they can say how right away.   fresh: the scene
+// whose line was just said once more, or null.   take(scene, file): the line of that scene is the one in this file from now on, when it was said several times.
+let pressed = null; // { url, sound }: a take that somebody has just pressed goes on playing while all of this is drawn anew because of that
+export function askAboutLines(asks, { goesOn, answer, open: show, first = null, fresh = null, take }) {
   const { lines, open, by, plan, then, text } = asks;
   const next = then && (then.join ? 'join all scenes' : `make scene ${then.n} again`);
   const takesAbout = (n) => (plan ? ` (about ${n} credits)` : '');
+  // What the takes are for is told once, under the line that they are at.
+  const several = lines.filter((l) => l.takes?.length);
+  const tells = several.find((l) => l.scene === fresh) ?? several.find((l) => l.url === pressed?.url) ?? several[0];
   const list = el('ol', { class: 'said-lines' }, lines.map((l) => {
     const how = el('input', { type: 'text', maxLength: 80, value: l.how, placeholder: 'For example: quieter, close to tears', 'aria-label': `How the line of scene ${l.n} should sound` });
     // What the voice is told about how to say it takes credits as well.
@@ -172,7 +177,19 @@ export function askAboutLines(asks, { goesOn, answer, open: show, first = null }
     if (l.scene === first) requestAnimationFrame(toField); // as soon as it is on the page
     const [isOpen, number] = [open.includes(l.n), el('span', { class: 'story-n', textContent: l.n, title: `Scene ${l.n}` })];
     if (isOpen || !l.url) return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), hint('New words. Nobody has said them yet.')]);
-    return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), l.own ? hint('Your own recording') : change, el('audio', { src: l.url, controls: true, preload: 'metadata' }), ...(l.own ? [] : [more])]);
+    const sound = pressed?.url === l.url ? pressed.sound : el('audio', { src: l.url, controls: true, preload: 'metadata' });
+    const which = l.takes?.length ? el('div', { class: 'row tight', role: 'group', 'aria-label': `How often the line of scene ${l.n} was said` }, l.takes.map((t, i) => button(`Take ${i + 1}`, () => {
+      for (const other of list.querySelectorAll('audio')) other.pause(); // never two at once, and one that plays would go on without its place on the page
+      pressed = { url: t.url, sound };
+      if (!t.now) sound.src = t.url;
+      sound.currentTime = 0;
+      sound.play().catch(() => {});
+      if (!t.now) take(l.scene, t.file);
+    }, { class: 'chip', 'aria-pressed': String(t.now), title: t.how || 'As the voice thinks best' }))) : null;
+    const item = el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), l.own ? hint('Your own recording') : change, sound, which,
+      l === tells ? el('p', { class: 'hint about-takes', textContent: 'Every take stays. Press one, and you hear it and have it in your film. That takes no credits.' }) : null, ...(l.own ? [] : [more])].filter(Boolean));
+    if (l.scene === fresh) requestAnimationFrame(() => item.scrollIntoView({ block: 'nearest' }));
+    return item;
   }));
   const right = lines.length === 1 ? 'It sounds right' : 'They sound right';
   const bright = lines.some((l) => l.scene === first) ? 'big' : 'primary big';

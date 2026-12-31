@@ -23,6 +23,7 @@ import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { giveNotes } from './composite/how-said.js';
 import { beginAgain } from './composite/begins.js';
+import { givesTime, noteTake } from './composite/line-takes.js';
 import { filesIn } from './composite/made.js';
 import { giveTime, staysAsDrawn } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
@@ -1061,10 +1062,11 @@ async function actLines(run, project) {
       if (credits) p.voiceCredits = (p.voiceCredits || 0) + credits;
       const fresh = lines.filter((l) => p.scenes.some((s) => s.id === l.id) && (said.includes(l) || mediaOf(p, l.id).speech?.key !== l.key));
       fs.mkdirSync(mediaDir(p.id), { recursive: true });
-      for (const { id, key, file, notes } of fresh) {
+      for (const { id, key, file, notes, text, say, take } of fresh) {
         const name = `speech-${shortId(id)}-${Date.now()}.wav`;
         fs.copyFileSync(file, path.join(mediaDir(p.id), name));
         setSpeech(p, id, { file: name, ...store.readJson(notes, {}), key, by: ELEVEN }, neededFiles(p));
+        noteTake(p, id, { voice: project.options.voice, text, say, take }, neededFiles(p));
       }
       followVoice(p, fresh);
     });
@@ -1082,7 +1084,7 @@ async function actLines(run, project) {
 function followVoice(p, spoken) {
   const { each } = p.setup ? planShots(p.setup, p.options) : {};
   for (const scene of p.scenes) {
-    if (scene.composite && spoken.some((s) => s.id === scene.id)) giveTime(p, scene);
+    if (scene.composite && spoken.some((s) => s.id === scene.id)) givesTime(p, scene);
     const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
     if (seconds) scene.durationSec = lengthFor(seconds * (p.lab?.room?.[scene.id] ?? 1), { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
   }
