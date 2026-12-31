@@ -132,6 +132,9 @@ test('What the app can\'t change is written down with its moment, and copied wit
   assert.match(text, /^What should be different in my film "A can for Betsy", made with Nostalgia Studio:\n1\. Scene 3, "Walking over", at 0:\d\d of the film \(1 s into the scene\): "The sky is too dark"\n2\. Scene 7, "It drives away": "It takes long"\n/);
   assert.match(text, /\nScene 3: [\d.]+ s, made .+ walk [\d.]+ to [\d.]+/);
   assert.ok(text.includes('"you":{') && !text.includes(dataDir()), text.slice(0, 600));
+  // Whoever copies what happened on this Mac, and not this letter, has these words in it too.
+  const { text: all } = await ok('GET', '/api/autopilot/letter');
+  assert.match(all, /\n\nWHAT SHOULD BE DIFFERENT in the film "A can for Betsy"\n {2}1\. Scene 3, "Walking over", at 0:\d\d of the film \(1 s into the scene\): "The sky is too dark"\n {2}2\. Scene 7, "It drives away": "It takes long"$/m);
 
   await page.go(`${base}/#${id}`);
   await page.run(async () => {

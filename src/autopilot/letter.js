@@ -175,6 +175,20 @@ export const withoutPrivate = (text, home = os.homedir()) => text.split(home).jo
 // This text is there for the day when something is broken. So one thing that can't be read doesn't take the others with it.
 const safely = (what, make) => { try { return make(); } catch (err) { return [`${what} could not be read:`, `  ${err.message}`]; } };
 
+// What somebody has written down about their finished film, see notes.js, each with its moment.
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const filmOf = (project) => (project.exports ?? []).find((x) => x.film && !x.preview);
+const noteLines = (project, notes) => notes.map(({ scene, at, words }, i) => {
+  const [n, begins] = [project.scenes.findIndex((s) => s.id === scene), filmOf(project).starts?.find((s) => s.id === scene)?.at ?? 0];
+  return `${i + 1}. Scene ${n + 1}, "${project.scenes[n].title}"${at === null ? '' : `, at ${clock(begins + at)} of the film (${at} s into the scene)`}: ${quoted(words)}`;
+});
+// There is a letter of its own for that beside the film. Whoever copies this one instead means these words as well.
+function notesPart(id) {
+  const project = store.getProject(id);
+  const notes = project && filmOf(project) ? notesOn(project) : [];
+  return notes.length ? [`WHAT SHOULD BE DIFFERENT in the film "${project.title}"`, ...noteLines(project, notes).map((l) => `  ${l}`)] : [];
+}
+
 // experiment: the one that somebody is looking at. It comes first then.
 export async function letter({ experiment = null } = {}) {
   const know = canRemember() && isThere() ? all : () => []; // somebody can need this without ever having used the Autopilot
@@ -184,6 +198,7 @@ export async function letter({ experiment = null } = {}) {
   const told = new Set();
   const parts = [
     await aboutHere(),
+    ...know("SELECT DISTINCT project FROM feedback WHERE kind = 'note'").map((x) => safely('WHAT SHOULD BE DIFFERENT IN A FILM', () => notesPart(x.project))),
     ...[...new Set([...first, ...tests])].map((id) => safely('AN EXPERIMENT', () => experimentPart(id, told))),
     safely('THE WHOLE APP', byHand),
     safely('YOUR TASTE', () => ['WHAT YOU LIKE, as the app has counted it', ...tasteLines()]),
@@ -197,14 +212,12 @@ export async function letter({ experiment = null } = {}) {
   return withoutPrivate(parts.map((p) => p.filter(Boolean)).filter((p) => p.length > 1).map((p) => p.join('\n')).join('\n\n')).slice(0, MOST);
 }
 
-// What somebody has written down about their finished film, see notes.js, with everything that is needed to see the same moments again: the version of the app, when each of these
-// scenes was made, what happens in it, and how it is set. The film itself isn't in it.
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// The same alone, with everything that is needed to see these moments again: the version of the app, when each of these scenes was made, what happens in it, and how it is set. The film
+// itself isn't in it.
 export function filmLetter(project) {
-  const [film, notes] = [(project.exports ?? []).find((x) => x.film && !x.preview), notesOn(project)];
+  const [film, notes] = [filmOf(project), notesOn(project)];
   if (!film || !notes.length) throw Object.assign(new Error('Nothing is written down about this film yet.'), { status: 409 });
   const numberOf = (id) => project.scenes.findIndex((s) => s.id === id) + 1;
-  const begins = (id) => film.starts?.find((s) => s.id === id)?.at ?? 0;
   const facts = [...new Set(notes.map((n) => n.scene))].flatMap((id) => {
     const scene = project.scenes[numberOf(id) - 1];
     const clip = currentClip(project, scene);
@@ -217,7 +230,7 @@ export function filmLetter(project) {
   });
   return withoutPrivate([
     `What should be different in my film "${project.title}", made with Nostalgia Studio:`,
-    ...notes.map(({ scene, at, words }, i) => `${i + 1}. Scene ${numberOf(scene)}, "${project.scenes[numberOf(scene) - 1].title}"${at === null ? '' : `, at ${clock(begins(scene) + at)} of the film (${at} s into the scene)`}: ${quoted(words)}`),
+    ...noteLines(project, notes),
     '', `For whoever looks into it: version ${version()}, the film was joined ${when(film.createdAt)} and lasts ${Math.round(film.durationSec * 10) / 10} s, ${film.width}x${film.height}.`, ...facts,
   ].join('\n')).slice(0, MOST);
 }
