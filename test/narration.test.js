@@ -128,6 +128,13 @@ test('the key is tried first, kept private, and never comes back out', async () 
   assert.equal(wrong.status, 400);
   assert.match(wrong.body.error, /did not accept the key/);
   assert.doesNotMatch(wrong.body.error, /sk_wrong/);
+  // A key that was just made may do nothing at first, and somebody who doesn't know that has to read here what to do.
+  plan.restricted = true;
+  const closed = await call('PUT', '/api/voices', { key: KEY });
+  plan.restricted = false;
+  assert.equal(closed.status, 400);
+  assert.match(closed.body.error, /^The key was not saved, because this key may not do everything that the voices need\. .*"Edit".*User to "Access", and save it there\. The key itself stays the same\. Then press Connect here once more\.$/);
+  assert.equal((await call('GET', '/api/voices')).body.ready, false);
   // Without Sean the other voices still work, and somebody else speaks for him. One in the public library is as good as an own one.
   const gaming = ({ body }) => { const { now, choices } = body.kinds.find((k) => k.id === 'gaming'); return choices.find((v) => v.id === now).name; };
   plan.voices.pop();

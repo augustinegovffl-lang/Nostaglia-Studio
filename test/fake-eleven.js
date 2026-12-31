@@ -42,6 +42,8 @@ export async function fakeEleven(dir) {
     const json = (status, data, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(data)); };
     if (req.url.startsWith('/sample/')) { res.writeHead(200, { 'content-type': 'audio/mpeg' }); return res.end('a sample'); }
     if (req.headers['xi-api-key'] !== KEY) return json(401, { detail: { status: 'invalid_api_key', message: `bad ${req.headers['xi-api-key']}` } });
+    // A key that was just made and may do nothing yet, word for word as ElevenLabs answers since 2026.
+    if (plan.restricted) return json(401, { detail: { type: 'authentication_error', code: 'unauthorized', message: 'The API key you used is missing the permission user_read to execute this operation.', status: 'missing_permissions', request_id: 'r1' } });
     if (req.url === '/v1/user/subscription') return json(200, { character_count: ALL - plan.left, character_limit: ALL, next_character_count_reset_unix: 1893456000 });
     if (req.url.startsWith('/v2/voices')) return json(200, { voices: plan.voices });
     if (req.url.startsWith('/v1/shared-voices')) return json(200, { voices: plan.library });
@@ -49,7 +51,7 @@ export async function fakeEleven(dir) {
     if (req.url.startsWith('/v1/voices/add/')) { const id = req.url.split('/').at(-1); plan.added.push(id); return json(200, { voice_id: id }); }
     if (req.url.startsWith('/v1/voices/')) return json(200, { preview_url: `${process.env.NOSTALGIA_ELEVENLABS_URL}/sample/x.mp3` });
     if (plan.busy) { plan.busy -= 1; return json(429, { detail: { status: 'too_many_concurrent_requests' } }); }
-    if (plan.refuse) return json(400, { detail: { status: plan.refuse, message: `${JSON.parse(Buffer.concat(chunks)).text} is refused` } });
+    if (plan.refuse) { const { http: number = 400, ...detail } = typeof plan.refuse === 'string' ? { status: plan.refuse } : plan.refuse; return json(number, { detail: { ...detail, message: `${JSON.parse(Buffer.concat(chunks)).text} is refused` } }); }
     const id = req.url.split('/')[3];
     if (plan.strict && !plan.added.includes(id)) return json(404, { detail: { status: 'voice_not_found' } });
     asked.push({ url: req.url, voice: id, ...JSON.parse(Buffer.concat(chunks)) });

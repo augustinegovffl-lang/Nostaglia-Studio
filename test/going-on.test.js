@@ -441,7 +441,8 @@ test('After the yes to the last scene the button for the voice is in sight, and 
     const box = document.querySelector('#voices');
     await until(() => box.open);
     const key = box.querySelector('input');
-    all.push([document.activeElement === key, box.querySelectorAll('select').length, [...box.querySelectorAll('button')].map((b) => b.textContent)]);
+    // A key that is just made may do nothing at ElevenLabs, so the window says what to set.
+    all.push([document.activeElement === key, box.querySelectorAll('select').length, [...box.querySelectorAll('button')].map((b) => b.textContent), /Text to Speech to "Access", Voices to "Read", and User to "Access"/.test(box.querySelector('ol').textContent)]);
     key.value = 'sk_mine';
     await press('Connect', { inside: '#voices' });
     await until(() => !box.open);
@@ -457,7 +458,7 @@ test('After the yes to the last scene the button for the voice is in sight, and 
     return all;
   });
   assert.deepEqual(seen, [
-    ['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect']], ['Let Sean say them', true],
+    ['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect'], true], ['Let Sean say them', true],
     ['Every scene has your yes, and the film is joined, without your words.', ['Watch your film', true]], ['Let Sean say them', true], [{ silent: true }, { silent: false }],
   ]);
 });
