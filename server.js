@@ -70,7 +70,7 @@ import { howUsed } from './src/approval/painted.js';
 import { allWords, numbersOf, toldNumbers, TRAITS } from './src/approval/profile.js';
 import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
-import { askingOf, wishOf } from './src/autopilot/directed.js';
+import { askingOf, filmBegun, wishOf } from './src/autopilot/directed.js';
 import { linesOf, takeSettings } from './src/autopilot/lines.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
@@ -238,7 +238,7 @@ async function cleanCans(id) {
     try {
       const project = store.getProject(id);
       if (!project || !await freshCans(project) || activeRun(id)) return;
-      store.saveProject({ ...store.getProject(id), media: project.media });
+      store.saveQuietly({ ...store.getProject(id), media: project.media });
     } catch (err) {
       console.error(err); // the picture from before is still there
     }
@@ -509,7 +509,8 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
-    if (a === 'composites' && !b && m === 'GET') return send(res, 200, { ...lastTogether(), things: showThings() });
+    // film: the one that somebody is in the middle of, because a meeting begins a new one.
+    if (a === 'composites' && !b && m === 'GET') return send(res, 200, { ...lastTogether(), things: showThings(), film: filmBegun(url.searchParams.get('of')) });
     if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {
@@ -574,7 +575,7 @@ async function handle(req, res) {
       if (b && !c) {
         if (m === 'GET') {
           await cleanCans(b);
-          if (!activeRun(b)) { const project = store.getProject(b); if (project?.kit && bringMore(project)) store.saveProject(project); }
+          if (!activeRun(b)) { const project = store.getProject(b); if (project?.kit && bringMore(project)) store.saveQuietly(project); }
           return send(res, 200, view(needProject(b)));
         }
         if (m === 'PUT') {

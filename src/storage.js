@@ -61,6 +61,15 @@ export function saveProject(project) {
   writeJson(path.join(projectDir(project.id), 'project.json'), project);
   return project;
 }
+// The app has brought something in it up to date by itself, such as a newer painting of its place. Nobody has worked on it, so it keeps its place in the list, and the
+// film on the first page stays the one that somebody works on, see theFilm() in src/autopilot/directed.js.
+export function saveQuietly(project) {
+  const file = path.join(projectDir(project.id), 'project.json');
+  const { atime, mtime } = fs.statSync(file);
+  writeJson(file, project);
+  fs.utimesSync(file, atime, mtime);
+  return project;
+}
 
 // A new video that looks exactly like one that is there already and that nobody has touched: then the older one is opened, and the list doesn't
 // fill with empty ones. Only the marks that say which one it is may differ. Gives back the one to open.

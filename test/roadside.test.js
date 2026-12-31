@@ -120,7 +120,8 @@ test('without a vehicle there is nobody to meet, and the can may be missing', as
   assert.deepEqual([alone.scenes[0].composite.things.length, alone.direction.fuel], [1, null], 'its place stays empty');
   assert.equal(alone.scenes[0].composite.things[0].cap, undefined, 'and nothing is laid over a vehicle that nobody fills up');
   // The next time the same ones are offered first.
-  const { things, ...last } = await ok('GET', '/api/composites');
+  const { things, film: begun, ...last } = await ok('GET', '/api/composites');
+  assert.equal(begun, null, 'nobody is in the middle of a film yet');
   assert.deepEqual(last, { who: null, vehicle: wagon.profile, fuel: null });
   assert.deepEqual(things.map((x) => [x.id, x.type]), [['gas-can', 'prop']], 'and beside them what comes with the app');
 });
