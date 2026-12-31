@@ -52,6 +52,7 @@ export const NEARER = `
   uniform vec3 nearMirror[${MOST_NEARER}]; // see mirrorOf
   uniform vec2 joins; // see joinsOf
   ${STEADY}
+  vec2 leafNearer(int i, vec2 p, float far); // see wind.js
   // Behind the mirror a point of the place lies where its image is. Back comes how far behind it, as an angle.
   float behind(int i, inout vec3 at) {
     vec3 n = vec3(nearMirror[i].x, 0., nearMirror[i].y), d = at - nearSpot[i];
@@ -98,8 +99,9 @@ export const NEARER = `
   }
   // c: how the first picture shows a point of the place, off: how far off that is, own: how much of it that picture really shows, and doesn't only go on
   // beyond it. beside: see besideIt. at: where the point is, atX, atY: how that changes from one point of the screen to the next. judge: see amiss. grain: a little unevenness, so
-  // that two pictures don't meet along a line.
-  vec3 fromNearer(vec3 c, float off, float own, vec2 beside, vec3 at, vec4 judge, vec3 atX, vec3 atY, float grain) {
+  // that two pictures don't meet along a line. blown: how far the wind takes the tips of the blades there, see wind.js. grass: how much of the point is grass, first in the
+  // first picture, and afterwards in what is seen.
+  vec3 fromNearer(vec3 c, float off, float own, vec2 beside, vec3 at, vec4 judge, vec3 atX, vec3 atY, float grain, vec2 blown, inout float grass) {
     // Where it was painted, the first picture stays alone, and what it really shows it only gives away step by step.
     float away = smoothstep(.15, 1.8, length(judge.xyz - vec3(0., lens.w, 0.))), gone = max(1. - own, away), alone = off - .8;
     vec3 size = vec3(textureSize(nearer, 0));
@@ -134,12 +136,23 @@ export const NEARER = `
         much *= mix(better, smoothstep(.27, .73, better), 1. - smoothstep(7., 14., length(at - from)));
       }
       if (much < .002) continue;
+      // Of every picture its own lit blades sway, and what is dark between them in it stands still. No blade of one picture is at the same spot in another one.
+      float leaf_ = grass;
+      if (at.y == 0. && (told > 0. || blown != vec2(0.))) {
+        vec2 blades = leafNearer(i, p, length(its_ - nearSpot[i]));
+        leaf_ = blades.x;
+        vec2 d = blades.x * blades.y * blown;
+        vec3 there = at - vec3(d.x, 0., -d.y);
+        behind(i, there);
+        there = nearTurn[i] * (there - nearSpot[i]);
+        p = .5 + .5 * vec2(there.x, -there.y) * nearLens[i] / -there.z;
+      }
       vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);
       if (at.y == 0. && even <= 0. && piece.z > .5) seen = fromAbove(seen, i, p, its_, itsX, itsY);
-      if (n < 0) { c = mix(c, seen, much); much *= 1. - away; off = mix(off, alone, much); gone = max(gone - much, away); continue; }
+      if (n < 0) { c = mix(c, seen, much); grass = mix(grass, leaf_, much); much *= 1. - away; off = mix(off, alone, much); gone = max(gone - much, away); continue; }
       // The blades of one reach over into the other there, and its blades into the gaps between them. Otherwise one would see a line where they meet.
       much = clamp(much + 2.5 * judge.w * (seen.g - c.g) / (seen.g + c.g + .002) * much * (1. - much), 0., 1.);
-      c = mix(c, seen, much);
+      c = mix(c, seen, much); grass = mix(grass, leaf_, much);
       off = mix(off, its, much);
     }
     return c;

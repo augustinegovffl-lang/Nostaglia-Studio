@@ -9,7 +9,6 @@
 // background.wind: from 0 to 1, how strong it is. The first half works on the bytes of a picture, so it can be tried without drawing.
 import { linear } from './light.js';
 import { clamp } from './moves.js';
-import { MOST_NEARER } from './nearer.js';
 
 export const ACROSS = 416; // so many points across are enough to know what is grass
 
@@ -127,28 +126,12 @@ export const BLOWN = `
 `;
 // It goes into the shader of the place, behind the one of nearer.js, and needs its numbers.
 export const WIND = `${BLOWN}
-  // How much of a spot is grass, and how much of that its lit blades, in the pictures from other spots, where the viewer sees those. own: how much of it the first
-  // picture really shows. beside: see besideIt.
-  vec2 leafNearer(vec2 much, float own, vec2 beside, vec3 at) {
-    float away = smoothstep(.15, 1.8, length(from - vec3(0., lens.w, 0.))), gone = max(1. - own, away);
-    int joined = int(beside.y);
-    for (int n = beside.x > 0. ? -1 : 0; n < ${MOST_NEARER}; n += 1) {
-      if (n >= many) break;
-      if (n == joined) continue;
-      int i = n < 0 ? joined : n;
-      vec3 its = at;
-      behind(i, its);
-      vec3 q = nearTurn[i] * (its - nearSpot[i]);
-      if (q.z > -.05) continue;
-      vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = rimOf(i, p);
-      if (min(rim.x, rim.y) <= 0.) continue;
-      float there = (n < 0 ? beside.x : gone) * smoothstep(0., .1, min(rim.x, rim.y));
-      float metre = .5 * nearLens[i].y * float(textureSize(nearer, 0).y) / length(its - nearSpot[i]); // so many points of the picture is one metre there
-      vec4 at_ = textureLod(nearer, vec3(p, float(i)), max(0., log2(${TIPS[0]} * metre)));
-      much = mix(much, vec2(at_.a, tipOf(at_.rgb, textureLod(nearer, vec3(p, float(i)), max(1., log2(${TIPS[1]} * metre))).rgb)), there);
-      if (n < 0) gone = max(gone - there * (1. - away), away);
-    }
-    return much;
+  // How much of a spot is grass, and how much of that its lit blades, in a picture from another spot. i: which one, p: where in it the spot is, far: how many metres that was
+  // from the eyes that saw it.
+  vec2 leafNearer(int i, vec2 p, float far) {
+    float metre = .5 * nearLens[i].y * float(textureSize(nearer, 0).y) / far; // so many points of the picture is one metre there
+    vec4 at_ = textureLod(nearer, vec3(p, float(i)), max(0., log2(${TIPS[0]} * metre)));
+    return vec2(at_.a, tipOf(at_.rgb, textureLod(nearer, vec3(p, float(i)), max(1., log2(${TIPS[1]} * metre))).rgb));
   }
   // Clouds go by a hundred times as slowly, and not at all right above the hills.
   vec3 drifted(vec3 d) {
