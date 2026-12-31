@@ -71,7 +71,7 @@ export function plannedFor(project, film) {
   const scenes = starts ? project.scenes.filter((s) => Number.isFinite(at.get(s.id))) : [];
   return {
     project: project.id, mode: modeIn(project), title: project.title, oneTake: inOneTake(project), town: isFilm(project.options), ...(isComposite(project.options) && { own: true }),
-    captions: !!project.options.captions && project.scenes.some(hasWords), speaks: isSaid(project, film), unspoken: film.unspoken ?? [], hushed: film.hushed === true, speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
+    captions: !!project.options.captions && project.scenes.some(hasWords), speaks: isSaid(project, film), unspoken: film.unspoken ?? [], ...(film.spoken?.length && { spoken: film.spoken }), hushed: film.hushed === true, speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
     // Who holds what, compared from one planned scene to the next. A story that somebody wrote themselves has no plan.
     plan: plans && !project.scenes.some((s) => s.mine) ? continuity.check(continuity.input(project), plans).map(({ text, at }) => ({ text, n: at + 1 })) : null,
     melts: directionOf(project)?.edit?.places === 'melt',

@@ -8,13 +8,16 @@ const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const points = (n) => (Math.round(n * 10) / 10).toString();
 const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.8 ? 'quite sure' : sure >= 0.6 ? 'fairly sure' : 'only a hint');
 
+// Where something was found, unless its sentence says so itself.
+const inScene = ({ n, text }) => (n && !new RegExp(`\\bscene ${n}\\b`, 'i').test(text) ? `Scene ${n}: ${text}` : text);
+
 // The rules that somebody has set for this one film, each kept, not kept or still open, see src/inspect/direction.js. Whoever sets rules wants to see them first.
 const KEPT = { fine: ['\u2713', 'Kept'], found: ['\u2715', 'Not kept'], open: ['?', 'Nobody can tell yet, or it is for you to look at'] };
 export function directionView({ name, rules }) {
   const many_ = (state) => rules.filter((r) => r.state === state).length;
   const line = (r) => el('li', { class: r.state }, [
-    el('span', { class: 'mark', textContent: KEPT[r.state][0], title: KEPT[r.state][1], role: 'img', 'aria-label': KEPT[r.state][1] }),
-    el('div', {}, [el('strong', { textContent: r.name }), ...(r.state === 'found' ? r.items.slice(0, 4).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })) : r.how ? [hint(r.how)] : [])]),
+    el('span', { class: 'kept-sign', textContent: KEPT[r.state][0], title: KEPT[r.state][1], role: 'img', 'aria-label': KEPT[r.state][1] }),
+    el('div', {}, [el('strong', { textContent: r.name }), ...(r.state === 'found' ? r.items.slice(0, 4).map((i) => el('p', { textContent: inScene(i) })) : r.how ? [hint(r.how)] : [])]),
   ]);
   const order = { found: 0, open: 1, fine: 2 };
   return el('section', { class: 'direction' }, [
@@ -55,7 +58,7 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
     el('h3', { textContent: found.length ? `${many(found.length, 'thing')} to look at` : 'Nothing wrong was found' }),
     found.length ? el('ul', { class: 'found' }, found.map((f) => el('li', { class: f.stops ? 'stops' : '' }, [
       el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : f.like ? 'compared with the picture that the clip began with, and nobody has counted yet how often that is right' : ''].filter(Boolean).join(', ') }),
-      ...f.items.slice(0, 6).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })),
+      ...f.items.slice(0, 6).map((i) => el('p', { textContent: inScene(i) })),
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
     found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
     scenes ? scenesPart(scenes) : null,

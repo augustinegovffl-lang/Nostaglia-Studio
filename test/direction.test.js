@@ -216,7 +216,14 @@ test('What is still open or not right, for the page of the scenes', () => {
   assert.deepEqual(then.filter((f) => f.state === 'found').map((f) => [f.id, f.from]).sort(), [['alike', 'direction'], ['cuts', 'direction'], ['frozen', 'report']]);
   assert.match(then.find((f) => f.id === 'alike').text, /^At 0 seconds Fuel can has other colours than in your picture\.$/);
   assert.equal(rulesOf(project, { evidence, findings }).ending.state, 'fine');
-  assert.equal(rulesOf(project, { evidence, findings }).silence.state, 'fine');
+  // Between the lines nobody speaks. The film itself knows when they are said, so that doesn't need the part that listens.
+  const quiet = (more) => { const { state, how, items } = rulesOf(project, { evidence: { ...evidence, ...more }, findings }).silence; return `${state}: ${items.map((x) => x.text).join(' ') || how}`; };
+  assert.equal(quiet({}), 'fine: You speak for 1.6 of 31 seconds, and the longest silence between two lines takes 4.4.');
+  assert.equal(quiet({ words: null, spoken: [[1, 2.5], [6, 7.5], [20, 22]] }), 'fine: You speak for 5 of 31 seconds, and the longest silence between two lines takes 12.5.');
+  assert.equal(quiet({ spoken: [[1, 4], [5, 7]] }), 'found: There is no real pause between the lines.', 'the words of one line are not the pause between two');
+  assert.equal(quiet({ words: null, spoken: [[1, 2.5]] }), 'fine: You speak for 1.5 of 31 seconds.');
+  assert.equal(quiet({ words: null }), 'open: The app could not tell that from the finished film. Watch it with this in mind.');
+  assert.equal(rulesOf(project).silence.how, 'It can be told once the film is made.');
 });
 
 test('In the finished film the glance is looked for when it should come, and at no other time', () => {
