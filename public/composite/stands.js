@@ -14,7 +14,7 @@ import { GUSTS } from './wind.js';
 
 const VERTEX = 'varying vec2 at; void main() { at = vec2(position.x + .5, .5 - position.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
 const flat = new THREE.PlaneGeometry(1, 1);
-// Where a leaf has come from. The foot stays where it is, and the higher something is, the further it goes: up to about three centimetres at the very top of
+// Where a leaf has come from. The foot stays where it is, and the higher something is, the further it goes: up to about one centimetre at the very top of
 // something as high as a bush. It leans with the same gusts as the grass around it, only slower, one branch a little before the other, and every leaf trembles
 // in its own time. As with the grass, everything is where it was painted at the first moment of a film.
 const SWUNG = `
@@ -26,7 +26,7 @@ const SWUNG = `
     float slow = sin(6.2831853 * (.43 * t + branch)), quick = sin(6.2831853 * (.81 * t + 1.7 * branch + .2));
     float lean = gust * (.7 + .4 * slow) * dot(side.xy, windAlong) + (.35 + .5 * gust) * (.55 * slow + .25 * quick);
     vec2 trembles = vec2(sin(6.2831853 * (2.3 * t + leaves)), sin(6.2831853 * (1.9 * t + 1.3 * leaves + .3)));
-    return .03 * pow(high, 1.5) * vec2(lean, 0.) + .005 * smoothstep(0., .3, high) * (.3 + .7 * gust) * trembles;
+    return .012 * pow(high, 1.5) * vec2(lean, 0.) + .005 * smoothstep(0., .3, high) * (.3 + .7 * gust) * trembles;
   }
   vec2 cameFrom(vec2 at) {
     vec2 m = vec2((at.x - .5) * card.z, (1. - at.y) * card.w + side.z);
