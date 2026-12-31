@@ -76,7 +76,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
   // of: the film on whose page it was pressed. show: nothing is made, somebody only wants to see how far that one is.
   if (a === 'film' && m === 'POST') {
     const { of, show, scene, film, join, voice, silent, change, better } = await read();
-    worksOn(of ? String(of) : null);
+    worksOn(of ? String(of) : null, { looks: show === true });
     if (show === true) return everything();
     if (better === true) makeBetter();
     else if (change) makeOtherwise(String(scene ?? ''), String(change));

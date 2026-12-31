@@ -69,6 +69,15 @@ test('A press belongs to the film on whose page it is, and only what somebody do
   // One that is not there any more, and no name at all, as from a page of the version before.
   assert.equal((await pilot({ of: 'nobody', show: true })).status, 404);
   assert.equal((await pilot({ show: true })).status, 200);
+
+  // The page of a video without a direction leads to the same window, for example while the video AI films it. The film stays the one that somebody works on.
+  const plain = await ok('POST', '/api/composites', { title: 'Only a wagon', uses: [{ profile: who.betsy }] });
+  assert.equal((await pilot({ of: plain.id, show: true })).status, 200);
+  assert.equal(theFilm().id, older);
+  // And a version of a film from the AI Lab isn't the film.
+  const version = saveProject({ ...structuredClone(getProject(older)), id: 'aversion1', title: 'A version', from: 'lab' });
+  const no = await pilot({ of: version.id, scene: sceneOf(older) });
+  assert.deepEqual([no.status, theFilm().id], [409, older]);
 });
 
 test('Whoever is in the middle of a film reads that where a new one begins, and the bright button leads back to it', { skip: noBrowser || noPage }, async (t) => {

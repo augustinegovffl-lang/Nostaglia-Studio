@@ -58,11 +58,14 @@ export function directedFilms() {
 // The one that is worked on: whichever was changed last.
 export const theFilm = () => store.getProject(directedFilms()[0] ?? '');
 // Somebody has pressed something on the page of a film. That one is worked on from now on, also when another one was changed since. of: its id.
-export function worksOn(of) {
+// looks: nothing is made, they only want to see how far it is. The page of a video without a direction leads to the same window, and then the film stays the one it was.
+export function worksOn(of, { looks = false } = {}) {
   const films = of ? directedFilms() : [];
   if (!of || films[0] === of) return;
-  if (!films.includes(of)) throw fail('This film is not there any more.', 404);
-  store.saveProject(store.getProject(of));
+  const there = store.getProject(of);
+  if (films.includes(of)) store.saveProject(there);
+  else if (!there) throw fail('This film is not there any more.', 404);
+  else if (!looks) throw fail('This is only a version of your film. Open the film itself to go on with it.', 409);
 }
 // The film that somebody is in the middle of, for the window that begins a new one: { id, title } from the yes to its opening picture on until it is joined, or null.
 // of: the film on whose page that window was opened.
