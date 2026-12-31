@@ -23,6 +23,7 @@ import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { giveNotes } from './composite/how-said.js';
 import { beginAgain } from './composite/begins.js';
+import { givesTime, noteTake } from './composite/line-takes.js';
 import { filesIn } from './composite/made.js';
 import { giveTime, staysAsDrawn } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
@@ -1061,10 +1062,11 @@ async function actLines(run, project) {
       if (credits) p.voiceCredits = (p.voiceCredits || 0) + credits;
       const fresh = lines.filter((l) => p.scenes.some((s) => s.id === l.id) && (said.includes(l) || mediaOf(p, l.id).speech?.key !== l.key));
       fs.mkdirSync(mediaDir(p.id), { recursive: true });
-      for (const { id, key, file, notes } of fresh) {
+      for (const { id, key, file, notes, text, say, take } of fresh) {
         const name = `speech-${shortId(id)}-${Date.now()}.wav`;
         fs.copyFileSync(file, path.join(mediaDir(p.id), name));
         setSpeech(p, id, { file: name, ...store.readJson(notes, {}), key, by: ELEVEN }, neededFiles(p));
+        noteTake(p, id, { voice: project.options.voice, text, say, take }, neededFiles(p));
       }
       followVoice(p, fresh);
     });
@@ -1082,7 +1084,7 @@ async function actLines(run, project) {
 function followVoice(p, spoken) {
   const { each } = p.setup ? planShots(p.setup, p.options) : {};
   for (const scene of p.scenes) {
-    if (scene.composite && spoken.some((s) => s.id === scene.id)) giveTime(p, scene);
+    if (scene.composite && spoken.some((s) => s.id === scene.id)) givesTime(p, scene);
     const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
     if (seconds) scene.durationSec = lengthFor(seconds * (p.lab?.room?.[scene.id] ?? 1), { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
   }
@@ -2546,7 +2548,7 @@ async function join(run) {
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');
   const narrated = isNarrated(options);
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
-  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, soft, laid, ...(!preview && project.direction && { scenes: filesIn(project) }), key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), spoken, speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed, voice: narrated ? null : speakerIn(project), unspoken });
+  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, soft, laid, made: project, ...(!preview && project.direction && { scenes: filesIn(project) }), key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), spoken, speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed, voice: narrated ? null : speakerIn(project), unspoken });
   if (!preview && isComposite(options)) forgetJoined(project, 0); // it is all in there now
 }
 // The scenes of a project one after the other in one file, with everything that is heard in it. dir: the folder for what is only needed meanwhile. quick: only to look at for now.
@@ -2684,8 +2686,8 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted,
 }
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time. unspoken: the scenes whose words nobody
-// says, because the voice did not work. scenes: see filesIn in src/composite/made.js.
-async function addFilm(run, { take, meeting, scenes, starts, begins, cuts, faded, soft, laid, spoken, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+// says, because the voice did not work. scenes: see filesIn in src/composite/made.js. made: the project as it was when its scenes began to be joined.
+async function addFilm(run, { take, meeting, made, scenes, starts, begins, cuts, faded, soft, laid, spoken, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const drawn = isFilm(store.getProject(run.projectId).options);
   const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, faded, spoken, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
@@ -2698,7 +2700,7 @@ async function addFilm(run, { take, meeting, scenes, starts, begins, cuts, faded
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ];
     for (const x of [...old, ...p.exports.splice(10)]) forgetVersion(p, x.file);
-    if (p.options.kind !== 'own' && !take && !meeting) keepVersion(p, file);
+    if (p.options.kind !== 'own' && !take && !meeting) keepVersion(p, file, made);
   });
 }
 

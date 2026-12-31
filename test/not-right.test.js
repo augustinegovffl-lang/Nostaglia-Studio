@@ -19,13 +19,14 @@ const { chooseVoice, linesOf } = await import('../src/autopilot/lines.js');
 const { notesOn } = await import('../src/autopilot/notes.js');
 const { GROUND, keepClip } = await import('../src/composite/film.js');
 const { filesIn } = await import('../src/composite/made.js');
+const { inspectVideo } = await import('../src/inspect/index.js');
 const { oneScene } = await import('../src/lab/film.js');
 const { changesFor } = await import('../src/lab/otherwise.js');
 const { applyChange } = await import('../src/lab/variables.js');
 const { currentClip, filmKey, mediaDir, setSpeech, speechKey } = await import('../src/media.js');
 const { say } = await import('../src/review.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
-const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
+const { dataDir, getProject, projectDir, saveProject, writeJson } = await import('../src/storage.js');
 
 test.before(() => mock.method(console, 'error', () => {})); // the clips are only names, so they can't be laid next to each other
 test.after(() => mock.restoreAll());
@@ -179,6 +180,34 @@ test('The scene from before comes back with one press when it was better after a
   const look = one("SELECT * FROM jobs WHERE kind = 'inspect'");
   assert.deepEqual([look.project, look.title], [id, 'Check: A can for Betsy']);
   stopJob(look.id);
+});
+
+test('Whatever the report has found is seen in the film with one press, and another one leads to what can be changed in that scene', { skip: noPage }, async () => {
+  // As if the app had looked at the film, and its picture stood still in the third scene for a while.
+  const from = starts[2].at + 1.5;
+  const seen = { seconds: film().exports[0].durationSec, width: 1080, height: 1920, cuts: [], frozen: [{ from, to: from + 2 }], dark: [], flashes: [], jumps: [], repeats: 0.02, sound: { loudness: -14.5, peak: -1.5, silent: [] } };
+  const think = async (title) => (/^Checking/.test(title) ? { file: 'video-1.mp4', seen, words: null, cutsKnown: true, shots: null, moments: null, changes: null, voice: null } : null);
+  fs.mkdirSync(path.join(projectDir(id), 'exports'), { recursive: true });
+  fs.writeFileSync(path.join(projectDir(id), 'exports', 'video-1.mp4'), 'a film');
+  await inspectVideo(id, { check() {}, run: async () => {}, think });
+  await page.go(`${base}/#${id}`);
+  const found = await page.run(async () => {
+    await until(() => [...document.querySelectorAll('#film button')].find((b) => b.textContent === 'See what the app has found'), 'The report');
+    await press('See what the app has found', { inside: '#film' });
+    const item = await until(() => document.querySelector('#inspection ul.found p'), 'What it has found');
+    const [show, change, ...more] = item.querySelectorAll('button');
+    show.click();
+    const at = document.querySelector('#inspection video').currentTime;
+    const long = [...document.querySelectorAll('#inspection .direction .found')].find((l) => /^25 to 35 seconds/.test(l.querySelector('strong').textContent)).querySelectorAll('button').length;
+    change.click();
+    await until(() => !document.querySelector('#inspection').open && document.querySelector('#review .otherwise .chip'), 'What the app can change');
+    return { says: item.innerText, more: more.length, at, long, title: document.querySelector('#review .pane h2').textContent };
+  });
+  assert.match(found.says, /^Scene 3: .+ Show me Change scene 3$/);
+  assert.ok(Math.abs(found.at - (from - 1)) < 0.02, `${found.at} for ${from}`);
+  assert.deepEqual([found.more, found.long, found.title], [0, 0, 'Scene 3 of 7, Walking over'], 'the whole film is too long, and no scene alone can change that');
+  await page.run(async () => { await press('Cancel', { inside: '#review' }); await until(() => document.querySelector('#film').checkVisibility(), 'The film again'); });
+  assert.deepEqual(isFinished(), FINISHED);
 });
 
 test('A line that should sound different is heard first, which takes no credits', { skip: noPage }, async () => {

@@ -33,6 +33,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now', line
   let problems = false;
   let allEvents = false;
   let most = 12;
+  let saidAgain = null; // { scene, url }: the line that is being said once more, and what it was until then
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   // Every press gives the new state of everything, so the page never has to guess.
@@ -88,7 +89,12 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now', line
     'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job, !asks.then?.look), compare: () => lab(null, { base: job.project, scene: asks.scene }), again: () => again(job.project), changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}&of=${job.project}`), take: async (change) => { await onFilm({ scene: asks.scene, change }, job.project)(); body.scrollTop = 0; } }) })],
     'lines-ok': (job, asks, on) => {
       const tell = answered(job);
-      return [asks.lines ? askAboutLines(asks, { goesOn: on, first: line, answer: (told) => { line = null; return tell(told); }, open: (scene) => go(job.project, scene) }) : hint(asks.text)];
+      // A line that was said once more may stand far below, and it is the one that they want to hear now.
+      const url = (scene) => asks.lines?.find((l) => l.scene === scene)?.url;
+      const fresh = saidAgain && url(saidAgain.scene) !== saidAgain.url ? saidAgain.scene : null;
+      if (fresh) saidAgain = null;
+      const answer = (told) => { line = null; saidAgain = told.yes === false && told.scenes.length === 1 ? { scene: told.scenes[0], url: url(told.scenes[0]) } : null; return tell(told); };
+      return [asks.lines ? askAboutLines(asks, { goesOn: on, first: line, fresh, answer, open: (scene) => go(job.project, scene), take: (scene, file) => { line = null; return onFilm({ scene, take: file }, job.project)(); } }) : hint(asks.text)];
     },
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.

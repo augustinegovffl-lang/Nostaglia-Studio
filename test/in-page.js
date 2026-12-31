@@ -10,6 +10,7 @@ export const noPage = !BROWSER && 'there is no browser here that could open the 
 // A page that draws or waits still answers a small question in between. One that doesn't for so long hangs for good, which happens to this browser now and then without
 // any fault of the page, and the test would wait for it until somebody looks.
 const STUCK = Number(process.env.NOSTALGIA_TEST_STUCK_MS) || 4 * 60000;
+const FORGOTTEN = Number(process.env.NOSTALGIA_TEST_FORGOTTEN_MS) || 30000; // an address that was given for so long and nothing came
 
 // Gives { go, run, first, paint, size, close }. go(url): opens another address, or an empty page without one. run(fn, ...args): what a function gives that runs in the page. It knows nothing from outside, can
 // use press() and until() from below, and import() takes the modules of the page. paint(points): a stroke with the mouse, along points of the window.
@@ -51,11 +52,15 @@ export async function openPage(url) {
     if (wrong) throw new Error(`In the page: ${wrong.exception?.description ?? wrong.text}`);
     return result.value;
   };
-  // From an empty page, because an address that only ends in another way would not open anything anew.
+  // From an empty page, because an address that only ends in another way would not open anything anew. Now and then this browser forgets an address that comes right after the
+  // empty page, and never says so: it stays empty for good. So it is asked again.
   async function go(next = null) {
     await send('Page.navigate', { url: 'about:blank' }, sessionId);
     if (!next) return;
-    await send('Page.navigate', { url: next }, sessionId);
+    for (let came = null; !came;) {
+      let late;
+      came = await Promise.race([send('Page.navigate', { url: next }, sessionId), new Promise((r) => { late = setTimeout(r, FORGOTTEN, null); })]).finally(() => clearTimeout(late));
+    }
     for (;;) { if (await run(() => document.readyState === 'complete' && location.href !== 'about:blank').catch(() => false)) return; if (gone()) throw over(); await new Promise((r) => { setTimeout(r, 40); }); }
   }
   async function paint(points) {
