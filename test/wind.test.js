@@ -35,7 +35,9 @@ const meadow = (g) => {
   const v = tuft(g);
   return [46 * v, 50 * v, 24 * v];
 };
-const seen = (view, eyes) => (x, y) => { const g = toGroundFrom(view, { ...FIRST, ...eyes }, x, y, 9 / 16); return g && g.far !== undefined && Math.hypot(g.side, g.far) < 79 ? meadow(g) : [205 - 90 * (0.44 - y), 84 - 60 * (0.44 - y), 44 + 40 * (0.44 - y)]; };
+// The same meadow, painted by somebody who put the dark spots where the light ones are.
+const other = (g) => (onRoad(g) ? meadow(g) : [46, 50, 24].map((v) => v * (2 - tuft(g))));
+const seen = (view, eyes, ground = meadow) => (x, y) => { const g = toGroundFrom(view, { ...FIRST, ...eyes }, x, y, 9 / 16); return g && g.far !== undefined && Math.hypot(g.side, g.far) < 79 ? ground(g) : [205 - 90 * (0.44 - y), 84 - 60 * (0.44 - y), 44 + 40 * (0.44 - y)]; };
 const pointsOf = (w, h, at, four = false) => { const many = four ? 4 : 3; const b = new Uint8Array(w * h * many).fill(255); for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) at((x + 0.5) / w, (y + 0.5) / h).forEach((v, e) => { b[(y * w + x) * many + e] = Math.max(0, Math.min(255, Math.round(v))); }); return b; };
 
 test('grass is known by its colour, also when everything is red in the evening', () => {
@@ -154,6 +156,15 @@ test('the ground stands still and only the tips of the grass move, the first mom
   const there = [await draw(0, 8, { nearer }), await draw(1, 8, { nearer })];
   assert.ok(differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot) > 0.09, `the grass hardly moves from close by: ${differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot)}`);
   assert.ok(differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot) < 0.3, `the road moves from close by: ${differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot)}`);
+  // Two pictures never have the same blade at the same spot. The ones that sway are those of the picture that is seen, also when there is another one of the same ground.
+  const aside = { ...spot, x: 0.6, z: 2.7 };
+  picture(path.join(media, 'nearer-two.png'), spot.width, spot.height, seen({ horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, aside, other));
+  const both = [...nearer, { ...aside, file: 'nearer-two.png', of: nearer[0].of }];
+  const two = [await draw(0, 8, { nearer: both }), await draw(1, 8, { nearer: both })];
+  const close = (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 2.6;
+  const [light, dark] = [differs(...two, (g) => close(g) && tuft(g) > 1.2, spot), differs(...two, (g) => close(g) && tuft(g) < 0.75, spot)];
+  assert.ok(light > 0.09, `the blades that are seen hardly move: ${light}`);
+  assert.ok(dark < 0.5 * light, `the ground between them moves: ${dark}, and the blades ${light}`);
 });
 
 test('the wind blows on from one scene to the next, and only a film begins as it was painted', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
