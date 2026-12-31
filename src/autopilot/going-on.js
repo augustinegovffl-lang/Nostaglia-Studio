@@ -41,10 +41,13 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   if (voice?.job?.state === 'asking') return { says: 'Your words have a voice now. Listen to them, and say whether they sound right.', button: 'Listen to them', to: 'pilot' };
   if (chosen) return { says: 'A scene was filmed by the video AI. Choose which of the two versions you want.', button: 'Look at both', to: 'pilot' };
   const now = at('working') ?? at('waiting');
-  if (now) return { says: `${called(now)} is being made. You see it as soon as it is there.`, button: 'Show me', to: 'pilot', busy: true };
-  if (BUSY.includes(voice?.job?.state)) return { says: 'Your words get their voice now.', button: 'Show me', to: 'pilot', busy: true };
+  // Something that is in line may have to wait, for room on this Mac or after an error, and then nobody is to think that it is being made.
+  const atWork = (says, why, waits = says) => ({ says: why ? `${waits} waits. ${why}` : says, button: 'Show me', to: 'pilot', busy: true });
+  if (now) return atWork(`${called(now)} is being made. You see it as soon as it is there.`, now.job.why, called(now).slice(0, -1));
+  if (BUSY.includes(voice?.job?.state)) return atWork('Your words get their voice now.', voice.job.why, 'The voice for your words');
   if (films?.busy) return { says: 'The video AI films it now.', button: 'Show me', to: 'pilot', busy: true };
-  if (BUSY.includes(joins?.state)) return { says: 'Every scene has your yes, and they are joined to one film now.', button: 'Show me', to: 'pilot', busy: true };
+  if (BUSY.includes(joins?.state)) return atWork('Every scene has your yes, and they are joined to one film now.', joins.why, 'Every scene has your yes. Joining them');
+  if (at('failed')) return { says: `${called(at('failed'))} could not be made.`, button: 'See why', to: 'pilot' };
   if (joins) return { says: 'Every scene has your yes. Joining them to one film has stopped.', button: 'Look at it', to: 'pilot' };
   if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film', watch: true } : null;
   if (comes) return { says: `You said yes to scene ${comes.n - 1}. The next one is "${comes.name}".`, button: 'Go on with it', to: 'film' };

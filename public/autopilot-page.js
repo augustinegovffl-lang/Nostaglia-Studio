@@ -188,9 +188,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   const queue = part({ class: 'queued' }, (jobs) => (jobs.length ? [
     el('h3', { textContent: 'Next' }),
     el('ul', {}, jobs.map((j, i) => el('li', {}, [
-      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : inSentences(...(j.note && j.state !== 'waiting' ? [`${STATE[j.state]}: ${j.note}`] : [STATE[j.state], j.note]), j.left && `${upper(j.left)} of work`))]),
+      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : j.again ? inSentences(j.error && upper(j.error), j.note) : inSentences(...(j.note && j.state !== 'waiting' ? [`${STATE[j.state]}: ${j.note}`] : [STATE[j.state], j.note]), j.left && `${upper(j.left)} of work`))]),
       el('div', { class: 'row tight' }, [
-        j.state === 'paused' || j.idle ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
+        j.state === 'paused' || j.idle ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : j.again ? button('Try it now', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
         button('Take out', act(`/jobs/${j.id}`, { what: 'stop' }), { class: 'quiet' }),
       ].filter(Boolean)),
     ]))),
@@ -398,7 +398,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     // One bright button at a time: what waits for an answer, then starting again after an emergency stop, then the next step of the film, then the test of
     // this Mac, then the rest.
     const asks = !!data.needs.length || (!!data.film && (!!data.film.comes || (!goesOn() && !!(data.film.next || data.film.why))));
-    if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency });
+    if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency, told: data.needs[0]?.what === 'failed' ? data.needs[0].job : null });
     // As long as somebody works on their film, the test is only offered, and nothing on this page is brighter than the film.
     // It stands below what is being made right now then, and that stands above the list of the scenes, which gets longer with each of them: whoever has said yes to a
     // scene sees how far the next one is.
@@ -414,7 +414,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     if (tab === 'now') {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })), goesOn());
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
-      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && !j.answered && j.id !== working?.id).map(({ id, title, state, note, idle, left }) => ({ id, title, state, note, idle, left: roughly(left) })));
+      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && !j.answered && j.id !== working?.id).map(({ id, title, state, note, idle, left, later, error, project }) => ({
+        id, title, state, note, idle, left: roughly(left), ...(state === 'waiting' && later && error && { again: true, error: data.film && project === data.film.project ? null : error }), // of the film it stands in its card already
+      })));
       kind ??= (data.film && data.kinds.find((k) => k.own)?.id) || data.kinds[0].id;
       const mine = data.kinds.find((k) => k.id === kind).own ? data.own : null;
       own.placeholder = mine ? OWN_IDEA[plays.way ?? s.way] : 'Your idea, or leave it empty and the app thinks one up';

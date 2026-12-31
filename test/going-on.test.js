@@ -26,6 +26,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
   const at = (scenes, more, rest = {}) => whereItStands({ film: film(scenes, more), ready: true, opening: true, ...rest });
   const kept = scene(1, 'kept');
   const early = (more, test = {}) => whereItStands({ film: null, ready: false, opening: false, asks: [], test: { running: null, short: null, drawn: null, opening: null, ...test }, ...more });
+  const LATER = 'The pen broke. The app tries again at 7:35 AM.';
   const all = {
     'nothing yet': [early(), 'Go on with it', 'film'],
     'the opening picture waits': [early({ asks: [{}] }), 'Look at it', 'film'],
@@ -36,6 +37,8 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     'the opening is another one now': [early({ opening: true }, { short: {}, drawn: { film: '/files/d.mp4' }, opening: { taken: false } }), 'Go to the short test', 'test'],
     'the first scene comes': [at([scene(1, 'new')], { next: { scene: 's1', n: 1, does: 'make' } }), 'Go on with it', 'film', 's1'],
     'it is being made': [at([scene(1, 'new', { job: { state: 'working' } })]), 'Show me', 'pilot'],
+    'it is tried again later': [at([kept, scene(2, 'new', { job: { state: 'waiting', why: LATER } })]), 'Show me', 'pilot'],
+    'it could not be made': [at([kept, scene(2, 'new', { job: { state: 'failed' } })], { next: { scene: 's2', n: 2, does: 'make' } }), 'See why', 'pilot'],
     'it waits for a yes': [at([scene(1, 'look', { job: { state: 'asking' } })]), 'Look at it', 'pilot'],
     'it was made by hand': [at([scene(1, 'look')], { next: { scene: 's1', n: 1, does: 'look' } }), 'Go on with it', 'film', 's1'],
     'it was sent back': [at([kept, scene(2, 'look', { sent: 'slower', job: { state: 'asking' } })]), 'Open that scene', 'film', 's2'],
@@ -52,6 +55,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     'both versions are there': [at([kept], { films: { busy: true, scenes: [{ n: 1, state: 'asking' }] } }), 'Look at both', 'pilot'],
     'all can be joined': [at([kept], { next: { does: 'join' } }), 'Go on', 'pilot'],
     'they are being joined': [at([kept], { whole: true, joins: { state: 'working' } }), 'Show me', 'pilot'],
+    'joining them waits': [at([kept], { whole: true, joins: { state: 'waiting', why: LATER } }), 'Show me', 'pilot'],
     'joining them has stopped': [at([kept], { whole: true, joins: { state: 'failed' } }), 'Look at it', 'pilot'],
     'it is finished': [at([kept], { whole: true }, { finished: new Date().toISOString() }), 'Watch it', 'film'],
   };
@@ -64,6 +68,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
   // Nobody has changed anything in a scene that is only made once more because the voice needs longer for its words, and so nothing says so.
   assert.deepEqual(['a changed one', 'one whose words need more time'].map((when) => all[when][0].says), ['Scene 2, "Getting out", was changed, so it is made again.', 'Scene 2, "Getting out", needs a little more time for your words, so it is made once more.']);
   assert.match(all['the short test is made'][0].says, /^The short test/);
+  assert.deepEqual(['it is tried again later', 'joining them waits'].map((when) => all[when][0].says), [`Scene 2, "Getting out" waits. ${LATER}`, `Every scene has your yes. Joining them waits. ${LATER}`]);
   assert.match(all['the larger test is made'][0].says, /^The movement test/);
   assert.equal(at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z' }), null, 'an old film doesn\'t stand there for ever');
 });

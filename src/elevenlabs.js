@@ -79,6 +79,14 @@ const creditsLeft = async (key, signal) => {
   return all - gone;
 };
 
+// Whether the plan has room for so many letters, as far as that was known when it was asked last: { need, left, until }, or null when there is enough, or when nobody
+// can know. until: when new credits come, or null.
+export function tooFew(letters) {
+  const { left, resets } = readJson(creditsFile(), null) ?? {};
+  if (!Number.isFinite(left) || left >= letters * SPARE || (resets && new Date(resets) <= new Date())) return null;
+  return { need: letters * SPARE, left, until: resets ?? null };
+}
+
 // Voices that somebody made or added themselves, and those of the public library, by name.
 const mine = async (key, name) => (await call(key, 'GET', `/v2/voices?page_size=100${name ? `&search=${encodeURIComponent(name)}` : ''}`)).voices ?? [];
 const inLibrary = async (key, name, signal) => (await call(key, 'GET', `/v1/shared-voices?page_size=30&search=${encodeURIComponent(name)}`, undefined, signal)).voices ?? [];

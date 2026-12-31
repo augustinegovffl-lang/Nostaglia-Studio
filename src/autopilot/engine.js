@@ -4,6 +4,7 @@
 // It never touches the AI models itself: everything heavy goes through the one line in runs.js, where a person always comes first.
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
+import path from 'node:path';
 import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
 import { answerAsk, asksOf, yesToAll } from '../approval/index.js';
 import { orders } from '../approval/redraw.js';
@@ -11,7 +12,7 @@ import { canDraw } from '../draw.js';
 import { closeDrawer } from '../drawer.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
-import { getProject, saveProject } from '../storage.js';
+import { dataDir, getProject, saveProject } from '../storage.js';
 import { TRIES } from '../tries.js';
 import { add, all, canRemember, change, close, edit, isThere, newId, note, now, one, setSetting, setting, together, used } from './db.js';
 import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
@@ -142,8 +143,12 @@ function whyNotNow(job, mac, { step = kinds[job.kind]?.steps.find((s) => !job.id
   return whyWait(now, mac, { light: is('light'), looks: is('looks'), here: job.origin === 'person', ...more });
 }
 export const heldBy = (id) => held.get(id) ?? null;
-// Why a job that is in line doesn't go on, in one sentence, or null when it only waits for its turn.
-export const whyItWaits = (job) => (job.state === 'waiting' ? heldBy(job.id)?.text ?? (job.later ? job.note : null) : null);
+// Why a job that is in line doesn't go on, in full sentences, or null when it only waits for its turn. What went wrong the last time comes first: whoever sits in front of it wants to know that,
+// and not only when it is tried again.
+export function whyItWaits(job) {
+  const stays = job.state === 'waiting' ? heldBy(job.id)?.text ?? (job.later ? job.note : null) : null;
+  return stays && [job.error, stays].filter(Boolean).map((text) => `${text.replace(/^[a-z]+(?= )/, (word) => word.charAt(0).toUpperCase() + word.slice(1))}${/[.!?]$/.test(text) ? '' : '.'}`).join(' ');
+}
 // Somebody looks at the page while something waits for room, for the socket or for the night. So it is measured again right away, and not only minutes later.
 export function lookAgain() {
   if (!held.size || busy || Date.now() - looked < Math.min(5000, every())) return;
@@ -228,16 +233,20 @@ function leave(me, err) {
     return;
   }
   console.error(err);
+  // What FFmpeg says names a file with all of its folders. Its name is enough for whoever reads that.
+  const says = err.message.split(' ').map((word) => (word.startsWith(dataDir()) ? path.basename(word) : word)).join(' ');
   const tries = (step ? stepOf(id, step)?.tries ?? 0 : 0) + 1;
-  if (step) setStep(id, step, { state: 'failed', tries, error: err.message, ended: now() });
+  if (step) setStep(id, step, { state: 'failed', tries, error: says, ended: now() });
   const { retries } = settings();
   // What is paid for is asked for a second time at most. After that a person decides whether more of it is spent.
   const paid = step && all('SELECT DISTINCT step FROM usage WHERE job = ? AND step LIKE ?', id, `paid/${step}/%`).length > 1;
   const again = !err.final && !paid && tries <= retries;
   const minutes = WAITS[Math.min(tries, WAITS.length) - 1];
-  const what = paid && !err.final ? `${err.message} A paid service was asked twice for it, so nothing more is spent before you say so.` : err.message;
-  edit('jobs', id, again ? { state: 'waiting', error: err.message, later: new Date(Date.now() + minutes * minute()).toISOString(), note: `Tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}` } : { state: 'failed', error: what, note: null, ended: now() });
-  note(again ? `"${job.title}", ${stepName(job)}: ${err.message} It tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.` : `"${job.title}" stopped at "${stepName(job)}": ${what}`, { job: id, level: again ? 'warn' : 'bad' });
+  const what = paid && !err.final ? `${says} A paid service was asked twice for it, so nothing more is spent before you say so.` : says;
+  const later = new Date(Date.now() + minutes * minute());
+  const at = `tries again at ${later.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`; // "in 15 minutes" would still stand there after ten of them
+  edit('jobs', id, again ? { state: 'waiting', error: says, later: later.toISOString(), note: `The app ${at}` } : { state: 'failed', error: what, note: null, ended: now() });
+  note(again ? `"${job.title}", ${stepName(job)}: ${says} It ${at}.` : `"${job.title}" stopped at "${stepName(job)}": ${what}`, { job: id, level: again ? 'warn' : 'bad' });
 }
 // While something is being made, the limits are still looked at. What is reached then ends the work after the clip that is being made.
 function watchOver(me, began, before) {
