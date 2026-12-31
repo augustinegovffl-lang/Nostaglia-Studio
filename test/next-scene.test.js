@@ -221,7 +221,7 @@ test('somebody writes their words once for the whole film, each for its moment, 
   const [quiet, said] = [opening(), opening()];
   assert.deepEqual(moments(said), [['opening', 1], ['walk', null], ['take', null], ['pour', null]], 'nobody says anything any more once the engine runs');
   assert.deepEqual(cleanWords({ walk: 'a', take: 5, drives: 'b', pour: 'c'.repeat(700) }), { walk: 'a', pour: 'c'.repeat(400) });
-  said.direction.words = { opening: 'This one is there already.', walk: 'It has been such a long time.', take: 'Is it empty again? Wait there, I will help you.', pour: '  ' };
+  said.direction.words = { opening: 'This one is there already.', walk: 'It is already getting very dark now.', take: 'Is the lamp on again? Wait, I will look there.', pour: '  ' };
   for (const p of [quiet, said]) while (putNext(p));
   assert.deepEqual(said.scenes.map((s) => s.title), quiet.scenes.map((s) => s.title));
   assert.deepEqual(said.scenes.map((s) => s.narration), ['', '', said.direction.words.walk, said.direction.words.take, '', '', ''], 'only what comes afterwards is told by it');

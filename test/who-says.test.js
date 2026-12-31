@@ -233,7 +233,7 @@ test('When the voice can\'t speak nobody else does. It is one try, and they can 
   await ok('POST', '/api/autopilot/film', { silent: true });
   assert.deepEqual([(await film()).whole, (await film()).next], [true, null], 'and that film is there already');
   // With other words it is asked again.
-  await ok('PUT', `/api/projects/${id}`, { scenes: project().scenes.map((s, i) => (i ? s : { ...s, narration: 'Is that really you?' })) });
+  await ok('PUT', `/api/projects/${id}`, { scenes: project().scenes.map((s, i) => (i ? s : { ...s, narration: 'What is that there?' })) });
   const other = await film();
   assert.deepEqual([other.next?.does, other.voice.open], ['voice', [1]]);
 });
