@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { leftOut } from '../public/composite/behind.js';
+import { leftOut, pointsLeftOut } from '../public/composite/behind.js';
 
 const [W, H] = [400, 300];
 const FLOOR = 240; // where the edge of the door is
@@ -21,7 +21,7 @@ const DOOR = within(20, FLOOR, 380, 290);
 // what: the parts of the vehicle above its door. more: what else of them the picture shows. Gives how much is left out at a point.
 function out(what, more = () => false) {
   const picture = { width: W, height: H, who: drawn((x, y) => y < FLOOR && one(HEAD, BODY, more)(x, y)), ride: drawn(one(DOOR, ...what)) };
-  const data = leftOut(picture, AT);
+  const data = pointsLeftOut(picture, AT);
   return { picture, data, at: (x, y) => data[y * W + x] };
 }
 const HIGH = within(140, 100, 150, FLOOR); // the high back of a seat
@@ -94,6 +94,29 @@ test('from wherever somebody looks, they are never cut off straight', () => {
   }
   assert.ok(some > 5000, `${some} points of them are left out`);
   assert.ok(longest <= 4, `${longest} points in a row`);
+});
+
+test('what is left of them beside the top of a seat ends evenly, without steps', () => {
+  // The top of this seat lies a bit below their neck. There they get narrower towards it, along a slanted line.
+  const { picture, at } = out([within(140, 136, 150, FLOOR)]);
+  const soft = leftOut(picture, AT);
+  // For each row where exactly half of them is left out, seen from the seat outwards.
+  const ends = (value) => { const rows = []; for (let y = 129; y < 135; y += 1) { let x = 139; while (x > 100 && value(x, y) < 127.5) x -= 1; const [a, b] = [value(x, y), value(x + 1, y)]; rows.push(x + (a - 127.5) / (a - b)); } return rows; };
+  const bends = (rows) => Math.max(...rows.slice(2).map((v, i) => Math.abs(v - 2 * rows[i + 1] + rows[i])));
+  const [before, now] = [ends(at), ends((x, y) => soft[y * W + x])];
+  assert.ok(Math.max(...now) - Math.min(...now) > 1.5, `the line is slanted: ${now.map((v) => v.toFixed(1))}`);
+  assert.ok(bends(before) > 0.9, `it has steps before: ${before}`);
+  assert.ok(bends(now) < 0.35, `and none after: ${now.map((v) => v.toFixed(2))}`);
+  // Nothing else changes: a bit away from every edge it is the same, also behind a thin post.
+  for (const what of [[HIGH], [HIGH, RIM, COLUMN], [within(152, 185, 160, FLOOR), bar([138, FLOOR], [96, 96], 6)]]) {
+    const one_ = out(what);
+    const even = leftOut(one_.picture, AT);
+    for (let y = 140; y < FLOOR - 4; y += 1) for (let x = 4; x < W - 4; x += 1) {
+      const k = y * W + x;
+      if ([-3, 3].some((d) => one_.data[k + d] !== one_.data[k] || one_.data[k + d * W] !== one_.data[k]) || [-3, 3].some((d) => [-3, 3].some((g) => one_.data[k + d + g * W] !== one_.data[k]))) continue;
+      assert.ok(Math.abs(even[k] - one_.data[k]) < 40, `${x}, ${y}: ${even[k]} and not ${one_.data[k]}`);
+    }
+  }
 });
 
 test('the comparison with the files leaves out the same', { skip: spawnSync('python3', ['-c', 'import cv2, numpy']).status !== 0 && 'Python with OpenCV is not here' }, () => {

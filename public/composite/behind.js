@@ -20,7 +20,9 @@ const SOLID = 127;
 // neck: how far down their head goes, cut: below that line nothing of them is seen, all of it from 0 to 1 of the picture.
 // Gives how much of them is left out at each point, from 0 to 255. Where the vehicle itself is, that is as at the next point beside it, so an edge is always in
 // the middle of the part that covers it.
-export function leftOut({ width, height, who, ride }, { face, neck, cut }) {
+export const leftOut = (picture, at) => evenly(pointsLeftOut(picture, at), picture);
+// The same with a plain yes or no at each point.
+export function pointsLeftOut({ width, height, who, ride }, { face, neck, cut }) {
   const row = (part) => Math.min(height, Math.max(0, Math.ceil(part * height - 0.5)));
   const [first, last] = [row(neck), row(cut)];
   const middle = Math.min(width - 1, Math.max(0, Math.round(face[0] * width - 0.5)));
@@ -124,4 +126,16 @@ function spread(out, part, width, height) {
     if (y < height - 1) { from(i, i + width, 1); if (x < width - 1) from(i, i + width + 1, SQRT2); if (x > 0) from(i, i + width - 1, SQRT2); }
   }
   return out;
+}
+
+// Points of yes and no make steps wherever an edge is slanted. Beside the viewer the vehicle is large, and then those steps are seen in somebody's clothes. So
+// every point is mixed with those around it, and where half of them is left out the edge goes on evenly.
+function evenly(out, { width, height }) {
+  let from = Float32Array.from(out);
+  let to = new Float32Array(from.length);
+  for (let round = 0; round < 3; round += 1) for (const [by, long, across, other] of [[1, width, width, height], [width, height, 1, width]]) {
+    for (let k = 0; k < other; k += 1) for (let i = 0; i < long; i += 1) { const at = k * across + i * by; to[at] = (from[i > 0 ? at - by : at] + 2 * from[at] + from[i < long - 1 ? at + by : at]) / 4; }
+    [from, to] = [to, from];
+  }
+  return Uint8Array.from(from, Math.round);
 }
