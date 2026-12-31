@@ -6,9 +6,10 @@ import { asksOf } from '../approval/index.js';
 import { stepsOf } from '../composite/steps.js';
 import { describeMotionTest } from '../motion-test.js';
 import { whatIsBetter } from '../../public/older.js';
+import { listProjects } from '../storage.js';
 import { answeredElsewhere, describeFilm, theFilm } from './directed.js';
 
-const DAYS = 3; // how long a finished film stands there, for whoever hasn't seen it yet
+const DAYS = 3; // how long a finished film stands there beside something newer, for whoever hasn't seen it yet. Until they begin that, it stays.
 const called = (s) => `Scene ${s.n}, "${s.name}",`;
 const BUSY = ['working', 'waiting'];
 
@@ -23,10 +24,10 @@ function beforeScenes({ opening, asks, test }) {
   return { says: 'You said yes to the opening picture. Next is the short test: the first 16 seconds, the way your film will play. It costs nothing.', button: 'Go to the short test', to: 'test' };
 }
 // film: see describeFilm() in directed.js. asks: what is shown beside their own pictures and waits for a yes. ready: whether the scenes can be made. finished: when
-// the film was joined, or null.   Gives { says, button, to, scene, busy, watch, asksWords }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
+// the film was joined, or null. newest(): whether nobody has worked on anything else since.   Gives { says, button, to, scene, busy, watch, asksWords }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
 // scenes that were made before the app drew something better made once more, see makeBetter() in directed.js. scene: the one
 // that is opened in the film. busy: nobody has to do anything, it is only shown. watch: the finished film is to be seen.
-export function whereItStands({ film, asks = [], ready, opening, test, finished = null }) {
+export function whereItStands({ film, asks = [], ready, opening, test, finished = null, newest = () => false }) {
   if (!ready) return beforeScenes({ opening, asks, test });
   const { scenes, next, comes, voice, films, whole, joins } = film;
   const at = (state) => scenes.find((s) => s.job?.state === state);
@@ -49,7 +50,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   if (BUSY.includes(joins?.state)) return atWork('Every scene has your yes, and they are joined to one film now.', joins.why, 'Every scene has your yes. Joining them');
   if (at('failed')) return { says: `${called(at('failed'))} could not be made.`, button: 'See why', to: 'pilot' };
   if (joins) return { says: 'Every scene has your yes. Joining them to one film has stopped.', button: 'Look at it', to: 'pilot' };
-  if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film', watch: true } : null;
+  if (whole) return finished && (Date.now() - Date.parse(finished) < DAYS * 86400000 || newest()) ? { says: 'Your film is finished.', button: 'Watch it', to: 'film', watch: true } : null;
   if (comes) return { says: `You said yes to scene ${comes.n - 1}. The next one is "${comes.name}".`, button: 'Go on with it', to: 'film' };
   if (next?.does === 'look') return { says: `${called(scenes[next.n - 1])} is made. Look at it beside your originals, and say whether it is right.`, button: 'Go on with it', to: 'film', scene: next.scene };
   if (next?.does === 'make') {
@@ -73,7 +74,7 @@ export function goingOn() {
     const { opening, ready } = stepsOf(project) ?? {};
     if (ready === undefined) return null;
     const joined = (project.exports ?? []).find((x) => x.film && !x.preview);
-    const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt });
+    const step = whereItStands({ film: ready ? describeFilm(project) : null, asks: asksOf(project), ready, opening, test: ready ? null : describeMotionTest(), finished: joined?.createdAt, newest: () => listProjects().find((p) => !p.from)?.id === project.id });
     return step && { ...film, ...step };
   }, { ...film, says: 'Everything that you have made is there. Open it to go on.', button: 'Open your film', to: 'film' });
 }
