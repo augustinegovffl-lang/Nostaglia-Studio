@@ -40,6 +40,8 @@ export const PARTS = [
     pretend: 'Films that go away from their drawing by as much as the one that your Mac made on December 29, 2 to 5 of 1080 points. Your files went along with them: they were off by half a point to 1 point usually, and by 1 to 2 when all of the ground was painted anew. A film that shows something else was thrown away, and the scene stayed as the app draws it.', real: null },
   { id: 'direction', name: 'Your direction, checked after every scene', tests: ['direction', 'shown', 'sounding'], station: 'film', shows: 'All scenes are joined to one film, and it keeps its direction', only: true,
     pretend: 'A film out of plain shapes that keeps 22 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
+  { id: 'ground', name: 'The ground stands still', tests: ['ground'], station: 'film', shows: 'The ground stands still', only: true,
+    pretend: null, real: 'Small pieces of the ground were followed through seven scenes. Where the soil stands still they lie at most 0.8 of 1080 points beside themselves, where the wind took it along 1.5 to 8, and in a scene of a real Mac, in which the meadow shook, 5 to 10.' },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];

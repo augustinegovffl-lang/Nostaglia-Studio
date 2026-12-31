@@ -6,6 +6,7 @@ import path from 'node:path';
 import { findEye } from '../../public/composite/find-eyes.js';
 import { findWheels } from '../../public/composite/find-wheels.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { soundsOf } from '../../public/composite/sound.js';
 import { nextOfStory } from '../../public/composite/stories.js';
 import { inWords } from '../../public/review-words.js';
 import { waysHere } from '../drawer.js';
@@ -30,8 +31,14 @@ export function scenesOf(project) {
   return scenes;
 }
 
-// Wrong clips for each of the three things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
+// The ground goes from side to side by half a hundredth of the picture, as if the wind took the soil along. Nothing else moves with it.
+const shaken = ({ width, height }) => {
+  const [far, top] = [2 * Math.max(1, Math.round(width * 0.003)), 2 * Math.round(height * 0.3)];
+  return `split[a][b];[b]crop=${width - 2 * far}:${height - top}:${far}+${far}*sin(4.5*t):${top}:exact=1[c];[a][c]overlay=${far}:${top}`;
+};
+// Wrong clips for each of the four things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
 const WRONG = [
+  { n: 2, row: 'ground', name: 'a ground that shakes', how: shaken },
   { n: 2, row: 'joins', name: 'a scene in which everything is suddenly a little nearer', how: ({ width, height }) => `scale=${Math.round((width * 1.05) / 2) * 2}:-2,crop=${width}:${height}` },
   { n: 3, row: 'alike', name: 'a figure that is a little too wide', how: ({ width, height }) => `scale=${Math.round((width * 1.12) / 2) * 2}:${height},crop=${width}:${height}` },
   { n: 3, row: 'alike', name: 'a figure in other colours', how: () => 'hue=h=70' },
@@ -102,6 +109,7 @@ export async function firstPerson(t) {
     ['Every scene begins exactly where the one before ended', 'joins', (all) => `All ${all} places where two scenes meet were compared.`],
     ['Everybody looks like the pictures that were brought in', 'alike', (all, fine) => `The same lines, proportions and colours in ${fine} of ${all} comparisons${all > fine ? ', and in the others it can\'t be told' : ''}.`],
     ['The glance to the side can be seen', 'glance', () => 'Once, after the engine has started, and then forward again.'],
+    ['The ground stands still', 'ground', (all) => `Looked at in ${all} scenes. Only blades of grass move a little in the wind.`],
   ];
   const can = canInspect();
   for (const [name, what, right] of LOOKS) {
@@ -156,5 +164,24 @@ export async function firstPerson(t) {
     t.fact('wrong', seen);
     const [missed, alarms] = [seen.filter((s) => s.state !== 'found'), seen.filter((s) => s.again !== 'fine')];
     return { ok: !missed.length && !alarms.length, says: `${missed.length ? `It missed ${missed.map((s) => s.name).join(', and ')}.` : `It noticed ${seen.map((s) => s.name).join(', ')}.`} ${alarms.length ? 'But it also says something about the right one.' : 'With the right clip in its place again it said nothing.'}` };
+  });
+  // The same for the finished film: the door of the own car opens, and nothing is heard of it.
+  await t.try('A sound that is missing in the finished film is noticed', async () => {
+    const project = projectOf(id);
+    const [out, film] = [project.scenes[1], project.exports.find((x) => x.film && !x.preview)];
+    const door = soundsOf(planOf(project, out.composite)).hits.filter((h) => h.name.startsWith('car-door')).map((h) => film.starts.find((s) => s.id === out.id).at + h.at);
+    const now = async () => { const { direction, checked } = await second.call('GET', `/api/projects/${id}/direction`); return { checked, ...direction.rules.find((r) => r.id === 'sounds') }; };
+    const right = path.join(dir, 'right-film.mp4');
+    const before = await now();
+    fs.copyFileSync(file, right);
+    try {
+      const silent = `volume=0:enable='between(t,${(door[0] - 0.1).toFixed(2)},${(door.at(-1) + 0.5).toFixed(2)})'`;
+      await run(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', right, '-c:v', 'copy', '-af', silent, '-c:a', 'aac', file]);
+      await second.call('POST', `/api/projects/${id}/inspect`, {});
+      const after = await t.until(async () => { goes(await live('inspect')); const s = await now(); return s.checked !== before.checked && s; }, { minutes: 20, what: 'The film was not looked at once more' });
+      const said = after.items.map((x) => x.text).join(' ');
+      t.fact('missing', { before: before.state, state: after.state, says: said });
+      return { ok: before.state !== 'found' && after.state === 'found' && /door/.test(said), says: after.state === 'found' ? said : 'Two seconds of its sound were taken out, and it said nothing about that.' };
+    } finally { fs.copyFileSync(right, file); }
   });
 }
