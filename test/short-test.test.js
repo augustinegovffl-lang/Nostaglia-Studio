@@ -10,14 +10,16 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, call, ok, add, dir, painted, bring } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
-const { lookKey } = await import('../src/approval/look.js');
+const { hasYes, lookKey } = await import('../src/approval/look.js');
 const { compositeKey, drawnKey, newerPlaces, placesHere, stillAt, withNewer } = await import('../src/composite/film.js');
 const { bringInstead } = await import('../src/composite/meeting.js');
 const { aboutThing, broughtAs, GAS_CAN, inLibrary, ownThing, showThings } = await import('../src/composite/things.js');
 const { listProfiles, needProfile } = await import('../src/library.js');
+const { say } = await import('../src/review.js');
 const { approvedOpening, createShort } = await import('../src/roadside.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { kitDir } = await import('../src/shelf.js');
+const { addVersion, mediaDir } = await import('../src/shot-files.js');
 const { getProject, listProjects, projectDir, saveProject } = await import('../src/storage.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { nextOfStory, shortOf } = await import('../public/composite/stories.js');
@@ -183,6 +185,83 @@ test('of a place the app can get a better picture, and a film only takes it when
   fs.writeFileSync(path.join(kit, was), 'their own');
   ground.original[0].file = was;
   assert.deepEqual(await newerPlaces(film), []);
+});
+
+test('what somebody has seen in the short test and said yes to isn\'t shown once more before its scene, as long as it is exactly the same', async () => {
+  const begun = await agreed('Seen in the test');
+  // Somebody sits in the cart, and their eyes are marked, so that they can look to the side in the end.
+  begun.kit[begun.direction.vehicle].eyes = [0.44, 0.5].map((x) => ({ x, y: 0.5, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] }));
+  begun.approval.looks[begun.scenes[0].id].key = lookKey(begun, begun.scenes[0]);
+  saveProject(begun);
+  const { profile, asset } = await ownThing(GAS_CAN);
+  const fuel = { profile: profile.id, asset: asset.id };
+  const { project: short } = await createShort(begun, { fuel });
+  // They have watched it. In here that is a file with nothing in it. With the button their film gets what they saw, and is made like that.
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test');
+  const look = drawnKey(short, short.scenes[0]);
+  const seen = { short: { fuel, better: false }, project: short.id, from: { id: begun.id, look: lookKey(begun, begun.scenes[0]), made: look }, start: { file: 'start.png', look }, versions: { d: { film: 'version-d-1.mp4' } } };
+  const write = (test) => { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'roadside.json'), JSON.stringify(test)); };
+  write(seen);
+  fs.writeFileSync(path.join(folder, 'version-d-1.mp4'), 'a film');
+  await ok('POST', '/api/move/test', { what: 'keep', id: 'd' });
+  const kept = JSON.parse(fs.readFileSync(path.join(folder, 'roadside.json'), 'utf8'));
+  const film = getProject(begun.id);
+  assert.deepEqual([kept.saved.id, film.kit[film.direction.fuel].app], ['d', GAS_CAN]);
+  // One scene after the other is made, looked at, and gets a yes.
+  const filmed = (p, s) => {
+    const file = `clip-${s.id}.mp4`;
+    fs.mkdirSync(mediaDir(p.id), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir(p.id), file), 'made');
+    delete p.media?.[s.id];
+    addVersion(p, s.id, 'clip', { key: compositeKey(p, s), drawn: drawnKey(p, s), file, seconds: s.composite.seconds });
+    say(p, s, { state: 'kept' });
+  };
+  const asked = (test) => {
+    write(test);
+    const p = structuredClone(film);
+    const list = [];
+    for (let next = p.scenes[0]; next; next = nextOfStory(p)) {
+      if (next !== p.scenes[0]) p.scenes.push(sanitizeScenes([{ narration: '', prompt: '', ...next }])[0]);
+      const scene = p.scenes.at(-1);
+      if (!hasYes(p, scene)) list.push(scene.title);
+      filmed(p, scene);
+    }
+    return list;
+  };
+  assert.deepEqual(asked(kept), ['The engine'], 'nobody is asked about the can again, but nobody has seen the look to the side yet');
+  assert.deepEqual(asked(seen), ['The can', 'The engine'], 'they haven\'t said yes to the test');
+  assert.deepEqual(asked({ ...kept, short: undefined }), ['The can', 'The engine'], 'it was another test, which isn\'t the beginning of a film');
+  assert.deepEqual(asked({ ...kept, from: { ...kept.from, id: 'another-film' } }), ['The can', 'The engine'], 'it was the test of another film');
+  assert.deepEqual(asked({ ...kept, start: { ...kept.start, look: 'x' } }), ['The can', 'The engine'], 'its scene was changed after they have seen it');
+  assert.deepEqual(asked({ ...kept, project: 'gone' }), ['The can', 'The engine'], 'it isn\'t there any more');
+  // In the film something is another thing than in the test, from its first scene on. All scenes before the can are finished like that and have their yes.
+  write(kept);
+  const all = told(film);
+  const [n, can] = [all.scenes.findIndex((s) => s.title === 'The can'), film.direction.fuel];
+  const asks = (edit, later = () => {}) => {
+    const p = structuredClone(all);
+    p.scenes = p.scenes.slice(0, n + 1);
+    for (const s of p.scenes) edit(s.composite.things.find((t) => t.asset === can), s.composite, p);
+    for (const s of p.scenes.slice(0, n)) filmed(p, s);
+    later(p, p.scenes[n]);
+    return !hasYes(p, p.scenes[n]);
+  };
+  assert.equal(asks(() => {}), false);
+  assert.equal(asks((thing) => { thing.tall *= 1.2; }), true, 'it is larger');
+  assert.equal(asks((thing) => { thing.keys[0].side += 0.5; }), true, 'it stands somewhere else');
+  assert.equal(asks((thing) => { thing.look = { ...thing.look, warm: 0.3 }; }), true, 'it has another colour');
+  assert.equal(asks((thing, composite) => { composite.light = { ...composite.light, much: 0.2 }; }), true, 'the evening is another one');
+  assert.equal(asks((thing, composite, p) => { p.kit[can].made = { file: 'another-can.glb' }; }), true, 'it is another can');
+  // Whoever is being asked about it already, or wanted something else, has the last word. An update of the app doesn't take their question away.
+  const said = (answer) => (p, scene) => { p.approval.looks[scene.id] = { key: lookKey(p, scene), pictures: [], said: answer }; };
+  assert.deepEqual([null, 'no', 'change', 'yes'].map((answer) => asks(() => {}, said(answer))), [true, true, true, false]);
+  const walk = all.scenes.findIndex((s) => s.title === 'Walking over');
+  const before = structuredClone(all);
+  for (const s of before.scenes.slice(0, walk)) filmed(before, s);
+  assert.equal(hasYes(before, before.scenes[walk]), true);
+  said('no')(before, before.scenes[walk]);
+  assert.equal(hasYes(before, before.scenes[walk]), false, 'nor does a scene that only goes on from the one before');
+  fs.rmSync(folder, { recursive: true });
 });
 
 test('one button makes the short test, with the picture they have said yes to, and one more brings what they saw into the film', { skip: noBrowser }, async () => {
