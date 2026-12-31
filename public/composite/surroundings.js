@@ -930,7 +930,8 @@ ${NEARER}${WIND}
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       vec2 beside = besideIt(s.beyond, below ? g.x : look.x);
-      float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
+      // Far away its small clouds are flatter than a point of the picture, and one would see fine lines across where two paintings meet.
+      float off_ = length(at - from), grain = below ? (1. - smoothstep(8., 14., off_)) * cloudy(g * 3.1) + .6 * (1. - smoothstep(4., 7.5, off_)) * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       // How it suits the end of the way, and how much of it is shown yet as it suits the beginning.
       float early = 1. - judgeLate;
       vec3 own = c;

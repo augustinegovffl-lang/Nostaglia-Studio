@@ -126,7 +126,13 @@ export const NEARER = `
       // Where no picture fits any more and only one that fits badly meets another, they go over into each other over a longer way.
       float slow = 1. + .4 * judge.w * (max(0., its) + max(0., off));
       float much = (n < 0 ? beside.x : gone) * smoothstep(0., 1., inside + .35 * grain * inside * (1. - min(1., inside)));
-      if (n >= 0) much /= 1. + exp(clamp(1.8 * (its - off) / slow, -30., 30.));
+      if (n >= 0) {
+        // Close to the viewer the better one of two is seen alone, up to about a metre around where they meet. With a little of the other one over it the grass there
+        // was soft, although both of them are sharp. Further away that metre is only a few points high, and one would see a line there instead. Where a picture ends, it
+        // still goes over softly: beyond its edge there may be none that fits.
+        float better = 1. / (1. + exp(clamp(1.8 * (its - off) / slow, -30., 30.)));
+        much *= mix(better, smoothstep(.27, .73, better), 1. - smoothstep(7., 14., length(at - from)));
+      }
       if (much < .002) continue;
       vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);
       if (at.y == 0. && even <= 0. && piece.z > .5) seen = fromAbove(seen, i, p, its_, itsX, itsY);
