@@ -479,6 +479,8 @@ test('A finished film out of own files is compared with these files, and the rep
   assert.equal(first.report.findings.alike.state, 'fine');
   assert.match(first.report.findings.alike.how, /^Wren looks like your picture: the same lines, proportions and colours at all \d+ moments that were compared\.$/);
   assert.ok(first.report.score.parts.find((x) => x.id === 'character').points > 0, 'there are points for it');
+  // Whoever directs a film has set its words, and no AI judges it by reading them.
+  assert.deepEqual(['story', 'ending'].map((id) => [first.report.findings[id].state, first.report.findings[id].how]), Array(2).fill(['open', 'The pictures tell the story, so it is for you to judge.']));
   // The report says rule by rule what became of the direction, and the page of the scenes gets what is left to do.
   const rules = Object.fromEntries(first.report.direction.rules.map((r) => [r.id, r]));
   assert.deepEqual(['alike', 'still', 'silent', 'cuts', 'zoom', 'can', 'drives'].map((id) => `${id} ${rules[id].state}`), ['alike fine', 'still fine', 'silent fine', 'cuts fine', 'zoom fine', 'can open', 'drives open']);

@@ -17,7 +17,7 @@ import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
-import { checkDirection, inOneGo, openFindings } from './direction.js';
+import { checkDirection, directionOf, inOneGo, openFindings } from './direction.js';
 import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
@@ -75,9 +75,11 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const wanted = { story: project.story ?? null, test: !!project.later?.length, feeling: project.story?.feeling ?? null, talks: talksIn(e.mode) };
   const before = like && inspectionOf(like)?.report;
   const lines = ({ scenes }) => scenes.map((s) => s.line).join('\n');
-  const story = (before?.story?.listener || (wanted.talks && before?.story?.curious)) && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
+  // In a film that somebody directs the words are their own, and the pictures tell the story. What Gemma thinks of a line that it can only read says nothing about that.
+  const theirs = directionOf(project) && { why: lines(e).trim() ? 'The words in it are yours, and the pictures tell the story. So it is for you to judge.' : 'The pictures tell the story, so it is for you to judge.' };
+  const story = theirs || ((before?.story?.listener || (wanted.talks && before?.story?.curious)) && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
     : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
-      : await time('story', () => think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) }))));
+      : await time('story', () => think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) })))));
   hands.check();
   const id = newId();
   add('inspections', { id, at: now(), job, project: projectId, experiment, file: name, mode: e.mode, title: planned.title, by_rules: RULES, seconds: (Date.now() - began) / 1000, report: { evidence: e, story, took }, band: 'open', critical: 0 });
