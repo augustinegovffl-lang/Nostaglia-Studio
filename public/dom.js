@@ -13,6 +13,9 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+// Who has made a file that comes with the app, and under which licence, with a link to where it is from. by: { by, license, url }.
+export const madeBy = (by) => [`by ${by.by}, `, el('a', { href: by.url, target: '_blank', rel: 'noopener', textContent: by.license })];
+
 // Whether the app can draw 3D films by itself, in a browser without a window, see src/drawer.js. Then no page has to stay open for them.
 export const draws = { alone: false };
 export const staysOpen = (text) => (draws.alone ? '' : text);

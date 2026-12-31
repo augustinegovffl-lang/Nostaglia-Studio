@@ -33,7 +33,7 @@ export async function ownThing(id) {
   await keepThumb(profile, asset, fs.readFileSync(path.join(dir, about.picture)));
   const now = needProfile(profile);
   Object.assign(now, { tall: about.tall, description: about.description });
-  now.assets.find((a) => a.id === asset).app = id;
+  Object.assign(now.assets.find((a) => a.id === asset), { app: id, maker: about.from });
   saveProfile(now);
   return inLibrary(id);
 }

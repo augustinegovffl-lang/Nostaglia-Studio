@@ -3,7 +3,7 @@
 // right here, and the file itself always stays as it was.
 import { brushWindow } from './brush.js';
 import { Frames } from './composite/frames.js';
-import { el } from './dom.js';
+import { el, madeBy } from './dom.js';
 import { eyeWindow } from './eye-window.js';
 
 export const KINDS = {
@@ -513,7 +513,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
           el('summary', { textContent: 'The file, and where it belongs' }),
           el('label', {}, ['Name of this file', el('input', { value: wanted.name, maxLength: 60, onchange: (e) => edit(p, wanted, { name: e.target.value }) })]),
           choice('It belongs to', Object.entries(KINDS).map(([id, [title]]) => [id, title]), p.type, (v) => change(() => api(`/api/library/${p.id}`, { method: 'PUT', body: { type: v } }))()),
-          el('p', { class: 'hint', textContent: `${wanted.original.length === 1 ? wanted.original[0].name : count(wanted.original.length, 'file')}, ${megabytes(wanted.bytes)}, ${wanted.kind === 'model' ? '3D' : `${wanted.width} by ${wanted.height} points`}. Kept exactly as you gave it.` }),
+          el('p', { class: 'hint', textContent: `${wanted.original.length === 1 ? wanted.original[0].name : count(wanted.original.length, 'file')}, ${megabytes(wanted.bytes)}, ${wanted.kind === 'model' ? '3D' : `${wanted.width} by ${wanted.height} points`}. ${wanted.maker ? 'It came with the app. Made ' : 'Kept exactly as you gave it.'}` }, wanted.maker ? [...madeBy(wanted.maker), '.'] : []),
           el('div', { class: 'row' }, [
             el('button', { type: 'button', textContent: 'Check that it is unchanged', onclick: safely(async (e) => { e.target.disabled = true; try { const { same } = await api(`/api/library/${p.id}/files/${wanted.id}/check`); checked.textContent = same ? 'It is still exactly the file you gave.' : 'This file is damaged or gone. Add it again from your own copy.'; checked.classList.toggle('warn', !same); } finally { e.target.disabled = false; } }) }),
             wanted.original.length === 1 ? el('a', { class: 'button', href: `${wanted.urls.original}?save=${encodeURIComponent(wanted.original[0].name)}`, download: wanted.original[0].name, textContent: 'Save a copy of the original' }) : null,

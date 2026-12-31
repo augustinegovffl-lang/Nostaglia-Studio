@@ -53,6 +53,7 @@ import { inTime } from './public/composite/stories.js';
 import { bringMore } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether, leanCloser } from './src/composite/meeting.js';
+import { showThings } from './src/composite/things.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { giveTime } from './src/composite/words.js';
@@ -503,7 +504,7 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
-    if (a === 'composites' && !b && m === 'GET') return send(res, 200, lastTogether());
+    if (a === 'composites' && !b && m === 'GET') return send(res, 200, { ...lastTogether(), things: showThings() });
     if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {

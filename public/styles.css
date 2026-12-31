@@ -986,6 +986,7 @@ dialog#meet { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; }
 .meet-slot { padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
 .meet-slot.over { border-color: var(--accent); }
 .meet-slot h3 { margin: 0 0 0.5rem; }
+.meet-slot > small { display: block; }
 .meet-large { --high: clamp(120px, 27vh, 240px); display: grid; place-items: center; height: var(--high); margin-bottom: 0.5rem; border-radius: 8px; overflow: hidden; }
 .meet-large img { max-width: 100%; max-height: var(--high); object-fit: contain; }
 .meet-small { display: flex; flex-wrap: wrap; gap: 0.35rem; min-height: 56px; max-height: 118px; margin: 0.5rem 0; overflow: auto; }
@@ -1019,6 +1020,10 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
 .move-film.large { width: auto; max-width: 100%; max-height: none; height: min(76vh, 48rem); }
 .move-film.small { max-height: 15rem; }
+.move-beside { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.move-beside > div > :first-child { margin-top: 0; }
+.move-came { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 13rem)); gap: 0.9rem; }
+.move-came .move-film { aspect-ratio: 4 / 3; background: #45474d; }
 .move-film.blank { display: grid; place-items: center; background: var(--blank); color: var(--muted); }
 .move-page figure { margin: 0; }
 .move-page figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.86rem; }
@@ -1035,7 +1040,7 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .motions .card { margin: 0; padding: 0.6rem 0.8rem; }
 .move-read { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; }
 .end-picture { display: block; width: 8rem; border-radius: 8px; }
-@media (max-width: 720px) { .move-page .three, .move-page .three.four, .move-read { grid-template-columns: minmax(0, 1fr); } .move-page .apart > :last-child { padding-left: 0; border-left: 0; } }
+@media (max-width: 720px) { .move-page .three, .move-page .three.four, .move-read, .move-beside { grid-template-columns: minmax(0, 1fr); } .move-page .apart > :last-child { padding-left: 0; border-left: 0; } }
 .move-page h1 { margin: 0; font-size: 1.3rem; }
 .motions { margin-top: 0.8rem; }
 .fields[hidden] { display: none; }

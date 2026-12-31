@@ -80,9 +80,10 @@ export function nextOfStory(project) {
   return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
 }
 // The beginning of a film in one short scene, played exactly like its scenes, so that somebody sees how everything moves before any of them is made, see
-// src/motion-test.js. It begins with the opening picture: the viewer sits there for a moment, gets out, walks over, and takes what stands in the grass. Nobody speaks.
-// fits(seconds): how long it may be, when not every length will do.
+// src/motion-test.js. It begins with the opening picture: the viewer sits there for a moment, gets out, walks over, takes what stands in the grass, and looks back at
+// whoever is met. Nobody speaks. fits(seconds): how long it may be, when not every length will do.
 const SITS = 1.3; // seconds
+const RESTS = 0.8; // for how long that last look stays before the film ends
 export function shortOf(project, { fits = (s) => Math.ceil(s * 20) / 20 } = {}) {
   const opening = { ...project, scenes: project.scenes.slice(0, 1) };
   const from = cleanScene(opening.scenes[0].composite);
@@ -91,7 +92,7 @@ export function shortOf(project, { fits = (s) => Math.ceil(s * 20) / 20 } = {}) 
   const made = (does, more = {}) => cleanScene({ ...from, seconds: 60, ...more, camera: { ...from.camera, kind: 'you' }, you: { ...from.you, does: does.map((d, i) => ({ id: `s${i + 1}`, ...d })) } });
   const first = [{ what: 'wait', seconds: SITS }, ...steps('out')];
   const walks = (near) => [...first, ...steps('walk', { near })];
-  const does = [...walks(stopsAt(opening, ({ near }) => made(walks(near)))), ...steps('take')];
+  const does = [...walks(stopsAt(opening, ({ near }) => made(walks(near)))), ...steps('take'), { what: 'wait', seconds: RESTS }];
   return made(does, { seconds: fits(restsAt(opening, made(does))) });
 }
 // For how many seconds the head still turns when everything in a scene has happened. The next scene begins with a head that is at rest, so without these seconds

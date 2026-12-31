@@ -1,10 +1,10 @@
 // The window for a meeting at the roadside: who is met, their vehicle, and what the viewer brings, each chosen from the own library. One button then does all
 // the rest: it takes the backgrounds away, finds the wheels, puts them into the seat and stands them in the opening picture. All three files stay as they
-// are, and when one is missing its place stays empty. One picture that shows somebody in their vehicle is used once, also when it was added for both. See
-// src/composite/meeting.js.
+// are, and when one is missing its place stays empty. One picture that shows somebody in their vehicle is used once, also when it was added for both. Beside the own
+// things stands what comes with the app, such as a real gas can. It is never chosen by itself. See src/composite/meeting.js and things.js.
 import { joinAnew, putAboard, sumOf, wheelsIn } from './aboard-window.js';
 import { touchedUp } from './composite/aboard.js';
-import { el } from './dom.js';
+import { el, madeBy } from './dom.js';
 import { choicesOf, firstOf, isNamed, sameFile, showsVehicle, usable } from './library-choices.js';
 import { bringFiles, cutItOut, dropOn, hasBackground } from './shelf-page.js';
 
@@ -17,12 +17,15 @@ const ACCEPTS = 'image/*,.png,.webp,.jpg,.jpeg,.heic';
 // hooks: { api, safely, open(project): shows the new video, changed(): the library has changed }
 export function meetingWindow(dialog, { api, open, changed = () => {} }) {
   let library = [];
+  let things = []; // what comes with the app: [{ id, name, type, url, from }]
   let chosen = {};
   let busy = null; // what is being done right now, in words
   let wrong = null;
   let asked = null; // a question in the middle of it: { text, yes, no, answer }
   const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
 
+  // Everything that can be chosen for one of the three: the own pictures, and behind them what comes with the app.
+  const choicesFor = (type) => [...choicesOf(library, type), ...things.filter((x) => x.type === type).map((x) => ({ key: `app ${x.id}`, app: x.id, url: x.url, name: x.name, by: x.from }))];
   // How much higher than wide each picture is.
   const shapesOf = async (choices) => new Map(await Promise.all(choices.map(async (c) => {
     const img = el('img', { src: c.url });
@@ -33,7 +36,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
     library = await api('/api/library');
     for (const { key, type } of SLOTS) {
       const choices = choicesOf(library, type);
-      const same = chosen[key] && choices.find((c) => c.key === chosen[key].key);
+      const same = chosen[key] && choicesFor(type).find((c) => c.key === chosen[key].key);
       if (same) { chosen[key] = same; continue; }
       if (chosen[key] === null && !last) continue;
       chosen[key] = firstOf(choices, last?.[key]);
@@ -118,11 +121,11 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
         car = fileOf(await joinAnew(api, car.asset));
       }
       let can = null;
-      if (fuel) { say(`Taking ${fuel.name} out of its picture`); can = await ready(fuel); }
+      if (fuel && !fuel.app) { say(`Taking ${fuel.name} out of its picture`); can = await ready(fuel); }
       changed();
       say('Putting all of it into the opening picture');
       const met = vehicle.joined ? vehicle.name : who?.name ?? car.profile.name;
-      const made = await api('/api/composites', { method: 'POST', body: { title: isNamed(met) ? `Meeting ${met}` : 'Meeting by the road', meeting: { vehicle: { profile: car.profile.id, asset: car.asset.id }, ...(can && { fuel: { profile: can.profile.id, asset: can.asset.id } }) } } });
+      const made = await api('/api/composites', { method: 'POST', body: { title: isNamed(met) ? `Meeting ${met}` : 'Meeting by the road', meeting: { vehicle: { profile: car.profile.id, asset: car.asset.id }, ...(fuel?.app && { fuel: { app: fuel.app } }), ...(can && { fuel: { profile: can.profile.id, asset: can.asset.id } }) } } });
       busy = null;
       dialog.close();
       await open(made);
@@ -130,7 +133,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
   }
 
   function card(slot) {
-    const choices = choicesOf(library, slot.type);
+    const choices = choicesFor(slot.type);
     const now = chosen[slot.key];
     // Somebody sits in the picture of the vehicle already, or it is the same picture.
     const same = slot.key === 'who' && sameFile(now?.asset, chosen.vehicle?.asset);
@@ -142,7 +145,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
       ...(slot.none && choices.length ? [button(slot.none, () => { chosen[slot.key] = null; draw(); }, { class: `meet-none${now ? '' : ' on'}`, 'aria-pressed': String(!now), disabled: !!busy })] : []),
     ];
     choices.forEach((c, i) => { if (small[i]) small[i].append(el('img', { src: c.asset?.thumbUrl ?? c.url, alt: '', loading: 'lazy' })); });
-    const box = el('div', { class: 'meet-slot' }, [el('h3', { textContent: slot.title }), large, el('strong', { textContent: inside ? '' : now?.name ?? '' }), el('div', { class: 'meet-small' }, small), el('div', { class: 'row' }, [button('Add a picture', () => pick.click(), { class: 'quiet', disabled: !!busy }), pick])]);
+    const box = el('div', { class: 'meet-slot' }, [el('h3', { textContent: slot.title }), large, el('strong', { textContent: inside ? '' : now?.name ?? '' }), ...(now?.by && !inside ? [el('small', { class: 'hint' }, madeBy(now.by))] : []), el('div', { class: 'meet-small' }, small), el('div', { class: 'row' }, [button('Add a picture', () => pick.click(), { class: 'quiet', disabled: !!busy }), pick])]);
     dropOn(box, (files) => add(slot, files));
     return box;
   }
@@ -170,6 +173,7 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
   return {
     async open() {
       const last = await api('/api/composites');
+      things = last.things ?? [];
       chosen = {};
       wrong = null;
       await load(last);
