@@ -97,7 +97,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     was.dispose();
   }
   const how = looks ? { warm: [0.5, 1.45], cool: [0.25, 0.65] } : {}; // beside hands as in a photograph the clothes look as in one, too
-  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve', how), leg: closeLight([leg], 'trousers', how), shoe: closeLight(Object.values(parts), 'shoe', how), trunk: closeLight([front], 'jacket', how) });
+  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve', { ...how, inside: 0.2 }), leg: closeLight([leg], 'trousers', how), shoe: closeLight(Object.values(parts), 'shoe', how), trunk: closeLight([front], 'jacket', how) });
   const grass = inTheGrass(Object.values(parts), { size: viewer.size });
   // Everything that takes light away from something close to it, as round bars.
   const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
