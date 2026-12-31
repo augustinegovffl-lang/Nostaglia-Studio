@@ -19,6 +19,7 @@ import { layersIn, towards } from './towards.js';
 import { drawAboard, pointsAboard } from './aboard.js';
 import { leftOut } from './behind.js';
 import { BLADES } from './blades.js';
+import { drawnIn, enlarged } from './crisp.js';
 import { brighter, grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom, widthOf } from './moves.js';
 import { behindDoor, BRIGHTER, duskOf, usedTo } from './dark.js';
@@ -134,10 +135,13 @@ const CARD_VERTEX = `
   }
 `;
 const WHEELS = 4;
+const LARGER = [1.05, 1.5]; // so many points of the screen for one point of a file: from here on its sharp copy is seen, and from there on only that
 const CARD_FRAGMENT = `
   precision highp float;
   ${COLOUR}${PLACE}
   uniform sampler2D map; // with its transparency multiplied in, as the browser unpacks it
+  uniform sampler2D fineMap; // the same with sharp edges, for when it is seen enlarged, see layFiner
+  uniform float finer; // how many of its points there are for one point of the file it comes from, and 0 without such a copy
   uniform vec2 points, size, pivot; // how many points it has
   uniform vec3 all, fromGround, fromSky, air, sun;
   uniform float shape, wrap, haze, seen, sink, grain, seed, tall, soft, dark, blur, mirror, flip, above, deep, keep, fine; // fine: how much of the background is behind one point of the picture
@@ -209,8 +213,9 @@ const CARD_FRAGMENT = `
     vec4 both = seat.y > 0. ? who + ride * (1. - who.a) : ride + who * (1. - ride.a);
     vec2 wide_ = here.xy * vec2(points.x / points.y, 1.);
     float foot_ = max(length(dFdx(wide_)), length(dFdy(wide_)));
-    // Where they neither are now nor in the picture, it stays the picture itself, point by point.
-    float turned_ = seat.z * step(.004, max(who.a, texture2D(whoMap, was, lod).a * within(was) * above_));
+    // Where they neither are now nor in the picture, it stays the picture itself, point by point. Their edge is a little wider in the picture than in their own
+    // file, so a smaller copy of that is read, or a thin line would stay behind where they were.
+    float turned_ = seat.z * step(.004, max(who.a, texture2D(whoMap, was, lod + 2.5).a * above_));
     if (who.a * (seat.y > 0. ? 1. : 1. - ride.a) > .5 * both.a) { is = here.xy; foot = foot_; }
     return mix(usual, both, turned_);
   }
@@ -301,6 +306,7 @@ const CARD_FRAGMENT = `
         if (length(d) < wheel[i].z) { float c = cos(wheel[i].w), s = sin(wheel[i].w); own = wheel[i].xy + mat2(c, -s, s, c) * d * points.y / points; }
       }
       vec4 whole = lod > .01 ? texture2D(map, own, lod) : texture2D(map, own);
+      if (finer > 0.) whole = mix(whole, texture2D(fineMap, own, lod), smoothstep(${LARGER[0].toFixed(2)}, ${LARGER[1].toFixed(2)}, finer * exp2(-lod) / max(1e-6, points.y * min(length(dFdx(here_)), length(dFdy(here_))))));
       if (roomy > 0.) whole *= within(at);
       vec2 is = own;
       float foot_ = foot;
@@ -747,12 +753,13 @@ export async function createComposition(canvas, { width, height, clear = false }
   // The eyes that somebody has marked in it, cut into their pieces.
   function layEyes(had, asset) {
     if (!had.image) return;
-    const key = JSON.stringify(asset.eyes ?? []);
+    // Of its sharp copy, when there is one that is larger than the picture.
+    const image = had.finer?.image?.width > had.image.width ? had.finer.image : had.image;
+    const key = JSON.stringify([asset.eyes ?? [], image.width]);
     if (had.eyes?.key === key) return;
     had.eyes?.texture?.dispose();
     had.eyes = { key, list: asset.eyes?.length ? eyesWithin(asset.eyes, had.cut, had.whole) : [] };
     if (!had.eyes.list.length) return;
-    const { image } = had;
     const pieces = piecesOf(image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height), had.eyes.list);
     Object.assign(had.eyes, { size: pieces.size, pieces: pieces.eyes, texture: eyeTexture(pieces) });
   }
@@ -771,7 +778,7 @@ export async function createComposition(canvas, { width, height, clear = false }
         picture?.close?.();
         return image;
       }));
-      if (who && ride && areBoth(had, asset.joined, who, ride)) Object.assign(had.aboard, { maps: [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 })), alone: eachAlone(had, asset.joined, who, ride) });
+      if (who && ride && areBoth(had, asset.joined, who, ride)) Object.assign(had.aboard, { files: [who, ride], maps: [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 })), alone: eachAlone(had, asset.joined, who, ride) });
     }
     if (!had.aboard?.maps) return;
     // From the whole picture to the part of it that is drawn.
@@ -814,14 +821,94 @@ export async function createComposition(canvas, { width, height, clear = false }
     return unlike(p.data, q.data, p.width, p.height) < 0.002;
   }
   function forgetAboard(had) { for (const map of [...(had?.aboard?.maps ?? []), had?.aboard?.behind]) map?.dispose(); if (had) had.aboard = null; }
+  // What is drawn, and gets so close in this scene that its file is shown enlarged, has a copy with sharp edges for that, see crisp.js. From further away
+  // everything is read from the file itself, point by point as before.
+  function layFiner() {
+    for (const id of new Set(plan.things.map((x) => x.asset))) {
+      const [asset, had] = [plan.assets[id], loaded.get(id)];
+      if (!had?.image || had.parts) continue;
+      // Somebody was put into the picture of a vehicle, and it got as many points as their own file asked for. So the two files are made sharp, and not the picture.
+      const [who, ride] = had.aboard?.files ?? [];
+      const all = ride && pointsAboard(asset.joined, ride, who);
+      const high = ride && had.whole[1] / (all.frame[3] - all.frame[1]); // points of the picture for one height of the vehicle's file
+      const grain = ride ? high / ride.height : 1;
+      const times = Math.max(...plan.things.filter((x) => x.asset === id).map(closest));
+      const k = largerBy(times * grain);
+      const key = had.aboard?.key ?? '';
+      if (had.finer?.key === key && had.finer.k >= k) continue;
+      had.finer?.texture?.dispose();
+      had.finer = { key, k };
+      if (!k) continue;
+      if (!ride) had.finer.image = largerOf(had.image, k);
+      else {
+        const large = [largerOf(who, largerBy((times * high * asset.joined.size) / who.height)), largerOf(ride, k)];
+        if (large.some(Boolean)) had.finer.image = togetherOf(had, asset.joined, large[1] ?? ride, large[0] ?? who, all.frame, k / grain);
+        had.aboard.maps = had.aboard.maps.map((map, i) => { if (!large[i]) return map; map.dispose(); return bothIn(had.aboard.files[i], large[i]); });
+      }
+      if (!had.finer.image) continue;
+      Object.assign(had.finer, { grain, texture: textureOf(had.finer.image, { premultiply: true, sharp: 4 }) });
+      layEyes(had, asset);
+    }
+  }
+  // How many points of the screen one point of the picture of a thing covers at most in this scene.
+  function closest(thing) {
+    let most_ = 0;
+    for (let t = 0; t < plan.seconds + 0.2; t += 0.2) {
+      const now = Math.min(t, plan.seconds);
+      const [where, e] = [whereOf(plan, thing, now), eyesOf(plan, now)];
+      const { size: [w, h], metre } = sizeOf(thing, where);
+      const near = Math.hypot(Math.max(0, Math.abs(where.side - e.x) - w / 2), Math.max(0, plan.view.eye + e.y - (where.above ?? 0) - h), where.far - e.z);
+      most_ = Math.max(most_, (metre * focal(plan.view) * height) / Math.max(0.2, near));
+    }
+    return most_;
+  }
+  const largerBy = (times) => (times <= LARGER[0] ? 0 : times <= 2 ? 2 : 4);
+  // The sharp copy with up to k times as many points to each side, or null: for a photograph, and for what has so many points that it doesn't need one.
+  function largerOf(image, k) {
+    const by = [4, 2].find((n) => n <= k && n * Math.max(image.width, image.height) <= Math.min(4096, most));
+    if (!by) return null;
+    const seen = image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height);
+    const sure = drawnIn(seen);
+    if (!sure) return null;
+    const { data, width: w, height: h } = enlarged(seen, by, sure);
+    const canvas = canvasOf(w, h);
+    canvas.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
+    return canvas;
+  }
+  // Both files as the part of the whole picture that is drawn, with up to so many times as many points as it has.
+  function togetherOf({ image, cut: [x, y, w, h], whole: [W, H] }, joined, vehicle, rider, [left, top, right, bottom], times) {
+    const by = Math.max(1, Math.min(times, Math.min(4096, most) / Math.max(image.width, image.height)));
+    const pen = canvasOf(image.width * by, image.height * by).getContext('2d', { willReadFrequently: true });
+    drawAboard(pen, { vehicle, rider }, joined, { k: (pen.canvas.width * W) / (w * (right - left)), frame: [left + ((right - left) * x) / W, top + ((bottom - top) * y) / H] });
+    return pen.canvas;
+  }
+  // A file and its sharp copy in one: as long as it isn't seen enlarged, the graphics chip reads the file itself, as before.
+  function bothIn(image, large) {
+    const texture = textureOf(large, { premultiply: true, sharp: 4 });
+    renderer.initTexture(texture);
+    const [gl, state, level] = [renderer.getContext(), renderer.state, Math.log2(large.width / image.width)];
+    state.activeTexture(gl.TEXTURE0);
+    state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(texture).__webglTexture);
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, level);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+    state.unbindTexture();
+    return texture;
+  }
   // Its wheels and the rest of it by themselves, for when it drives away on its springs, see wheels.js.
   function layWheels(had, asset) {
     if (!had?.image || !asset.wheels?.length) return;
     const wheels = asset.wheels.slice(0, WHEELS);
-    const key = JSON.stringify(wheels);
+    const key = JSON.stringify([wheels, had.finer?.k]);
     if (had.apart?.key === key) return;
     forgetWheels(had);
-    const { image, cut, whole: [W, H] } = had;
+    const { cut, whole: [W, H] } = had;
+    const image = had.finer?.image ?? had.image;
     const seen = image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height);
     const { sheet, body, cover, list } = wheelsApart(seen, wheels.map((w) => ({ x: (w.x * W - cut[0]) / cut[2], y: (w.y * H - cut[1]) / cut[3], r: (w.r * H) / cut[3] })));
     const lay_ = ({ data, width: w, height: h }) => Object.assign(new THREE.DataTexture(new Uint8Array(data.buffer), w, h, THREE.RGBAFormat, THREE.UnsignedByteType), { colorSpace: THREE.NoColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4, needsUpdate: true });
@@ -847,6 +934,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   function drop(had) {
     had?.texture?.dispose();
+    had?.finer?.texture?.dispose();
     had?.eyes?.texture?.dispose();
     had?.parts?.cut.dispose();
     forgetWheels(had);
@@ -856,7 +944,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   function cardOf(thing) {
     if (cards.has(thing.id)) return cards.get(thing.id);
     const own = {
-      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() }, roomy: { value: 0 },
+      map: { value: null }, fineMap: { value: null }, finer: { value: 0 }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() }, roomy: { value: 0 },
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, ground: { value: V2() }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
       wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, lid: { value: V4(0, 0, 0, 0) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) },
       wheelMap: { value: null }, bodyMap: { value: null }, coverMap: { value: null }, wheelSheet: { value: V3(1, 1, 0) }, wheelEdge: { value: Array.from({ length: WHEELS }, () => V2(0, 1)) }, apart: { value: 0 }, springs: { value: V3(0, 1, 0) },
@@ -929,7 +1017,6 @@ export async function createComposition(canvas, { width, height, clear = false }
     await stands.lay(next.background.stands ?? []);
     const used = new Set(next.things.map((t) => t.asset));
     for (const id of used) await loadAsset(next.assets[id]);
-    for (const t of next.things) if (t.drive) layWheels(loaded.get(t.asset), next.assets[t.asset]);
     for (const [id, had] of loaded) if (!used.has(id)) { drop(had); loaded.delete(id); }
     for (const id of [...cards.keys()]) if (!next.things.some((t) => t.id === id)) dropCard(id);
     await layPieces(next.front ?? []);
@@ -957,6 +1044,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (one.samples !== fine) { one.dispose(); one = target(fine); }
     plan = next;
     placeNearer(plan);
+    layFiner();
+    for (const t of plan.things) if (t.drive) layWheels(loaded.get(t.asset), plan.assets[t.asset]);
   }
   // A plan in which only numbers have changed.
   function set(next) {
@@ -1154,6 +1243,8 @@ export async function createComposition(canvas, { width, height, clear = false }
       const { map, points, size, pivot } = puppet ? sheetOf(puppet, own_, foot) : { map: had.texture, points: had.points, size: own_, pivot: foot };
       u.map.value = map;
       u.points.value.set(...points);
+      u.fineMap.value = (!puppet && had.finer?.texture) || null;
+      u.finer.value = u.fineMap.value ? had.finer.grain : 0;
       u.size.value.set(...size);
       u.pivot.value.set(...pivot);
       u.tall.value = where.tall;

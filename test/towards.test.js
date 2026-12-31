@@ -50,13 +50,16 @@ const within = (x, y, a, b, c, d) => x > a && x < c && y > b && y < d;
 // back of their seat, and a low steering wheel right before their chest, which is wide enough to go on behind it when they are turned.
 const WHEELS = [[130, 250, 50], [470, 250, 50]];
 const SEAT = [232, 74, 241, 152];
-const CART = paint(600, 330, (x, y) => (WHEELS.some(([a, b, r]) => Math.hypot(x - a, y - b) < r) ? [30, 30, 34, 255] : within(x, y, ...SEAT) ? [150, 84, 36, 255]
+// Both files have twice as many points, so that nothing here is seen enlarged: from closer by a sharp copy of them is shown, see crisp.js.
+const TWICE = 2;
+const large = (width, height, at) => paint(width * TWICE, height * TWICE, (x, y) => at(x / TWICE, y / TWICE));
+const CART = large(600, 330, (x, y) => (WHEELS.some(([a, b, r]) => Math.hypot(x - a, y - b) < r) ? [30, 30, 34, 255] : within(x, y, ...SEAT) ? [150, 84, 36, 255]
   : within(x, y, 329, 112, 333, 139) || (x > 332 && x < 382 && Math.abs(y - 124 - (x - 332) * 0.4) < 1.6) ? [70, 60, 92, 255]
   : within(x, y, 200, 150, 380, 240) || within(x, y, 380, 110, 570, 240) || within(x, y, 30, 120, 200, 240) ? [40, 150, 70, 255] : within(x, y, 306, 20, 312, 152) ? [20, 90, 40, 255] : null));
 // The figure: a round head with two eyes and three dots, and a body.
 const DOTS = { left: [48, 62, [40, 60, 220]], right: [112, 62, [230, 210, 30]], chin: [80, 98, [220, 30, 190]] };
 const PUPILS = [[64, 50], [96, 50]];
-const FIGURE = paint(160, 300, (x, y) => {
+const FIGURE = large(160, 300, (x, y) => {
   for (const [a, b, colour] of Object.values(DOTS)) if (Math.hypot(x - a, y - b) < 8) return [...colour, 255];
   for (const [a, b] of PUPILS) { const d = Math.hypot((x - a) / 1.5, y - b); if (d < 3.6) return [30, 26, 24, 255]; if (d < 7) return [250, 250, 246, 255]; }
   return Math.hypot(x - 80, y - 62) < 56 ? [226, 182, 150, 255] : within(x, y, 36, 112, 124, 290) ? [120, 120, 132, 255] : null;
@@ -157,7 +160,7 @@ async function besideThem(more) {
   const kit = project.kit[joined.asset];
   assert.deepEqual(Object.keys(kit.layers), ['who', 'in']);
   assert.ok(Object.values(kit.layers).every(({ file }) => fs.existsSync(path.join(projectDir(project.id), 'kit', joined.asset, file))));
-  assert.deepEqual([kit.layers.who.width, kit.layers.who.height, kit.eyes.length], [160, 300, 2]);
+  assert.deepEqual([kit.layers.who.width, kit.layers.who.height, kit.eyes.length], [160 * TWICE, 300 * TWICE, 2]);
   return { project, scene: project.scenes[0], joined, kit, of };
 }
 
@@ -204,6 +207,16 @@ test('seen from beside the vehicle the face is as it was drawn, what stands befo
     }
     assert.ok(other > 2000 && outside < 6, `${other} points are others, ${outside} of them where nobody sits`);
     assert.ok(green > 20000 && moved < 0.004 * green, `${moved} of ${green} points of the vehicle`);
+    // No thin line stays behind where they are in the picture: what is seen faintly on the plain background lies beside something that is really there.
+    const apartAt = (x, y) => { const k = (y * w + x) * 4; return Math.max(...[201, 206, 214].map((v, c) => Math.abs(now.pixels[k + c] - v))); };
+    const faint = [];
+    for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
+      if (apartAt(x, y) < 4) continue;
+      let most = 0;
+      for (let j = -2; j <= 2; j += 1) for (let i_ = -2; i_ <= 2; i_ += 1) most = Math.max(most, apartAt(x + i_, y + j));
+      if (most < 30) faint.push([x, y]);
+    }
+    assert.ok(faint.length < 4, `${faint.length} faint points beside nothing, the first ones at ${JSON.stringify(faint.slice(0, 5))}`);
     // Their eyes are seen as large as they are now, and whoever compares the film with the files leaves the turned part out.
     assert.ok(eyesSeen(now.plan, now.thing, 0, w / h).wide > 1.25 * eyesSeen(flat.plan, flat.thing, 0, w / h).wide);
   }
@@ -270,7 +283,7 @@ test('while the engine runs and when it drives off they stay turned, go up and d
     let [beyond, clothes] = [0, 0];
     for (let i = 0; i < w * h; i += 1) {
       const k = i * 4;
-      if (Math.max(Math.abs(pixels[k] - 120), Math.abs(pixels[k + 1] - 120), Math.abs(pixels[k + 2] - 132)) > 14) continue;
+      if (pixels[k + 3] < 26 || Math.max(Math.abs(pixels[k] - 120), Math.abs(pixels[k + 1] - 120), Math.abs(pixels[k + 2] - 132)) > 14) continue; // less than a tenth of a point has no colour of its own
       clothes += 1;
       const [x, y] = [(i % w) + 0.5, Math.floor(i / w) + 0.5];
       if (y < low[1] && behind(x, y)) beyond += 1;
@@ -278,7 +291,7 @@ test('while the engine runs and when it drives off they stay turned, go up and d
     assert.ok(clothes > 5000 && beyond === 0, `at ${t} s ${beyond} of ${clothes} points of their clothes are behind their seat`);
     // And there is no hole in them, also not where the post is before the line between their head and their shoulders.
     const own = [];
-    for (let y = 8; y < 170; y += 2) for (let x = 40; x < 134; x += 2) if (FIGURE.data[(y * FIGURE.width + x) * 4 + 3] && [[-3, 0], [3, 0], [0, -3], [0, 3]].every(([a, b]) => FIGURE.data[((y + b) * FIGURE.width + x + a) * 4 + 3])) own.push([x, y]);
+    for (let y = 8; y < 170; y += 2) for (let x = 40; x < 134; x += 2) if ([[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]].every(([a, b]) => FIGURE.data[((y + b) * FIGURE.width + x + a) * TWICE * 4 + 3])) own.push([x, y]);
     const holes = pointsAt(plan, thing, t, own.map(of.figure), w / h, { seated: true }).map((p) => [p.x * w, p.y * h]).filter(([x, y]) => !behind(x - 1, y) && !pixels[(Math.floor(y) * w + Math.floor(x)) * 4 + 3]).length;
     assert.ok(own.length > 2000 && !holes, `at ${t} s ${holes} of ${own.length} points of them are missing`);
   }
