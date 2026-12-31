@@ -6,6 +6,7 @@
 // Everything that the report is made from is kept with it. So it is worked out again when somebody says what they think of the video, and
 // nothing has to be measured twice.
 import path from 'node:path';
+import { anyway } from '../anyway.js';
 import { add, all, edit, isThere, newId, now, one, setting } from '../autopilot/db.js';
 import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
 import { isForEyes, leftToSee } from '../eyes.js';
@@ -16,7 +17,7 @@ import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
-import { checkDirection, openFindings } from './direction.js';
+import { checkDirection, inOneGo, openFindings } from './direction.js';
 import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
@@ -66,7 +67,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
     .catch((err) => { hands.check(); console.error(`Next to its scenes: ${err.message}`); return null; });
   const sounds = await time('sounds', () => think(`Listening for every sound of "${planned.title}"`, (run, letBy) => soundsIn(look(), fileOf(look(), film), planned, { spoken: film.spoken, laid: laidIn(look(), film), check: letBy }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Every sound in the film: ${err.message}`); return null; });
-  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }), ...(shown && { shown }), ...(sounds && { sounds }) };
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, oneGo: hasNoCut(look()), ...(alike && { alike }), ...(shown && { shown }), ...(sounds && { sounds }) };
   e.opening = opening(e);
 
   const project = look();
@@ -83,6 +84,8 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   return workOut(id).id;
 }
 
+// A film without any cut, see inOneGo(). When that can't be told, its cuts count as in every other one.
+const hasNoCut = (project) => anyway('Whether a film has no cuts', () => inOneGo(project), false);
 // What the rules for scripts say about the words that can really be heard in the video, or null when hardly anybody speaks.
 export const scriptIn = (e) => ((e.words ?? []).length >= 4 ? checkScript({ mode: e.mode, lines: heardLines(e), seconds: e.seen.seconds }) : null);
 
@@ -106,9 +109,9 @@ export function workOut(id) {
   if (film) {
     const now = new Map(plannedFor(project, film).scenes.map((s) => [s.id, s]));
     // A scene that was made again since then is another one, so what is said about it now is not about this video.
-    for (const s of evidence.scenes) { const is = now.get(s.id); if (is && is.file === s.file) s.review = is.review; }
+    for (const s of evidence.scenes) { const is = now.get(s.id); if (is && is.file === s.file) { s.review = is.review; s.has ??= is.has; } }
   }
-  const e = { ...evidence, opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
+  const e = { ...evidence, oneGo: evidence.oneGo ?? (!!project && hasNoCut(project)), opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
   // What somebody has decided about this film, rule by rule, see direction.js.

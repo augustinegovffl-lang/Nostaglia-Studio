@@ -6,7 +6,7 @@ import { sandbox } from './helpers.js';
 
 sandbox();
 const { measuredByScene } = await import('../src/inspect/by-scene.js');
-const { checkDirection, directionOf, DIRECTIONS, openFindings, takenOver } = await import('../src/inspect/direction.js');
+const { checkDirection, directionOf, DIRECTIONS, inOneGo, openFindings, takenOver } = await import('../src/inspect/direction.js');
 const { scenesNow } = await import('../src/inspect/scene.js');
 const { oddIn } = await import('../src/approval/look.js');
 const { compositeKey, GROUND } = await import('../src/composite/film.js');
@@ -158,8 +158,10 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
   ];
   const kept = rulesOf(film());
   for (const [id, make, text, besides = []] of cases) {
-    const rules = rulesOf(make());
+    const project = make();
+    const rules = rulesOf(project);
     assert.equal(rules[id].state, 'found', `${id} ${text} ${told(rules[id])}`);
+    assert.equal(inOneGo(project), rules.joins.state === 'fine', `${text}: as long as every scene goes on where the last one ended, the film has no cut`);
     assert.match(told(rules[id]), text);
     for (const other of Object.keys(rules)) if (other !== id && !besides.includes(other) && kept[other].state !== 'found') assert.notEqual(rules[other].state, 'found', `${text}: ${other} ${told(rules[other])}`);
   }

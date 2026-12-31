@@ -12,7 +12,7 @@ import { carAt, eyesOf, goesAlong, isSomebody, isYou, whereOf } from './you.js';
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
 
-const nameOf = (thing) => thing.name || 'Something';
+export const nameOf = (thing) => thing.name || 'Something';
 const hasIt = (where) => (where.by ?? where.hold?.then?.by ?? where.hold?.stood?.by)?.who; // who has it in their hand, gets it, or had it
 // Whether the feet, the wheels or the whole movement go along with the way.
 const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.kind === 'model' && !!thing.acts?.walk) || (asset?.wheels?.length && thing.rolls) || (asset?.kind === 'model' && asset.figure?.can.roll) || thing.glides;

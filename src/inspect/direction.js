@@ -377,6 +377,12 @@ function apart(before, now) {
   for (const y of now.plan.things) if (!before.plan.things.some((x) => x.id === y.id || x.asset === y.asset) && (whereOf(now.plan, y, 0).seen ?? 1) > 0.5) said.push(`${large(y.name ?? 'Something')} is suddenly there when scene ${now.n} begins.`);
   return said;
 }
+// Whether a film is one long look through your own eyes: every scene goes on exactly where the one before ended. Then no picture takes turns with another one, so
+// nobody may count how long one stays.
+export function inOneGo(project) {
+  const scenes = playedIn(project);
+  return scenes.length > 0 && scenes.every((s, i) => isYou(s.plan) && !(i && apart(scenes[i - 1], s).length));
+}
 // The same files from the first scene to the last. Somebody else with the same part would be another character.
 function same(answers, project, scenes, { driver, vehicle, fuel }, answer, open) {
   const known = [...new Set([driver, vehicle, fuel].filter(Boolean))];

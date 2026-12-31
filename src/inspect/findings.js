@@ -327,7 +327,10 @@ export function findingsIn(e, { story = null } = {}) {
       if (!scenes.length || !kept.length || answers[id].state !== 'found') continue;
       // Whoever kept a scene has seen it, so Gemma or the tool was wrong about it.
       const left = answers[id].items.filter((i) => !kept.some((s) => s.id === i.scene));
-      if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${answers[id].counted || by === 'person' ? 'the app' : 'Gemma'} was not sure about.`), said: true };
+      if (left.length < answers[id].items.length) {
+        const its = answers[id].counted || answers[id].by === 'ruler' || by === 'person'; // whose doubt it was
+        answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${its ? 'the app' : 'Gemma'} was not sure about.`), said: true, by: 'person' };
+      }
     }
   }
   return Object.fromEntries(Object.entries(CHECKS).filter(([id]) => answers[id]).map(([id, c]) => [id, { id, name: c.name, by: c.by === 'tool' ? 'person' : c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));

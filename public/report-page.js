@@ -79,7 +79,7 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
     ]),
     el('details', {}, [
       el('summary', { textContent: 'How the points came about' }),
-      ...r.criteria.map((p) => el('div', {}, [el('h4', { textContent: `${p.name}: ${p.of ? `${points(p.points)} of ${points(p.of)}` : 'not checked'}` }), el('ul', { class: 'plain-list' }, p.all.map((c) => el('li', { textContent: `${c.name}: ${c.of ? `${points(c.points)} of ${points(c.of)}` : 'not checked'}. ${c.why ?? ''}` })))])),
+      ...r.criteria.map((p) => el('div', {}, [el('h4', { textContent: `${p.name}: ${p.of ? `${points(p.points)} of ${points(p.of)}` : 'not checked'}` }), el('ul', { class: 'plain-list' }, p.all.map((c) => el('li', { textContent: `${c.name}: ${c.of ? `${points(c.points)} of ${points(c.of)}` : c.why ? 'does not count' : 'not checked'}. ${c.why ?? ''}` })))])),
       hint(`Checking took ${long(r.seconds)}.${r.eyes !== null ? ` Gemma has looked at ${r.eyes} of ${r.scenes} scenes.` : ''}`),
     ]),
     ...(team ? [el('details', {}, [

@@ -12,9 +12,12 @@ const round = (n, by = 10) => Math.round(n * by) / by;
 const inside = (n, [from, to]) => (n >= from && n <= to ? 1 : share(1 - (n < from ? (from - n) / from : (n - to) / to) * 1.6));
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? null;
 
-// [part, id, points, name, look(e, f, story, rules)]. look gives { share, sure, why } or null when nobody has looked.
+// [part, id, points, name, look(e, f, story, rules)]. look gives { share, sure, why } or null when nobody has looked. A share of null: it doesn't count for this
+// video, and why says the reason.
 //   e: gather.js   f: findings.js   story: judge.js
 const clean = (f, sure, text) => (f.state === 'open' ? null : { share: f.state === 'fine' ? 1 : 0, sure: f.sure ?? sure, why: f.state === 'fine' ? text : f.items[0]?.text });
+// Why it is fine, from whoever has looked at it. gemma: what is said when that was Gemma.
+const says = (f, gemma) => (f.by === 'eyes' ? gemma : f.how ?? null);
 // What the rules for scripts say about the words that were heard, see src/story. No fault in the words is no proof that a story is good, so
 // this counts little, and it says so.
 const byRules = (e, part, text) => {
@@ -41,9 +44,9 @@ const CRITERIA = [
   ['animation', 'smooth', 3, 'It moves smoothly', (e, f) => clean(f.frozen, 0.9, 'It never stands still and does not stutter.')],
   ['animation', 'steps', 3, 'Feet stay where they stand, and legs take turns', (e, f) => scenesSaid(e, 'move', 'You kept every scene.') ?? steps(e, f)],
   ['animation', 'body', 5, 'Bodies and hands', (e, f) => scenesSaid(e, 'move', 'You kept every scene.') ?? bodies(e, f)],
-  ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, f.twice.by === 'ruler' ? 'Counted in the 3D scene.' : 'Gemma counted everybody once.')],
-  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => (f.alike && f.alike.state !== 'open' ? clean(f.alike, 0.9, f.alike.how) : null) ?? both(f.face, f.clothes, f.face.by === 'ruler' ? f.face.how : 'Gemma saw the same faces and clothes.')],
-  ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, f.gone.by === 'ruler' ? f.gone.how : 'Gemma found everything that was planned.')],
+  ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, says(f.twice, 'Gemma counted everybody once.'))],
+  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => (f.alike && f.alike.state !== 'open' ? clean(f.alike, 0.9, f.alike.how) : null) ?? both(f.face, f.clothes, says(f.face, 'Gemma saw the same faces and clothes.'))],
+  ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, says(f.gone, 'Gemma found everything that was planned.'))],
   ['feeling', 'left', 4, 'It leaves the wanted feeling', (e, f, story) => (story?.feeling && story.feeling.same !== null ? judged('feeling', story.feeling.same ? 1 : 0, 0.3, `Gemma is left with "${story.feeling.left}", and "${story.feeling.wanted}" was wanted.`) : null)],
   ['feeling', 'person', 6, 'It touches you', (e) => said(e, 'feeling')],
   ['voice', 'clear', 4, 'Every word is heard right', (e, f) => (f.said.right === undefined ? (f.said.state === 'found' ? { share: 0, sure: f.said.sure, why: f.said.items[0].text } : null) : { share: share((f.said.right - 0.6) / 0.35), sure: 0.7, why: `${Math.round(f.said.right * 100)} of 100 words were heard as they are written.` })],
@@ -52,10 +55,11 @@ const CRITERIA = [
   ['voice', 'person', 3, 'You like the voice', (e) => said(e, 'voice')],
   ['look', 'seen', 2, 'Nothing is black and nothing flashes', (e, f) => both(f.black, f.flash, 'Every moment can be seen.')],
   ['look', 'light', 2, 'Light and colours stay', (e, f) => clean(f.light, 0.8, 'The light stays the same within a place.')],
-  ['look', 'letters', 3, 'The words can be read', (e, f) => both(f.small, f.covers, 'The words are large enough and cover nobody.')],
+  ['look', 'letters', 3, 'The words can be read', (e, f) => both(f.small, f.covers, e.captions === false && f.small.how ? f.small.how : 'The words are large enough and cover nobody.')],
   ['look', 'person', 3, 'You like the style', (e) => said(e, 'look')],
   ['editing', 'rhythm', 4, 'The pictures change at the right pace', (e, f, story, r) => {
-    if (!r.shot || e.oneTake) return null;
+    if (e.oneTake || e.oneGo) return { share: null, why: 'There is no cut in it, so nobody counts how long one picture stays.' };
+    if (!r.shot) return null;
     const cuts = [0, ...e.seen.cuts, ...(e.changes ?? []), e.seen.seconds].sort((a, b) => a - b);
     const long = cuts.slice(1).map((at, i) => at - cuts[i]).filter((s) => s > 0.25);
     const usual = middle(long);
@@ -122,7 +126,7 @@ export function scoreOf(e, f, { story = null, weights = null, limits = USUAL_LIM
   const parts = Object.entries(PARTS).map(([id, { name, most }]) => {
     const own = CRITERIA.filter(([part]) => part === id);
     const scale = (weights?.[id] ?? most) / own.reduce((n, [, , points]) => n + points, 0);
-    const all = own.map(([, key, points, label, look]) => { const r = look(e, f, story, rules); return { id: key, name: label, most: round(points * scale), ...(r ? { points: round(r.share * points * scale), of: round(points * scale), sure: round(r.sure, 100), why: r.why } : { points: 0, of: 0, sure: null, why: null }) }; });
+    const all = own.map(([, key, points, label, look]) => { const r = look(e, f, story, rules); return { id: key, name: label, most: round(points * scale), ...(r && r.share !== null ? { points: round(r.share * points * scale), of: round(points * scale), sure: round(r.sure, 100), why: r.why } : { points: 0, of: 0, sure: null, why: r?.why ?? null }) }; });
     const [points, of] = ['points', 'of'].map((k) => round(all.reduce((n, c) => n + c[k], 0)));
     return { id, name, most: weights?.[id] ?? most, points, of, sure: of ? round(all.reduce((n, c) => n + (c.sure ?? 0) * c.of, 0) / of, 100) : null, criteria: all };
   });
