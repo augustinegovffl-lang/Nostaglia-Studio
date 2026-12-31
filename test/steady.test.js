@@ -78,6 +78,8 @@ test('only on a way that ends with a look down it goes over from one to another,
   assert.ok(over.ends && toCan.ends.pitch < -40);
   const late = (t) => judgedAt(short, t).late;
   assert.deepEqual([late(toCan.from + 0.01), late(toCan.to), late(back.from - 0.01), late(short.seconds)], [0, 0, 1, 1]);
+  // Right after the turn all of the ground looks as it does from where they stand, also what is out of the picture at the end.
+  for (const p of seenAt(short, toCan.to)) assert.ok(apart(judgeOf(judgedAt(short, toCan.to), short.view, p, true), spotOf(short, toCan.begins)) < 1e-9);
   let [was, eyes] = [0, spotOf(short, eyesOf(short, toCan.to))];
   for (let t = toCan.to + 1 / 30; t < back.from; t += 1 / 30) {
     const [now, next] = [late(t), spotOf(short, eyesOf(short, t))];
