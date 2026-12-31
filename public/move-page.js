@@ -1,5 +1,6 @@
 // The window "Animate something": how something is made to move, what each model can really do, the movements to choose from, and the first test of movement.
 import { el, madeBy } from './dom.js';
+import { TEST_BEFORE } from './older.js';
 import { badge, button, hint, long, part, size, upper } from './pilot-parts.js';
 import { zoomable } from './zoom.js';
 
@@ -140,7 +141,7 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     // What stands beside the film: the question first, so that nobody has to look for it, and then what they brought, to compare.
     const beside = [
       taken ? null : el('p', { class: 'warn', textContent: 'You have changed the opening since this was made.' }),
-      better, ...(c.film ? [] : [says(d)]), goOn, c.film ? null : seen(d), ...originals(t),
+      better, ...(c.film ? [] : [says(d)]), goOn, d.older ? el('p', { textContent: TEST_BEFORE }) : null, c.film ? null : seen(d), ...originals(t),
     ].filter(Boolean);
     const again = d.film && taken && t.approved;
     return [
