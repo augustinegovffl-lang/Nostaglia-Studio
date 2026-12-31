@@ -411,6 +411,24 @@ test('a paused job waits for a person, and a stopped one is over', async () => {
   log.length = 0;
 });
 
+test('the look at a finished video makes way for what a person wants in that video, and goes on after it', async () => {
+  let looks = 0;
+  const untilHalted = (me) => new Promise((resolve, reject) => { const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); reject(err); } }, 2); });
+  engine.register('seen', { name: 'A look', looks: true, steps: [{ id: 'look', name: 'Look at it', does: (me) => { log.push('look'); looks += 1; return looks < 3 ? untilHalted(me) : { ok: true }; } }] });
+  engine.register('scene of it', { name: 'A scene', steps: [{ id: 'make', name: 'Make it', does: () => { log.push('make'); return {}; } }, { id: 'yes', name: 'Your yes', always: true, asks: () => 'Is it right?' }] });
+  const look = engine.addJob({ kind: 'seen', title: 'The film', project: 'p1' });
+  await until(() => engine.describeEngine().working?.id === look);
+  // What is ordered for another video waits for its turn.
+  const other = engine.addJob({ kind: 'piece', title: 'Another video', project: 'p2' });
+  const scene = engine.addJob({ kind: 'scene of it', title: 'Scene 3', project: 'p1' });
+  await until(() => log.length === 3 && engine.describeEngine().working?.id === look);
+  assert.deepEqual([job(scene).state, job(look).state, job(other).state, log.join()], ['asking', 'working', 'waiting', 'look,make,look'], 'while the scene waits for an answer, the app goes on looking');
+  // The answer comes first as well.
+  engine.answer(scene, { yes: true });
+  await stateIs(other, 'done');
+  assert.deepEqual([job(scene).state, job(look).state, job(look).note, log.splice(0).join()], ['done', 'done', null, 'look,make,look,look,idea,film']);
+});
+
 test('what gets finished while somebody presses Pause is not made a second time', async () => {
   let finish = null;
   does = { idea: () => new Promise((resolve) => { finish = resolve; }) };

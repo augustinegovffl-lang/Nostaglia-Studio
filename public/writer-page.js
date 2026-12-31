@@ -78,15 +78,15 @@ export function ask(question, choices) {
   });
 }
 
-// Did you like it? The answer teaches the next video.
-export function verdictBox(verdict, save) {
+// Did you like it? The answer teaches the next video. no: what else somebody can do who says no.
+export function verdictBox(verdict, save, no = '') {
   const why = el('input', { maxLength: 300, value: verdict?.why || '', placeholder: verdict?.liked ? 'What was good? For example: the goose' : 'What was wrong? For example: too slow', 'aria-label': 'Why' });
   const button = (liked, label) => el('button', { type: 'button', class: verdict?.liked === liked ? 'chosen' : '', 'aria-pressed': String(verdict?.liked === liked), textContent: label, onclick: () => save({ liked, why: verdict?.liked === liked ? why.value : '' }) });
   return el('div', { class: 'verdict' }, [
     el('div', { class: 'row' }, [el('strong', { textContent: 'Did you like it?' }), button(true, 'Yes'), button(false, 'No')]),
     ...(verdict ? [
       el('div', { class: 'row change' }, [why, el('button', { type: 'button', textContent: 'Save', onclick: () => save({ liked: verdict.liked, why: why.value }) })]),
-      el('p', { class: 'hint', textContent: verdict.liked ? 'Your next videos learn from this one.' : 'Your next videos will stay away from this.' }),
+      el('p', { class: 'hint', textContent: verdict.liked ? 'Your next videos learn from this one.' : `Your next videos will stay away from this. ${no}`.trim() }),
     ] : []),
   ]);
 }

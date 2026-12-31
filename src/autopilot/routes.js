@@ -21,7 +21,7 @@ import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
-import { makeBetter, makeNext, worksOn } from './directed.js';
+import { makeBetter, makeNext, takeLine, worksOn } from './directed.js';
 import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
@@ -29,7 +29,7 @@ import { goingOn } from './going-on.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
-import { letter } from './letter.js';
+import { filmLetter, letter } from './letter.js';
 import { canMend, faultsOf, toMend } from './mend.js';
 import { describePlayers, isPut, OWN, whyNotThis } from './own.js';
 import { deleteSpare, describeRoom } from './room.js';
@@ -71,16 +71,18 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'film' && m === 'GET') return { changes: describeChanges(query.get('scene'), query.get('of')) };
   // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
   // film: the scene that the video AI shall film, or 'all'. join: all scenes are joined as they are. voice: the voice that the page has named says their lines.
-  // silent: the film is made without them, and false takes that back. change: one of the changes above, and the scene is made again with it.
+  // hear: what was said is heard once more, and a line can be said in another way. take: the line of a scene as it was said in this file, when it was said several times. silent: the film is made without them, and false takes that back.
+  // change: one of the changes above, and the scene is made again with it.
   // better: every scene in which the app draws something better by now is made once more.
   // of: the film on whose page it was pressed. show: nothing is made, somebody only wants to see how far that one is.
   if (a === 'film' && m === 'POST') {
-    const { of, show, scene, film, join, voice, silent, change, better } = await read();
+    const { of, show, scene, film, join, voice, hear, take, silent, change, better } = await read();
     worksOn(of ? String(of) : null, { looks: show === true });
     if (show === true) return everything();
     if (better === true) makeBetter();
     else if (change) makeOtherwise(String(scene ?? ''), String(change));
-    else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, silent: typeof silent === 'boolean' ? silent : null });
+    else if (take) takeLine(String(scene ?? ''), String(take));
+    else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, hear: hear === true, silent: typeof silent === 'boolean' ? silent : null });
     return everything();
   }
   if (a === 'jobs' && b && m === 'PUT') {
@@ -181,8 +183,8 @@ export async function labRoute(m, [a, b], query, read) {
 }
 
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
-export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed', 'direction', 'seen'];
-const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
+export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed', 'direction', 'seen', 'notes'];
+const jobFor = (id, states = ['working', 'waiting', 'asking', 'paused']) => (isThere() ? one(`SELECT * FROM jobs WHERE project = ? AND state IN (${states.map(() => '?')}) ORDER BY state = 'working' DESC, made DESC`, id, ...states) : null);
 // Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
 function restBy(project) {
   if (!project.later?.length || !isEleven(project.options.voice) || !canPerform()) return null;
@@ -205,6 +207,7 @@ export async function projectRoute(m, project, what, query, read) {
   const { id, title } = project;
   if (what === 'inspect' && m === 'GET') return describeFor(project, query.get('file'));
   if (what === 'direction' && m === 'GET') return directionNow(project);
+  if (what === 'notes' && m === 'GET') return { text: filmLetter(project) };
   if (what === 'seen' && m === 'GET') {
     const film = (project.exports ?? []).find((x) => x.film && !x.preview);
     return { scenes: measuredByScene(project, film && isThere() ? newestFor(id, film.file)?.report : null) };
@@ -216,10 +219,14 @@ export async function projectRoute(m, project, what, query, read) {
     lookAtScene(id, scene.id);
     return directionNow(project);
   }
-  const busy = () => { if (jobFor(id)) throw fail('The Autopilot is at work on this video already.', 409); };
+  // One thing at a time for one video. A question waits for its person and is no work, so a look, which changes nothing in the video, needn't wait for the answer.
+  const busy = (...states) => {
+    const job = jobFor(id, ...states);
+    if (job) throw fail(job.state === 'asking' ? 'The Autopilot has a question about this video. Answer that first.' : 'The Autopilot is at work on this video already.', 409);
+  };
   if (what === 'inspect' && m === 'POST') {
     const { file } = await read();
-    busy();
+    busy(['working', 'waiting']);
     filmIn(project, file ?? null);
     addJob({ kind: 'inspect', title: `Check: ${title}`, project: id, wants: { file: file ?? null } });
     return describeFor(store.getProject(id));

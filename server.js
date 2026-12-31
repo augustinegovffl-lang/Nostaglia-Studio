@@ -72,6 +72,7 @@ import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
 import { askingOf, filmBegun, wishOf } from './src/autopilot/directed.js';
 import { linesOf, takeSettings } from './src/autopilot/lines.js';
+import { forget, noteDown } from './src/autopilot/notes.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
 import { motionRoute } from './src/motion-routes.js';
@@ -754,6 +755,8 @@ async function handle(req, res) {
         const project = needProject(b);
         if (body.all === 'open') delete project.review;
         else if (body.approve) approve(project, String(body.approve));
+        else if (body.note !== undefined && body.state === 'note') noteDown(project, needScene(project, body.sceneId), body);
+        else if (body.forget) forget(project, body.forget);
         else answer(project, needScene(project, body.sceneId), body);
         return send(res, 200, view(store.saveProject(project)));
       }

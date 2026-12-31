@@ -1,5 +1,6 @@
 // The window "Animate something": how something is made to move, what each model can really do, the movements to choose from, and the first test of movement.
 import { el, madeBy } from './dom.js';
+import { TEST_BEFORE } from './older.js';
 import { badge, button, hint, long, part, size, upper } from './pilot-parts.js';
 import { zoomable } from './zoom.js';
 
@@ -42,12 +43,12 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
   const post = (what, more = {}) => act(() => api('/api/move/test', { method: 'POST', body: { what, ...more } }));
 
   // ---------- Which way ----------
-  const top = part({ class: 'move-ways' }, (ways) => [
+  const top = part({ class: 'move-ways' }, (ways, film) => [
     el('h2', { textContent: 'How should it move?' }),
     el('div', { class: 'three' }, ways.map((w) => el('div', { class: 'card' }, [
       el('h3', { textContent: w.name }), el('p', { textContent: w.says }),
       ...(w.ready ? [] : [hint(w.why)]),
-      button(w.id === 'manual' ? 'Animate my own files' : w.id === 'ai' ? 'Open the scene editor' : 'Choose a movement', () => { if (w.id === 'manual') { box.close(); own(); } else if (w.id === 'ai') { box.close(); scenes(null); } else library.node.scrollIntoView({ behavior: 'smooth' }); }, { class: 'primary', disabled: !w.ready && w.id === 'manual' }),
+      button(w.id === 'manual' ? 'Animate my own files' : w.id === 'ai' ? 'Open the scene editor' : 'Choose a movement', () => { if (w.id === 'manual') { box.close(); own(); } else if (w.id === 'ai') { box.close(); scenes(null); } else library.node.scrollIntoView({ behavior: 'smooth' }); }, { class: film ? '' : 'primary', disabled: !w.ready && w.id === 'manual' }),
     ]))),
   ]);
 
@@ -140,7 +141,7 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     // What stands beside the film: the question first, so that nobody has to look for it, and then what they brought, to compare.
     const beside = [
       taken ? null : el('p', { class: 'warn', textContent: 'You have changed the opening since this was made.' }),
-      better, ...(c.film ? [] : [says(d)]), goOn, c.film ? null : seen(d), ...originals(t),
+      better, ...(c.film ? [] : [says(d)]), goOn, d.older ? el('p', { textContent: TEST_BEFORE }) : null, c.film ? null : seen(d), ...originals(t),
     ].filter(Boolean);
     const again = d.film && taken && t.approved;
     return [
@@ -234,10 +235,10 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     act(async () => { const m = await api(`/api/move/motions?name=${encodeURIComponent(video.name.replace(/\.\w+$/, ''))}`, { method: 'POST', raw: video, type: video.type || 'video/mp4' }); open = m.id; })();
   });
   const worked = (m) => Object.entries(m.worked).map(([way, w]) => `${{ depth: 'By distance', real: 'By a rough 3D film', words: 'Only said' }[way]}: ${share(w.score)}${w.times > 1 ? ` on average of ${w.times} clips` : ''}${w.liked ? ', saved by you' : ''}.`);
-  const library = part({ class: 'move-library' }, (motions, now, unfolded) => [
+  const library = part({ class: 'move-library' }, (motions, now, unfolded, film) => [
     el('h2', { textContent: 'Movements' }),
     el('p', { textContent: 'Choose one for a scene, or add a video that shows the movement you want. Only its movement is read. Who and what is in it is never given to a model.' }),
-    el('div', { class: 'row' }, [button('Add a reference video', () => file.click(), { class: 'primary', disabled: !!now?.step }), now?.step ? el('span', { role: 'status', textContent: `${now.step}...` }) : null, now?.failed ? el('span', { class: 'warn', textContent: now.failed }) : null].filter(Boolean)),
+    el('div', { class: 'row' }, [button('Add a reference video', () => file.click(), { class: film ? '' : 'primary', disabled: !!now?.step }), now?.step ? el('span', { role: 'status', textContent: `${now.step}...` }) : null, now?.failed ? el('span', { class: 'warn', textContent: now.failed }) : null].filter(Boolean)),
     el('ul', { class: 'bare motions' }, motions.map((m) => el('li', { class: 'card' }, [
       el('div', { class: 'row' }, [el('strong', { textContent: m.name }), badge(m.from === 'video' || m.measured ? 'From your video' : 'Comes with the app', 'open'), el('span', { class: 'gap' }),
         button('Use it in a new scene', () => { box.close(); scenes({ id: m.id, way: data.addons.find((a) => a.id === 'real').have ? 'real' : data.addons.find((a) => a.id === 'depth').have ? 'depth' : 'words', much: 1 }); }),
@@ -277,8 +278,11 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
   function draw() {
     if (!data) return;
     first.remove();
-    top.show(data.ways);
-    library.show(data.motions, data.reading, open);
+    // Whoever has said yes to an opening picture has a film, and looks for its short test here. So that comes first, with the only bright button.
+    const film = !!data.test.opening;
+    if (film && top.node.previousSibling !== test.node) top.node.before(test.node);
+    top.show(data.ways, film);
+    library.show(data.motions, data.reading, open, film);
     test.show(data.test);
     list.show(data.abilities, data.addons);
   }

@@ -15,6 +15,7 @@ import { takeTurn } from '../runs.js';
 import { hasTool } from '../sight/tools.js';
 import * as store from '../storage.js';
 import { checkScript, talksIn, VERSION as SCRIPT_RULES } from '../story/index.js';
+import { asItWas } from '../versions.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
 import { checkDirection, directionOf, inOneGo, openFindings } from './direction.js';
@@ -51,10 +52,12 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const took = {};
   const time = async (name, work) => { const from = Date.now(); const made = await work(); took[name] = Math.round((Date.now() - from) / 100) / 10; return made; };
   const think = (title, work, more) => hands.think(title, work, { ...more, about: projectId });
-  const look = () => { const project = store.getProject(projectId); if (!project) throw fail('This video is not there any more.', 404); return project; };
-  const { file: name } = filmIn(look(), file);
+  const newest = () => { const project = store.getProject(projectId); if (!project) throw fail('This video is not there any more.', 404); return project; };
+  const { file: name } = filmIn(newest(), file);
 
-  if (leftToSee(look()).size) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
+  if (leftToSee(newest()).size) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
+  // All of this takes minutes. What somebody changes meanwhile isn't in this film, so nothing in here goes by it.
+  const look = () => asItWas(newest(), name);
   const film = filmIn(look(), name);
   const planned = plannedFor(look(), film);
   const measured = await time('measured', () => think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
@@ -108,16 +111,17 @@ export function workOut(id) {
   const { evidence, story, took } = row.report;
   const project = store.getProject(row.project);
   const film = (project?.exports ?? []).find((x) => x.file === row.file);
+  const was = film ? asItWas(project, film.file) : project;
   if (film) {
     const now = new Map(plannedFor(project, film).scenes.map((s) => [s.id, s]));
     // A scene that was made again since then is another one, so what is said about it now is not about this video.
     for (const s of evidence.scenes) { const is = now.get(s.id); if (is && is.file === s.file) { s.review = is.review; s.has ??= is.has; } }
   }
-  const e = { ...evidence, oneGo: evidence.oneGo ?? (!!project && hasNoCut(project)), opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
+  const e = { ...evidence, oneGo: evidence.oneGo ?? (!!was && hasNoCut(was)), opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
   // What somebody has decided about this film, rule by rule, see direction.js.
-  const direction = project && checkDirection(project, { evidence: e, findings });
+  const direction = was && checkDirection(was, { evidence: e, findings });
   edit('inspections', id, { report: { evidence, story, took, findings, score, ...(direction && { direction }) }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
   return inspectionOf(id);
 }

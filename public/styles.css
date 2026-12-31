@@ -171,6 +171,12 @@ summary { cursor: pointer; }
 .film-seen > video { display: block; }
 #film > details { flex: 1; }
 .film { margin-top: 1rem; }
+/* Whoever finds something wrong in a finished film stops it there. What they wrote down stands below. */
+.stop-here { margin: 0.8rem 0; padding: 0.7rem 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
+.stop-here > p { margin: 0 0 0.5rem; }
+.stop-here > .hint { margin: 0.45rem 0 0; min-height: 2.6em; }
+.written-down:not(:empty) { margin-top: 0.6rem; }
+.written-down p { margin: 0.4rem 0 0.2rem; }
 .next-step { margin: 1rem 0; padding: 0.9rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
 .next-step p { margin: 0 0 0.7rem; }
 
@@ -479,7 +485,8 @@ dialog.compare { width: min(1080px, 96vw); }
 .player { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #000; }
 .player:disabled { opacity: 1; }
 .player :is(img, video) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 0; }
-.play-sign { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 99px; background: rgb(0 0 0 / 0.6); }
+/* Low in the picture: in its middle it lies on the face that somebody wants to look at. */
+.play-sign { position: absolute; inset: 0; margin: auto auto 16px; width: 64px; height: 64px; border-radius: 99px; background: rgb(0 0 0 / 0.6); }
 .play-sign::before { content: ''; position: absolute; inset: 0; margin: auto; width: 24px; height: 28px; background: #fff; clip-path: polygon(12% 0, 100% 50%, 12% 100%); }
 .player.playing .play-sign { opacity: 0; }
 .player.waiting video { opacity: 0; }
@@ -601,7 +608,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 #pilot .side-result > :is(img, video, .play-sign) { grid-area: 1 / 1 / 2 / 2; }
 #pilot .side-result > figcaption { width: 0; min-width: 100%; }
 @media (min-width: 901px) { #pilot .side-result > :is(img, video) { height: calc(100cqh - 1.2rem); min-height: 280px; } }
-button.play-sign { margin: auto auto 52px; padding: 0; border: 0; } /* low in the picture, just above the browser's own bar: in its middle it lies on the face that a question is about */
+button.play-sign { margin: auto auto 52px; padding: 0; border: 0; } /* just above the browser's own bar */
 button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 #pilot .film-ways, .row.ways-on { flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
 .otherwise > .hint { margin: 0.5rem 0; }
@@ -610,12 +617,13 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 .said-lines > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.7rem; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .said-lines p { margin: 0; }
 .said-lines audio { width: 220px; height: 34px; }
-.said-lines .row { grid-column: 2 / -1; margin: 0.3rem 0; scroll-margin-bottom: 5.6rem; } /* above the buttons that stay in sight */
-.said-lines .row input { flex: 1; min-width: 12rem; margin: 0; }
+.said-lines :is(.row, .about-takes) { grid-column: 2 / -1; margin: 0.3rem 0; }
+.said-lines :is(li, .row) { scroll-margin-bottom: 5.6rem; } /* above the buttons that stay in sight */
+.said-lines .row input { flex: 1; min-width: min(19rem, 100%); margin: 0; } /* a whole direction can be read in it */
 .said-lines + .row { position: sticky; bottom: 0; margin: 0; padding: 0.7rem 0 0.2rem; background: var(--card); }
 /* Down to the edge of the window of the Autopilot, as much as .pilot-body leaves there, so that nothing looks out below these buttons. */
 #pilot :is(.side-left > .row:not(.film-ways), .said-lines + .row) { bottom: -1.3rem; padding-bottom: 1rem; }
-@media (max-width: 800px) { .said-lines > li { grid-template-columns: auto minmax(0, 1fr); } .said-lines > li > * { grid-column: 2; justify-self: start; } .said-lines .story-n { grid-column: 1; } }
+@media (max-width: 800px) { .said-lines > li { grid-template-columns: auto minmax(0, 1fr); } .said-lines > li > * { grid-column: 2; justify-self: start; } .said-lines > li > .row { justify-self: stretch; } .said-lines .story-n { grid-column: 1; } }
 .pilot-work p { margin: 0.4rem 0 0; }
 .pilot-work .between { flex-wrap: wrap; }
 .make-one textarea { background: var(--card); }

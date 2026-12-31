@@ -130,6 +130,10 @@ export function bringMore(project) {
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;
 
+// A place is a picture or a film. A 3D figure stands in one, and with a figure as its place a scene can't be shown at all.
+export function needPlace(who, asset) {
+  if (who.assets?.find((a) => a.id === asset)?.kind === 'model') throw fail(`"${who.name}" is a 3D figure. It can stand in a place, but a place needs a picture or a film.`);
+}
 // A new video with one scene in it. uses: [{ profile, asset }], asset can be left out. background: { profile, asset } from the library,
 // { place } for one that came with the app, { file, seconds } for a film on the disk, or { colour }.
 export async function createComposite({ title = 'My scene', uses = [], background = null, seconds = null } = {}) {
@@ -145,6 +149,7 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
     } else if (background?.profile) {
       const asset = background.asset ?? usualAsset(needProfile(background.profile))?.id;
       if (!asset) throw fail(`${needProfile(background.profile).name} has no picture or film yet.`);
+      needPlace(needProfile(background.profile), asset);
       const film = bringAsset(project, background.profile, asset);
       scene.background = { asset };
       if (film.seconds) scene.seconds = film.seconds;
@@ -231,6 +236,11 @@ export const hasOldBody = (scene, clip) => !!clip && showsBody(scene) && (clip.b
 export const GROUND = 2;
 const showsGround = (project, { composite: c }) => { const a = project.kit?.[c?.background?.asset]; return a?.kind === 'picture' && (c.background.wind > 0 || !!a.place); };
 const hasOldGround = (project, scene, clip) => !!clip && !clip.along && showsGround(project, scene) && (clip.ground ?? 1) < GROUND;
+// From where it sees a scene in which the viewer does something. The number goes up when a scene that is there already would be seen from elsewhere now. Since 2 the eyes stay
+// where they are while the body begins to turn, in a scene that goes on from another one. The plan tells where everything has to be in the pictures of a clip, and in one with
+// another number it may be somewhere else, see src/inspect/scene.js.
+export const EYES = 2;
+export const seenAsNow = (clip) => (clip.eyes ?? 1) === EYES;
 // What of a finished scene the app draws better now: ['ground', 'body'], only one of them, or null. The words for it stand in public/older.js.
 export function olderIn(project, scene, clip) {
   const older = [hasOldGround(project, scene, clip) && 'ground', hasOldBody(scene, clip) && 'body'].filter(Boolean);
@@ -244,7 +254,7 @@ const endOf = (project, c) => (c.camera.kind === 'you' ? onwardFrom(project, c).
 export const madeWith = (project, scene) => {
   const c = cleanScene(scene.composite);
   const kit = Object.fromEntries(filesOf(project, c).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }]));
-  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), ...(showsGround(project, scene) && { ground: GROUND }), settings: structuredClone(c), kit, ended: endOf(project, c) };
+  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), ...(showsGround(project, scene) && { ground: GROUND }), ...(c.camera.kind === 'you' && { eyes: EYES }), settings: structuredClone(c), kit, ended: endOf(project, c) };
 };
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);

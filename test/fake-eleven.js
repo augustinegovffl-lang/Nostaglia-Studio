@@ -11,9 +11,10 @@ export const SEAN = { voice_id: 'v1', name: 'Sean - Expressive and Conversationa
 const ALL = 121000;
 
 // plan: what the account looks like, to be changed by a test. slow: how many milliseconds it takes to answer. asked: every take that was
-// asked for. again: 'all' or 'last', the lines whose last word the voice says once more, as real ones do now and then. Nobody wrote that.
+// asked for. again: 'all' or 'last', the lines whose last word the voice says once more, as real ones do now and then. Nobody wrote that. drawl: how many times longer it takes from
+// one word to the next.
 export async function fakeEleven(dir) {
-  const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, SEAN], library: [], letters: true, busy: 0, slow: 0, strict: false, added: [] };
+  const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, SEAN], library: [], letters: true, busy: 0, slow: 0, drawl: 1, strict: false, added: [] };
   const asked = [];
   function takeOf(text) {
     const [characters, starts, ends, sounds] = [[], [], [], []];
@@ -24,7 +25,7 @@ export async function fakeEleven(dir) {
       for (const part of line.split(/(\[[^\]]*\]|\s+)/).filter(Boolean)) {
         const word = !/^[[\s]/.test(part);
         for (const letter of part) { characters.push(letter); starts.push(at); ends.push(word ? at + 0.3 : at); }
-        if (word) { sounds.push(['sine=frequency=300', at, 0.3]); at += 0.35; }
+        if (word) { sounds.push(['sine=frequency=300', at, 0.3]); at += 0.35 * plan.drawl; }
       }
       characters.push('\n'); starts.push(at); ends.push(at);
       if (plan.again === 'all' || (plan.again && n === lines.length - 1)) sounds.push(['sine=frequency=300', at + 0.25, 0.3]);

@@ -2,6 +2,7 @@
 // an earlier video back. There is always one next thing to do. What is behind it is in src/review.js.
 import { el } from './dom.js';
 import { drawPad } from './draw-pad.js';
+import { notesOf, writtenDown, wrongHere } from './not-right.js';
 import { long as inTime } from './pilot-parts.js';
 import { MISTAKES, STATES } from './review-words.js';
 import { isTooMuch } from './spots.js';
@@ -46,7 +47,8 @@ function scenePlayer() {
   video.addEventListener('seeked', () => { if (!part || video.currentTime >= part.from - 0.1) box.classList.remove('waiting'); });
   return {
     box,
-    show({ film, clip, picture, moments, hushed }, { start = true } = {}) {
+    // at: how many seconds into the scene it begins.
+    show({ film, clip, picture, moments, hushed }, { start = true, at = 0 } = {}) {
       const url = film?.url ?? clip;
       video.muted = !film && !!hushed; // the finished video leaves its sound out as well
       [video.hidden, still.hidden, sign.hidden] = [!url, !!url, !url];
@@ -56,7 +58,7 @@ function scenePlayer() {
       box.style.backgroundImage = moments || picture ? `url("${moments ?? picture}")` : '';
       box.style.backgroundSize = moments ? '800% 100%' : 'cover';
       box.classList.add('waiting');
-      const go = () => { video.currentTime = part?.from ?? 0; if (start) play(); };
+      const go = () => { video.currentTime = (part?.from ?? 0) + at; if (start) play(); };
       if (video.dataset.src === url) go();
       else {
         video.dataset.src = url;
@@ -76,12 +78,15 @@ function scenePlayer() {
 //   newest()        its newest finished video, or undefined
 //   say(body)       keeps what somebody said, and shows it
 //   open(id)        the box of a scene further down, to change it by hand
-export function reviewPanel(box, { project, run, newest, api, base, safely, take, flush, startWork, canMake, openVoices, pickFile, openScene, closed }) {
+//   pilot({ line }) the window of the Autopilot, where the scenes of a film that follows a plan are asked about. line: the scene whose line they want to hear in another way
+//   toFilm()        the finished film, for whoever came from there
+export function reviewPanel(box, { project, run, newest, api, base, safely, take, flush, startWork, canMake, openVoices, pickFile, openScene, pilot, toFilm, closed }) {
   const player = scenePlayer();
   const pad = drawPad(() => draw());
   let at = null; // the id of the scene that is open, 'all' for the whole video, or null when the review is closed
   let writing = null; // { id, mistakes, choices, note, from, spots, instead } while somebody says what is wrong. spots is a list while they draw over it.
-  // { id, sheet, note, spots } while they change the clean picture of somebody or of a place, sheet being its id.
+  // { id, sheet, note, spots } while they change the clean picture of somebody or of a place, sheet being its id. at: how many seconds into the scene they have stopped the film,
+  // back: whether they came from there.
   let shown = '';
   let playing = ''; // what the player shows
   let compared = null; // the file of the earlier video that is beside this one
@@ -103,7 +108,13 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const order = [...scenes.slice(position(id) + 1), ...scenes.slice(0, position(id) + 1)].filter((s) => s.id !== id);
     return (order.find((s) => s.made && s.state === 'open') ?? order.find((s) => s.state === 'again'))?.id ?? null;
   }
-  const go = (id) => { at = id; writing = null; compared = null; draw(); };
+  const nothing = (id, more) => ({ id, mistakes: [], choices: {}, note: '', from: null, spots: null, instead: '', at: null, ...more });
+  // In a film that follows a plan the app knows what it can change in a scene by itself, see not-right.js. Whoever says there what is wrong and goes to another scene, means that one.
+  const follows = () => !!data().own && !!project().direction;
+  const go = (id) => { at = id; writing = writing && follows() && id !== 'all' ? nothing(id, { back: writing.back }) : null; compared = null; draw(); };
+  const wrong = wrongHere({ project, api, base, safely, flush, take, openScene, pilot: (at) => { close(); pilot(at); } });
+  const written = writtenDown({ load: async () => (await api(`${base()}/notes`)).text, forget: (id) => send({ forget: id }) });
+  const leave = () => { const { back } = writing; writing = null; if (back) { close(); toFilm(); } else draw(); };
   const makeMissing = () => { writing = null; startWork({ kind: !newest() ? 'pictures' : newest().preview ? 'preview' : 'video' }); };
   // The next scene starts to play in the same moment, because Safari only plays with sound right after a press.
   const judge = (scene, body) => { const next = nextAfter(scene.id); if (next) go(next); send({ sceneId: scene.id, ...body }); };
@@ -138,6 +149,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const { counts, minutes: takes } = data();
     const film = newest();
     const things = film ? 'scenes' : 'pictures';
+    if (writing && follows()) return [el('p', { textContent: 'Your film stays as it is until you have said yes to something new.' })];
     const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, disabled: !canMake(), ...props });
     if (busy()) return [el('p', { textContent: counts.wrong ? 'Your notes are being worked in. You can go on looking at the other scenes.' : 'The app is working on this video. You can go on looking.' }), now];
     const asks = data().scenes.findIndex((s) => s.stuck);
@@ -151,6 +163,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
         button(`Fix ${counts.wrong === 1 ? 'it' : `these ${counts.wrong}`}${takes ? `, ${minutes(takes)}` : ''}`, () => startWork({ kind: 'fix' }), { class: all ? 'primary' : '' }),
       ];
     }
+    // A film that is made scene by scene, each with its own yes: what comes next stands on its page, right below this.
+    if (project().direction && film && film.key !== project().filmKey) return [el('p', { textContent: 'You changed something since, so this is the film from before. What comes next stands below.' })];
     const gone = missing();
     if (gone.length) {
       const first = counts.open || counts.again;
@@ -268,6 +282,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   // Saying what is wrong: one press for each mistake, and own words when that isn't enough.
   function form(s) {
     const w = writing;
+    if (follows()) return wrong(s, w, { written: leave, cancel: leave });
     if (w.sheet) return changing(s, s.like.find((l) => l.id === w.sheet));
     if (w.spots) return drawing(s);
     const free = project().spare || !String(project().options.voice).startsWith('eleven:');
@@ -393,14 +408,17 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const beside = s.state === 'again' && s.before && !over ? versions(s) : null;
     const wants = beside || over ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture, s.hushed]);
     if (beside || over) player.stop();
-    else if (wants !== playing) player.show(s, { start: !!playing || at !== null });
+    else if (wants !== playing) player.show(s, writing?.id === s.id && Number.isFinite(writing.at) ? { start: false, at: writing.at } : { start: !!playing || at !== null });
     playing = wants;
+    const notes = notesOf(project(), newest()?.starts);
+    written.show(notes.filter((x) => x.n === i + 1), notes.length);
     return el('div', { class: `pane${beside ? ' two' : ''}` }, [
       beside ?? el('div', { class: 'screen' }, [over ? surface() : player.box]),
       el('div', {}, [
         el('h2', { textContent: `Scene ${i + 1} of ${project().scenes.length}${title && !/^(Shot|Scene|Line) \d+$/.test(title) ? `, ${title}` : ''}` }),
         narration ? el('p', { class: 'line', textContent: `\u201c${narration}\u201d` }) : null,
         ...(writing?.id === s.id ? form(s) : buttons(s)).filter(Boolean),
+        notes.length ? written.node : null,
         !beside && !over && s.state === 'again' ? voicesOf(s) ?? el('p', { class: 'hint', textContent: 'Its picture and clip are the same. The change is in the finished video, which plays here.' }) : null,
         beside || over ? null : moments(s), !beside && !over && !s.film && s.clip ? el('p', { class: 'hint', textContent: 'This is the clip alone. The voice and the words come with the finished video.' }) : null,
         ...(over ? [] : about(s)),
@@ -514,10 +532,11 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   for (const event of ['pause', 'ended']) box.addEventListener(event, () => { if (later) setTimeout(() => panel.refresh()); }, true);
 
   const panel = {
-    // id: a scene, 'all', or nothing for the first one that nobody has looked at.
-    open(id = null) {
+    // id: a scene, 'all', or nothing for the first one that nobody has looked at. wrong: they have stopped the film in it, because something isn't right there.
+    open(id = null, { wrong: stopped = null } = {}) {
       const { scenes } = data();
       at = id ?? (scenes.find((s) => s.made && s.state === 'open') ?? scenes.find((s) => s.state === 'again') ?? scenes.find((s) => s.made))?.id ?? 'all';
+      if (stopped) writing = nothing(at, { at: stopped.at, back: true });
       box.hidden = false;
       document.body.classList.add('reviewing');
       draw();

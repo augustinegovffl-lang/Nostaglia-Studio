@@ -216,9 +216,9 @@ test('It happens by itself when a scene is made, and what is finished isn\'t mad
   await made({ kind: 'clip', sceneId: now().scenes[0].id });
   const { file, ended } = currentClip(now(), now().scenes[0]);
   assert.deepEqual(ended, startOf(now().scenes[1]));
-  // Another version of the app has drawn it, in which the head came to rest a little higher.
+  // Another version of the app has drawn it, in which the head came to rest a little higher, and the eyes went another way.
   const older = now();
-  older.media[older.scenes[0].id].clips.at(-1).ended = { ...ended, pitch: three(ended.pitch - 0.6) };
+  Object.assign(older.media[older.scenes[0].id].clips.at(-1), { ended: { ...ended, pitch: three(ended.pitch - 0.6) }, eyes: 1 });
   saveProject(older);
   assert.ok(hasYes(now(), now().scenes[1]));
   await made({ kind: 'clip', sceneId: now().scenes[1].id });
@@ -234,13 +234,16 @@ test('It happens by itself when a scene is made, and what is finished isn\'t mad
   const again = currentClip(now(), now().scenes[0]);
   assert.notEqual(again.file, file);
   assert.equal(again.drawn, currentClip(now(), a).drawn);
-  assert.deepEqual(again.ended, { ...ended, pitch: three(ended.pitch - 0.6) });
+  assert.deepEqual([again.ended, again.eyes], [{ ...ended, pitch: three(ended.pitch - 0.6) }, 1]);
   // And a clip that didn't say it doesn't say it now either, or it would count as one of today.
   const oldest = now();
-  delete oldest.media[oldest.scenes[0].id].clips.find((v) => v.file === again.file).ended;
+  const its = oldest.media[oldest.scenes[0].id].clips.find((v) => v.file === again.file);
+  delete its.ended;
+  delete its.eyes;
   saveProject(oldest);
   await ok('PUT', `/api/projects/${id}`, { part: true, scenes: now().scenes.map((s, i) => (i ? s : { ...s, composite: { ...s.composite, sound: { ...s.composite.sound, place: 'wind' } } })) });
   await made({ kind: 'clip', sceneId: now().scenes[0].id });
   assert.notEqual(currentClip(now(), now().scenes[0]).file, again.file);
-  assert.equal(currentClip(now(), now().scenes[0]).ended, undefined);
+  const last = currentClip(now(), now().scenes[0]);
+  assert.deepEqual([last.ended, last.eyes], [undefined, undefined]);
 });

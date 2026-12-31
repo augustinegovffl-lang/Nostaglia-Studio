@@ -151,10 +151,10 @@ export const needsSpeech = (project, scene) => !isNarrated(project.options) && !
   && !!(mediaOf(project, scene.id).recording || (voiceNow(project) && hasWords(scene)));
 // A free voice stepped in, and the chosen one can be asked again.
 export const couldSpeakBetter = (project) => isEleven(project.options.voice) && !!project.spare && canPerform();
-// needed: files that the review still plays, see versions.js.
+// needed: files that the review still plays, see versions.js. In a film with a direction the one from before may be a take to choose, see composite/line-takes.js.
 export function setSpeech(project, sceneId, speech, needed = new Set()) {
   const m = mediaOf(project, sceneId);
-  if (m.speech && !needed.has(m.speech.file)) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
+  if (m.speech && !needed.has(m.speech.file) && !m.takes?.some((t) => t.file === m.speech.file)) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
   m.speech = speech;
 }
 
@@ -230,7 +230,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
   const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, ...m.clips.flatMap((v) => [{ file: v.seen?.moments }, { file: v.raw }]), m.recording, m.speech, m.take, m.goal, m.twin, { file: m.knows?.first }, ...(m.knows?.given ?? []).filter((g) => !Object.entries(project.media).some(([other, o]) => ids.has(other) && o.knows?.given?.some((x) => x.file === g.file))), { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.flatMap((v) => [{ file: v.seen?.moments }, { file: v.raw }]), m.recording, m.speech, ...(m.takes ?? []), m.take, m.goal, m.twin, { file: m.knows?.first }, ...(m.knows?.given ?? []).filter((g) => !Object.entries(project.media).some(([other, o]) => ids.has(other) && o.knows?.given?.some((x) => x.file === g.file))), { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];

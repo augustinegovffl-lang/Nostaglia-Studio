@@ -11,9 +11,11 @@ const { base, call, ok, over, agreed, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
 const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
+const { isWhole } = await import('../src/autopilot/directed.js');
 const { goingOn } = await import('../src/autopilot/going-on.js');
+const { filesIn } = await import('../src/composite/made.js');
 const { currentClip } = await import('../src/media.js');
-const { stateOf } = await import('../src/review.js');
+const { say, stateOf } = await import('../src/review.js');
 const { filesNow } = await import('../src/versions.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
@@ -144,4 +146,20 @@ test('What somebody writes instead stays in sight in the scene itself, and there
 
   await ok('PUT', `/api/autopilot/jobs/${job.id}`, { what: 'stop' });
   await quiet();
+});
+
+test('A film that is joined outside of the Autopilot counts as joined there too, so nothing is joined a second time', { skip: noBrowser }, async () => {
+  const p = film();
+  p.scenes.length = 1;
+  say(p, p.scenes[0], { state: 'kept' });
+  saveProject(p);
+  assert.equal(isWhole(film()), false);
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'video' });
+  await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === id && ['queued', 'running'].includes(r.status)), 'the film was never joined');
+  const [made] = film().exports;
+  assert.deepEqual([made.film, made.scenes, isWhole(film())], [true, filesIn(film()), true]);
+  // As soon as they take their yes to a scene back, it isn't what they want any more.
+  const open = film();
+  say(open, open.scenes[0], { state: 'open' });
+  assert.equal(isWhole(open), false);
 });
