@@ -225,6 +225,7 @@ export function youPart(ui) {
           : [slider('How close you go', a.near ?? 1.15, [0.4, 6, 0.05], set('near'), { as: (v) => (a.near === undefined ? 'As the app thinks fits' : `${two(v)} m away`) })]),
         slider('How fast you walk', a.pace ?? 1.35, [0.5, 2.4, 0.05], set('pace', 1.35), { as: (v) => `${two(v)} m a second${v < 0.95 ? ', slowly' : v > 1.7 ? ', in a hurry' : ''}` }),
         tick('On a longer way you glance down at your feet', a.glance !== false, (on) => change(a.id, (x) => { x.glance = on ? undefined : false; })),
+        ...(a.glance === false && typeof a.to === 'string' ? [tick('You see your empty hands swing beside you', a.sees === 'hands', (on) => change(a.id, (x) => { x.sees = on ? 'hands' : undefined; }))] : []),
       ],
       look: () => [choice('At what', [['feet', 'Your own feet'], ['ahead', 'Straight ahead'], ...all.map((x) => [x.id, x.name])], a.at ?? a.to ?? '', (v) => change(a.id, (x) => { delete x.thing; if (v === 'feet' || v === 'ahead') { x.at = v; delete x.to; } else { x.to = v; delete x.at; } })), last(1.2)],
       take: () => [some((x) => x.tall < 1.3, 'What', 'thing'), hand, spot(a.thing, 'Click where your hand takes it. The app takes the top of it.')],

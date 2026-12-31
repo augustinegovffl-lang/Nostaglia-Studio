@@ -47,6 +47,9 @@ const CLOSE = 1.5; // metres from where one stands after getting out, up to whic
 // stands, and to the window for whoever sits in their car.
 const CLOSER = { first: 0.4, back: 1.2, lean: 9, tilt: 4.5, twist: -4 };
 const SWINGS = 1.35; // how much further up empty hands swing while somebody walks with the eyes up, so that half of each hand comes into the lower corner in turn
+// They are only seen there when the lower edge of the picture is so far below straight ahead. down and aside: nobody looks further past the face of whoever they
+// walk to than that, all in degrees. goes and back: seconds until the eyes rest there, with the first steps, and until they are on the face again, with the last ones.
+const HANDS = { edge: 38, down: 8, aside: 5, goes: 1.2, back: 1 };
 const GLANCE = 0.95; // seconds that somebody looks at the handle of their door who doesn't look at the ground: until the hand has it
 const FEET = new Set(['walk', 'back', 'take', 'give', 'pour', 'put', 'touch']); // what nobody can do from a car
 const REACH = 0.86; // metres from the middle of the body to what a hand can take, bending over a little
@@ -575,6 +578,7 @@ export function tell(plan) {
       const goal = a.to?.far !== undefined ? [a.to.side, -a.to.far] : null;
       const at = goal ? null : where(to, t);
       const { stand, arrive } = goal ? { stand: goal, arrive: null } : a.stand ? a : standFor(to, at, a.near, a.x ?? (a.spot ? pointOn(to, at, a.spot)[0] : undefined), a.aside);
+      const from = state.at;
       const went = walk(a, stand, { arrive });
       if (!went) { if (!goal) { watch(t, `thing:${to}`); face(`thing:${to}`); } note(a, t, t + 0.3); t += 0.3; return; }
       if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
@@ -587,7 +591,20 @@ export function tell(plan) {
         out.looks.push({ at: round(at_), to: 'path', down: full ? -63 : -60, over: 0.65, ...(full && { turn: (full === 'right' ? 1 : -1) * CARRIES }) });
         if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + long - 0.05), shows: 0, over: 0.9 });
         if (goal) ahead(at_ + long, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + long), to: `thing:${to}`, over: 0.8 });
-      } else if (went.long > 2.2) out.swings.push({ at: round(went.from), shows: SWINGS, over: 0.9 }, { at: round(went.to - 0.7), shows: 0, over: 0.9 });
+      } else if (went.long > 2.2) {
+        out.swings.push({ at: round(went.from), shows: SWINGS, over: 0.9 }, { at: round(went.to - 0.7), shows: 0, over: 0.9 });
+        // sees: 'hands': on the way the eyes rest a little below the face and go along with the way, so both hands come into the picture in turn. That is about how one
+        // sees somebody from the car, whole and not only the face. In the end they are on the face as always, so what comes next begins the same way.
+        if (a.sees === 'hands' && !goal && !state.hands.right && !state.hands.left) {
+          const way = Math.atan2(state.at[0] - from[0], from[1] - state.at[1]);
+          const [x, z] = [(from[0] + state.at[0]) / 2, (from[1] + state.at[1]) / 2];
+          const [fx, fy, fz] = find(`thing:${to}`, (went.from + went.to) / 2, { x, z, turn: way });
+          const high = Math.atan2(fy - BODY.eye * size, Math.hypot(fx - x, fz - z)) / RAD;
+          const up = -clamp(high + HANDS.edge - Math.atan(0.5 / focal(plan.view)) / RAD, 0, HANDS.down);
+          const turn = clamp(shortest(way - Math.atan2(fx - x, z - fz)) / RAD, -HANDS.aside, HANDS.aside);
+          if (up < -1) out.looks.push({ at: round(went.from + 0.05), to: `thing:${to}`, up: round(up), turn: round(turn), over: HANDS.goes }, { at: round(went.to - HANDS.back), to: `thing:${to}`, over: HANDS.back });
+        }
+      }
       note(a, went.from, went.to);
       t = went.to;
     },

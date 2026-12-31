@@ -235,6 +235,52 @@ test('blades lean over the edge of a shoe where there is grass, none grow out of
   assert.ok(grass.other > grass.green * 2, 'and it is darker between them');
   assert.equal(road_.other, 0, 'on the road the shoes stay as they are');
 });
+test('on the way to somebody both empty hands swing into the lower corners in turn', { skip: noPage }, async () => {
+  const { createServer } = await import('../server.js');
+  const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+  const { toPictureFrom } = await import('../public/composite/moves.js');
+  const { eyesOf, youOf } = await import('../public/composite/you.js');
+  const kit = { pip: { id: 'pip', name: 'Pip', kind: 'picture', original: [{ file: 'pip.png' }], width: 400, height: 800 }, hill: { id: 'hill', name: 'A hill', kind: 'picture', original: [{ file: 'hill.png' }], width: 360, height: 640 } };
+  // Somebody straight ahead, a little to the left, and on a hill to the right. And the last one once more with the eyes on the face all the way.
+  const all = [[{ side: 0, far: 9.4 }, 'hands'], [{ side: -0.7, far: 9.4 }, 'hands'], [{ side: 0.6, far: 10, above: 0.8 }, 'hands'], [{ side: 0.6, far: 10, above: 0.8 }, undefined]].map(([at, sees]) => {
+    const plan = planOf({ id: 'over-to-pip', kit }, cleanScene({ ...blankScene(), background: { asset: 'hill' }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 6, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'pip', name: 'Pip', tall: 1.75, keys: [{ t: 0, ...at }] }], you: { wait: 0.1, does: [{ id: 'a1', what: 'walk', to: 't1', near: 5.8, pace: 1, glance: false, sees }] } }));
+    const [walk] = plan.you.does;
+    const { you, body } = youOf(plan);
+    const times = Array.from({ length: Math.floor((walk.to - walk.from) * 12) }, (_, i) => walk.from + i / 12);
+    return { plan, sees, times, you, states: times.map((t) => body(t)) };
+  });
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const page = await openPage(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const found = await page.run(async (list) => {
+      const THREE = await import('three');
+      const { makeBody } = await import('/composite/body.js');
+      const body = await makeBody({ tall: 1.74, skin: 'drawn' });
+      return list.map(({ you, states }) => states.map((state) => {
+        body.set(state, you);
+        return Object.fromEntries(['right', 'left'].map((side) => { const h = body.viewer.hands[side]; h.object.updateMatrixWorld(true); return [side, ['index-finger-tip', 'thumb-tip'].map((name) => new THREE.Vector3().setFromMatrixPosition(h.bones[h.index[name]].matrixWorld).toArray())]; }));
+      }));
+    }, all.map(({ you, states }) => ({ you, states })));
+    for (const [n, { plan, sees, times }] of all.entries()) {
+      // One after the other the hands that are in the picture with the tips of their thumb and forefinger.
+      const turns = [];
+      for (const [i, t] of times.entries()) {
+        const eyes = eyesOf(plan, t, -1);
+        for (const side of ['right', 'left']) {
+          const tips = found[n][i][side].map(([x, y, z]) => toPictureFrom(plan.view, eyes, { side: x, far: -z, above: y }, 9 / 16));
+          if (!tips.every((p) => p && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1)) continue;
+          assert.ok(tips.every((p) => p.y > 0.7 && (side === 'left' ? p.x < 0.35 : p.x > 0.65)), `the ${side} hand stays in its corner, way ${n + 1}: ${JSON.stringify(tips)}`);
+          if (turns.at(-1)?.side !== side || t - turns.at(-1).to > 0.2) turns.push({ side, from: t });
+          turns.at(-1).to = t;
+        }
+      }
+      const long = turns.filter((x) => x.to - x.from > 0.15).map((x) => x.side);
+      if (sees) assert.ok(long.length > 3 && long.every((x, i) => !i || x !== long[i - 1]), `each of them comes in at least twice, way ${n + 1}: ${JSON.stringify(turns)}`);
+      else assert.ok(long.length < 2, `with the eyes on the face they are hardly seen: ${JSON.stringify(turns)}`);
+    }
+  } finally { await page.close(); server.close(); server.closeAllConnections(); }
+});
 test('a hand comes over what it takes with its fingers in sight, and none of them goes through it on the way', { skip: noPage }, async () => {
   const { createServer } = await import('../server.js');
   const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');

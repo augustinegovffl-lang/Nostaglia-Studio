@@ -20,6 +20,7 @@ const { sanitizeScenes } = await import('../src/storyboard.js');
 const { kitDir } = await import('../src/shelf.js');
 const { getProject, listProjects, projectDir, saveProject } = await import('../src/storage.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
 const { nextOfStory, shortOf } = await import('../public/composite/stories.js');
 const { eyesOf, swingsAt, whereOf } = await import('../public/composite/you.js');
 const { opened } = await import('../public/figures/file3d.js');
@@ -84,6 +85,50 @@ test('whoever gets out and walks over keeps the eyes on the one they meet, and t
   for (const d of older.you.does) delete d.glance;
   assert.ok(looksDown(planOf(film, older)) > 0.5);
   assert.deepEqual([false, 0.8, 9, true, null].map((glance) => cleanScene({ ...older, you: { ...older.you, does: [{ id: 'a', what: 'walk', to: older.things[0].id, glance }] } }).you.does[0].glance), [false, 0.8, 3, undefined, undefined]);
+});
+
+// Empty hands swing below the picture when the eyes rest on a face. So on the way over they rest a little lower, with whoever is met whole in the picture, as from the
+// car. Whether the hands are really seen then: own-body.test.js.
+test('on the way over the eyes rest a little below the face, and are on it again at the end', async () => {
+  // Somebody sits in it, with their eyes a little higher than those of whoever comes.
+  const begun = await agreed();
+  begun.kit[begun.direction.vehicle].eyes = [{ x: 0.45, y: 0.08 }];
+  begun.scenes[0].composite.things.find((t) => t.asset === begun.direction.vehicle).tall = 1.9;
+  const film = told(begun);
+  const { composite } = film.scenes.find((s) => s.title === 'Walking over');
+  const step = (c) => c.you.does.find((d) => d.what === 'walk');
+  const change = (c, how) => { const next = structuredClone(c); how(step(next), next); return cleanScene(next); };
+  assert.equal(step(composite).sees, 'hands');
+  // As a scene is that was put together before there was this. It keeps the way it was played, because a finished clip belongs to it.
+  const before = change(composite, (d) => { delete d.sees; });
+  const [now, then] = [planOf(film, composite), planOf(film, before)];
+  assert.ok(then.you.looks.slice(1).every((l) => !l.up && !l.turn), 'nothing else than the face');
+  assert.equal(now.seconds, then.seconds);
+  const goes = now.you.does.find((d) => d.what === 'walk');
+  const by = (t) => ({ down: eyesOf(then, t).pitch - eyesOf(now, t).pitch, aside: Math.abs(eyesOf(now, t).yaw), was: Math.abs(eyesOf(then, t).yaw) });
+  let fastest = 0;
+  for (let t = 0; t < now.seconds; t += 0.05) {
+    const { down, aside, was } = by(t);
+    assert.ok(down > -0.3 && down < 9, `never far below the face, and never above it: ${down.toFixed(1)} at ${t.toFixed(2)}`);
+    if (t > goes.from + 1.3 && t < goes.to - 1.1) assert.ok(down > 3 && aside < Math.max(2, was), `on the way they rest lower and go along with it: ${down.toFixed(1)} ${aside.toFixed(1)} at ${t.toFixed(2)}`);
+    fastest = Math.max(fastest, Math.abs(by(t + 0.05).down - down) / 0.05);
+  }
+  assert.ok(fastest < 16, `slowly, with the first steps and with the last ones: ${fastest.toFixed(1)} degrees in a second`);
+  assert.equal(looksDown(now), 0, 'that is no look at the ground');
+  // It ends as without it, so what comes next begins the same way, whichever of the two is the finished clip.
+  const begins = (c) => onwardFrom(film, c).you.start;
+  for (const [key, v] of Object.entries(begins(before))) assert.ok(Math.abs(begins(composite)[key] - v) < 0.05, `${key}: ${begins(composite)[key]} beside ${v}`);
+  // Not with something in the hand, and not on the way to something that stands low. There the eyes are as low as that already.
+  const fuel = film.scenes.at(-1).composite.things.find((t) => t.asset === film.direction.fuel).id;
+  const looks = (c) => planOf(film, c).you.looks;
+  const carries = film.scenes.find((s) => s.composite.you.does.some((d) => d.what === 'pour')).composite;
+  const only = (c, d) => cleanScene({ ...c, you: { ...c.you, does: [{ id: 'a', what: 'walk', glance: false, ...d }] } });
+  const [who] = carries.things;
+  assert.ok(Object.values(carries.you.has).includes(fuel));
+  assert.deepEqual(looks(only(carries, { to: who.id, sees: 'hands' })), looks(only(carries, { to: who.id })));
+  const low = { ...composite, things: composite.things.map((t) => (t.id === fuel ? { ...t, keys: [{ ...t.keys[0], side: 1, far: 9 }] } : t)) };
+  assert.deepEqual(looks(only(low, { to: fuel, sees: 'hands' })), looks(only(low, { to: fuel })));
+  assert.deepEqual(['hands', 'feet', true, undefined].map((sees) => step(change(composite, (d) => { d.sees = sees; })).sees), ['hands', undefined, undefined, undefined]);
 });
 
 test('the real gas can comes with the app, names its maker, and gets into the library once', async () => {
