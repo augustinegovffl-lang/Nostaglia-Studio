@@ -192,9 +192,25 @@ test('a voice that can not be asked right now is tried again with the next video
 });
 
 test('what ElevenLabs calls a problem is passed on, but nothing that was sent', async () => {
-  plan.refuse = 'model_not_found';
-  await assert.rejects(perform('My words.', path.join(dir, 'refused.mp3'), undefined, { id: 'v1', name: 'Sean' }), { message: 'ElevenLabs had a problem (400, model_not_found)' });
+  await call('PUT', '/api/voices', { key: KEY });
+  // What stops somebody for good is said in plain words, with what to do, under its older name and under the one that it has since 2026.
+  const plain = [
+    [/^ElevenLabs had a problem \(400, model_not_found\)$/, { status: 'model_not_found' }],
+    [/no credits left/, { http: 401, type: 'authentication_error', code: 'unauthorized', status: 'quota_exceeded' }, { http: 402, type: 'payment_required', code: 'insufficient_credits' }],
+    [/three dots beside it.*Text to Speech to "Access", Voices to "Read" and User to "Access"/, { http: 401, type: 'authentication_error', code: 'unauthorized', status: 'missing_permissions' }, { http: 403, type: 'authorization_error', code: 'insufficient_permissions' }],
+    [/plan does not let an app use this voice.*paid plans/, { http: 402, type: 'payment_required', code: 'paid_plan_required', status: 'payment_required' }, { http: 400, type: 'invalid_request', code: 'bad_request', status: 'free_users_not_allowed' }, { http: 403, type: 'authorization_error', code: 'subscription_required' }],
+    [/such as a VPN/, { http: 401, status: 'detected_unusual_activity' }],
+    [/goes on tomorrow/, { http: 429, type: 'rate_limit_error', code: 'daily_generation_limit_reached' }],
+    [/did not accept the key/, { http: 401, type: 'authentication_error', code: 'invalid_api_key', status: 'invalid_api_key' }],
+    [/^ElevenLabs had a problem \(403, forbidden\)$/, { http: 403, type: 'authorization_error', code: 'forbidden' }],
+  ].flatMap(([sign, ...answers]) => answers.map((answer) => ({ sign, answer })));
+  for (const row of plain) {
+    plan.refuse = row.answer;
+    row.said = await perform('My words.', path.join(dir, 'refused.mp3'), undefined, { id: 'v1', name: 'Sean' }).then(() => 'nothing', (err) => err.message);
+  }
   plan.refuse = '';
+  for (const { sign, answer, said } of plain) assert.match(said, sign, JSON.stringify(answer));
+  assert.ok(plain.every(({ said }) => !said.includes('My words')));
 });
 
 test('stopping costs nothing: a video that is stopped before its voice asks for none, and one that goes on pays only once', async () => {
