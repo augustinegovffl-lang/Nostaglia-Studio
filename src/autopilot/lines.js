@@ -68,13 +68,17 @@ export function chooseVoice(project, { again = [], how = '' } = {}) {
   return store.saveProject(project);
 }
 // The film is made without its words. What they have recorded themselves is still heard, and what a voice has said stays where it is.
-export function saysNothing(project) {
-  if (project.options.voice) project.unsaidBy = project.options.voice;
+export const saysNothing = (project) => store.saveProject(leaveOut(project));
+function leaveOut(project, by = project.options.voice) {
+  if (by) project.unsaidBy = by;
   project.options.voice = '';
   delete project.spare;
   project.unsaid = wordsIn(project);
-  return store.saveProject(project);
+  return project;
 }
+// The same for whoever chooses on the page of the film that nobody speaks in it. before: whose voice it was. Without this the film would come out silent, and the Autopilot would
+// still show who says its lines.
+export const afterChoice = (project, before) => (project.direction && before && !project.options.voice && project.scenes.some(hasWords) ? leaveOut(project, before) : project);
 // They want their words in it after all. Nobody says anything because of that. What was said before is heard again, and for all the rest the page names the voice, and
 // about how many credits it takes.
 export function saysAgain(project) {
