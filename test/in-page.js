@@ -50,9 +50,12 @@ export async function openPage(url) {
   return {
     go, run, paint,
     async close() {
+      const over = child.exitCode === null && child.signalCode === null ? new Promise((r) => { child.once('exit', r); }) : null;
       await send('Browser.close').catch(() => {});
       child.kill('SIGKILL');
-      fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+      await over;
+      // Its helpers end a moment later, and on a busy computer they are still writing then. What stays of its folder is no fault of the test.
+      try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* it lies with the temporary files */ }
     },
   };
 }
