@@ -27,7 +27,8 @@ test('A film from before a change says so, and its button is not the bright one 
   const seen = await page.run(async () => {
     const save = () => [...document.querySelectorAll('#film a')].find((a) => a.textContent === 'Save to Downloads');
     const from = () => [...document.querySelectorAll('#film p')].find((p) => /"Update my video"/.test(p.textContent));
-    const now = () => [save().classList.contains('primary'), !!from()?.checkVisibility()];
+    // What is said about its scenes is about how they are now, so it doesn't stand beside a film from before.
+    const now = () => [save().classList.contains('primary'), !!from()?.checkVisibility(), document.querySelector('#film').innerText.includes('Nobody has looked at its scenes')];
     await until(save, 'The film');
     const all = [now()];
     const tall = () => [...document.querySelectorAll('.composer label')].find((l) => l.textContent.startsWith('How tall it is'))?.querySelector('input[type=range]');
@@ -45,7 +46,7 @@ test('A film from before a change says so, and its button is not the bright one 
     }
     return { all, says };
   });
-  assert.deepEqual(seen, { all: [[true, false], [false, true], [true, false]], says: 'You have changed something since then. "Update my video" brings it up to date.' });
+  assert.deepEqual(seen, { all: [[true, false, true], [false, true, false], [true, false, true]], says: 'You have changed something since then. "Update my video" brings it up to date.' });
 });
 
 test('In a film whose scenes each wait for a yes, the look at it scene by scene offers no second way to go on after a change', { skip: noBrowser || noPage }, async (t) => {
