@@ -405,6 +405,8 @@ The window **Animate something** has the three ways to animate a picture, a libr
 
 Whoever has said yes to the opening picture of a first-person meeting gets the **short test** first: the beginning of that film in one take of about 16 seconds, played exactly like its scenes. You sit there, get out with one short look at the door handle, walk over with your eyes on whoever you meet, find the can in the grass, pick it up, and look back at them. One button makes it. The app draws it by itself, with the wind, the door and your steps, and your files exactly as they are. A tick brings the real gas can there instead of your own one. With **Yes, make my film like this** your film gets what you have seen, and the yes to its opening still counts. Whoever is curious can have the video AI film the same seconds along that drawing, and compare the two.
 
+While you work on such a film, it stands on top of the first page of the app: its opening picture, one sentence about where it is right now, and one button that goes on with it. So you never have to look for the right window first.
+
 The larger test films the same eight seconds three times, once in each way: just out of the car at a roadside in a red sunset, a few steps through the grass, and a look to the right. Choose your own vehicle, driver and gas can from the library for it, or leave a spot empty. The app shows your originals beside the first picture, and nothing is filmed before you say yes to it. In the first two ways the video AI paints your files anew with everything else. In the third it never sees them: it films the place and your own hands and legs, and your files are laid over that film exactly as they are, as in the scenes of a first-person film. So you compare what you would really get. Beside the three stands **D**, the same seconds drawn by the app alone, as it draws every scene of a film: large, smooth, with your files as they are, and without any video AI. It is there after a few minutes, and you can choose it when none of the others is good enough. Size, place, light and shadow can be changed in the scene builder. It measures time and memory on this Mac. **Save this way for the movement** keeps the one you like best.
 
 ## Install or update on a Mac
@@ -520,7 +522,7 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. directed.js: a film with a direction, scene by scene. lines.js: who says the lines in it. along.js: its scenes filmed by the video AI, and which version somebody takes. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. directed.js: a film with a direction, scene by scene. going-on.js: what comes next in it, for the first page. lines.js: who says the lines in it. along.js: its scenes filmed by the video AI, and which version somebody takes. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 33 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
@@ -621,6 +623,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
   taste-part.js      "Your taste" in the Autopilot's window. own-part.js: the three ways, and who may play
   film-part.js       "Your film" there, scene by scene. pilot-parts.js: what these pages have in common
+  going-part.js      The film on top of the first page, with its next step
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, brush.js for painting over a picture, and eye-window.js for marking eyes
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
@@ -690,7 +693,7 @@ test/                node:test tests
 | POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
-| GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
+| GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/next` (what comes next in the film with a direction), `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }` or `{ only: "film" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`, and for `mode: "scenes"` also `{ way, star }`: `manual`, `ai` or `hybrid`, and who plays. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |

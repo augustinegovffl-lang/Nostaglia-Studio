@@ -18,6 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
+import { goingPart } from './going-part.js';
 import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
@@ -351,7 +352,14 @@ const openTests = () => testsWindow($('#tests'), {
 $('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
-const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(async (id, scene) => { await openProject(id); if (scene && isComposite()) composer.openScene(scene); }), lab: openLab, voices: openVoices }); };
+const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: openFilm, lab: openLab, voices: openVoices }); };
+// In a small window the one bright button of a film lies below the edge, and nobody looks for what they can't see.
+const toBright = () => { if (isComposite() && $('#asks').hidden) [...$('#composer').querySelectorAll('.primary')].find((b) => b.offsetParent)?.scrollIntoView({ block: 'nearest' }); };
+const openFilm = safely(async (id, scene) => {
+  await openProject(id);
+  if (scene && isComposite()) composer.openScene(scene);
+  toBright();
+});
 // What the inspector says about the video that is open.
 const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, scenes: askScenes(api, at), load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
 $('#pilot-open').addEventListener('click', openPilot);
@@ -849,12 +857,14 @@ function take(saved) {
 function render() {
   $('#new-form').hidden = !!project;
   $('#ideas').hidden = !!project;
+  brightStart();
   $('#project').hidden = !project;
   cards = new Map();
   if (review.isOpen()) review.close();
   $('#composer').hidden = !project || !isComposite();
   if ($('#composer').hidden) composer.close();
   if (!project) {
+    going().catch(() => {});
     newLibrary.reload().catch(() => {});
     document.body.dataset.setup = settings ? 'yes' : 'no';
     return showForm();
@@ -943,6 +953,7 @@ function refresh() {
   if (!project) return;
   const run = myRun();
   const busy = isActive(run);
+  const watched = !busy && !$('#progress').hidden && $('#progress').getBoundingClientRect().bottom > 0; // up to its end, on top of the page
   $('#progress').hidden = !busy;
   if (busy) {
     $('#step').textContent = run.step;
@@ -973,7 +984,11 @@ function refresh() {
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
-  if (isComposite()) { composer.refresh(); renderFilm((project.exports || []).find((x) => x.film)); } else if (projectIsFilm()) refreshFilm(busy);
+  if (isComposite()) {
+    composer.refresh();
+    renderFilm((project.exports || []).find((x) => x.film));
+    if (watched && project.direction) toBright();
+  } else if (projectIsFilm()) refreshFilm(busy);
   else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -1370,7 +1385,7 @@ const newScenes = safely(async (guide = null) => {
 // at: the part of it that is shown first, as soon as it is there. It gets the focus too, because Safari goes back to whatever has it a moment after a window opens.
 function openMoves(at = null) {
   const box = $('#move');
-  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
+  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: openFilm });
   const found = () => {
     const part = box.querySelector(at);
     if (!part?.children.length) return false;
@@ -1385,6 +1400,20 @@ function openMoves(at = null) {
   box.addEventListener('close', () => watch.disconnect(), { once: true });
 }
 $('#animate').addEventListener('click', () => openMoves());
+// The film that somebody works on stands on top of the first page, with the one button that goes on with it. As long as it is there no other button is bright, except the
+// one for an idea that somebody writes there.
+let filmStands = false;
+function brightStart() {
+  $('#going').hidden = !!project || !filmStands;
+  $('#new').classList.toggle('primary', !filmStands && !project?.direction);
+  $('#new-form [name=go][value=video]').classList.toggle('primary', !filmStands || !!$('#idea').value.trim());
+}
+const going = goingPart($('#going'), {
+  api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot() },
+});
+$('#idea').addEventListener('input', brightStart);
+for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
 // The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
 $('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 
@@ -1881,6 +1910,7 @@ async function refreshStatus() {
   draws.alone = status.alone;
   showPilot(status.pilot);
   showQueue();
+  going({ again: false }).catch(() => {});
   version ??= status.version;
   if (status.version !== version) loadNew();
   if (runs.some(isActive)) drawWhile(stillBusy, api);

@@ -1183,7 +1183,10 @@ export function composerPage(box, hooks) {
     const empty = project().scenes.every((s) => !s.composite.background.asset && !s.composite.things.length);
     const own = project().shots?.[scene().id]?.ready;
     const asks = done && filming?.of === project().id;
-    makes.hidden = busy;
+    // How far it is stands on top of the page. Whoever has pressed the button of a film down here would only see it vanish.
+    const film = !!project().direction;
+    makes.hidden = busy && !film;
+    if (busy && film) return makes.replaceChildren(el('p', { textContent: 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: 'big' })]));
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
     makes.replaceChildren(

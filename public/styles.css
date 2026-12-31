@@ -397,6 +397,16 @@ dialog.compare { width: min(1080px, 96vw); }
 .report dd { margin: 0; }
 @media (max-width: 640px) { .tested, .report { grid-template-columns: minmax(0, 1fr); } }
 
+/* The film that somebody works on, on top of the start page. */
+.going { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 1.25rem; padding: 0.8rem 1.1rem; border-color: var(--accent); }
+.going[hidden] { display: none; }
+.going img { flex: none; width: 132px; height: 96px; object-fit: cover; object-position: 50% 47%; border-radius: 6px; } /* its middle, where the vehicle stands */
+.going > div { flex: 1; min-width: 0; }
+.going h2 { margin: 0; font-size: 1.1rem; }
+.going p { margin: 0.25rem 0 0; }
+.going button { flex: none; margin: 0; }
+@media (max-width: 640px) { .going { flex-wrap: wrap; } }
+
 /* The start page: moving examples to begin with. */
 .ideas { margin-top: 1.75rem; }
 .ideas h2 { margin: 0 0 0.75rem; }
@@ -413,6 +423,7 @@ dialog.compare { width: min(1080px, 96vw); }
 /* With room for it, they stand beside the box and are as tall as the window allows, so all four show at once. */
 @media (min-width: 1100px) {
   main:has(> .ideas:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.75rem; align-items: start; }
+  main > .going { grid-column: 1 / -1; margin: 0; }
   .ideas { --tall: clamp(230px, calc((100vh - 9.4rem) / 2), 380px); margin: 0; }
   .idea-wall { grid-template-columns: repeat(2, calc(var(--tall) * 9 / 16)); }
 }
@@ -420,6 +431,7 @@ dialog.compare { width: min(1080px, 96vw); }
 /* Checking a video scene by scene. While it is open, it takes the place of the finished video and of the next step. */
 .reviewing :is(#film, #actions, #speaker) { display: none; }
 #review { scroll-margin-top: 0.75rem; }
+#composer .primary { scroll-margin-block: 1.2rem; }
 #review h2 { margin: 0; }
 #review h3 { margin: 0.9rem 0 0.2rem; font-size: 0.9rem; }
 #review .counts { margin: 0 0 0 auto; }

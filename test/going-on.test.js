@@ -1,0 +1,118 @@
+// The strip at the top of the first page, see src/autopilot/going-on.js and public/going-part.js: whoever opens the app finds the film that they work on there, one
+// sentence about where it stands, and one button that leads to the next step. Everybody in here is drawn by the tests themselves.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { sayYes } from './helpers.js';
+import { noPage, openPage } from './in-page.js';
+import { noBrowser, ownLibrary } from './own-library.js';
+
+const { base, ok, add } = await ownLibrary(test);
+const { goingOn, whereItStands } = await import('../src/autopilot/going-on.js');
+const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
+
+const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
+const choice = (saved) => writeJson(path.join(dataDir(), 'motion-test', 'roadside.json'), { saved });
+
+test('Wherever the film stands, there is one sentence and one button for it, and nothing is asked twice', () => {
+  const scene = (n, state, more = {}) => ({ scene: `s${n}`, n, name: ['The opening', 'Getting out', 'Walking over'][n - 1], state, job: null, sent: null, ...more });
+  const film = (scenes, more = {}) => ({ scenes, next: null, comes: null, voice: null, films: null, whole: false, joins: null, ...more });
+  const at = (scenes, more, rest = {}) => whereItStands({ film: film(scenes, more), ready: true, opening: true, ...rest });
+  const kept = scene(1, 'kept');
+  const early = (more, test = {}) => whereItStands({ film: null, ready: false, opening: false, asks: [], test: { running: null, short: null, drawn: null, opening: null, ...test }, ...more });
+  const all = {
+    'nothing yet': [early(), 'Go on with it', 'film'],
+    'the opening picture waits': [early({ asks: [{}] }), 'Look at it', 'film'],
+    'a yes to the opening': [early({ opening: true }), 'Go to the short test', 'test'],
+    'the short test is made': [early({ opening: true }, { running: { id: 'd' }, short: {} }), 'Show me', 'test'],
+    'the larger test is made': [early({ opening: true }, { running: { id: 'c' } }), 'Show me', 'test'],
+    'the short test is there': [early({ opening: true }, { short: {}, drawn: { film: '/files/d.mp4' }, opening: { taken: true } }), 'Look at the short test', 'test'],
+    'the opening is another one now': [early({ opening: true }, { short: {}, drawn: { film: '/files/d.mp4' }, opening: { taken: false } }), 'Go to the short test', 'test'],
+    'the first scene comes': [at([scene(1, 'new')], { next: { scene: 's1', n: 1, does: 'make' } }), 'Go on with it', 'film', 's1'],
+    'it is being made': [at([scene(1, 'new', { job: { state: 'working' } })]), 'Show me', 'pilot'],
+    'it waits for a yes': [at([scene(1, 'look', { job: { state: 'asking' } })]), 'Look at it', 'pilot'],
+    'it was made by hand': [at([scene(1, 'look')], { next: { scene: 's1', n: 1, does: 'look' } }), 'Go on with it', 'film', 's1'],
+    'it was sent back': [at([kept, scene(2, 'look', { sent: 'slower', job: { state: 'asking' } })]), 'Open that scene', 'film', 's2'],
+    'a note on the page': [at([kept, scene(2, 'wrong')]), 'Open that scene', 'film', 's2'],
+    'a changed one': [at([kept, scene(2, 'changed')], { next: { scene: 's2', n: 2, does: 'make' } }), 'Go on with it', 'film', 's2'],
+    'a picture of theirs waits': [at([kept, scene(2, 'new')], { next: { scene: 's2', n: 2, does: 'make' } }, { asks: [{}] }), 'Look at it', 'film'],
+    'the next one is put together': [at([kept], { comes: { n: 2, name: 'Getting out' } }), 'Go on with it', 'film'],
+    'the words need a voice': [at([kept], { next: { does: 'voice' } }), 'Go on', 'pilot'],
+    'the words are said': [at([kept], { voice: { job: { state: 'working' } } }), 'Show me', 'pilot'],
+    'the words are there': [at([kept], { voice: { job: { state: 'asking' } } }), 'Listen to them', 'pilot'],
+    'the video AI could film it': [at([kept], { next: { scene: 's1', n: 1, does: 'film' } }), 'Go on', 'pilot'],
+    'the video AI films': [at([kept], { films: { busy: true, scenes: [{ n: 1, state: 'working' }] } }), 'Show me', 'pilot'],
+    'both versions are there': [at([kept], { films: { busy: true, scenes: [{ n: 1, state: 'asking' }] } }), 'Look at both', 'pilot'],
+    'all can be joined': [at([kept], { next: { does: 'join' } }), 'Go on', 'pilot'],
+    'they are being joined': [at([kept], { whole: true, joins: { state: 'working' } }), 'Show me', 'pilot'],
+    'joining them has stopped': [at([kept], { whole: true, joins: { state: 'failed' } }), 'Look at it', 'pilot'],
+    'it is finished': [at([kept], { whole: true }, { finished: new Date().toISOString() }), 'Watch it', 'film'],
+  };
+  for (const [when, [now, button, to, id]] of Object.entries(all)) {
+    assert.deepEqual([now?.button, now?.to, now?.scene], [button, to, id], when);
+    assert.match(now.says, /^[A-Z].*[.]$/, when);
+    assert.doesNotMatch(now.says, /undefined|null|NaN/, when);
+    assert.equal(!!now.busy, button === 'Show me', `${when}: only what needs nobody has no bright button`);
+  }
+  assert.match(all['the short test is made'][0].says, /^The short test/);
+  assert.match(all['the larger test is made'][0].says, /^The movement test/);
+  assert.equal(at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z' }), null, 'an old film doesn\'t stand there for ever');
+});
+
+test('Whoever opens the app finds their film there, and its button is the only bright one', { skip: noBrowser || noPage }, async (t) => {
+  assert.equal(goingOn(), null, 'as long as nobody has begun one');
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  // What stands on the first page, and which buttons are bright there.
+  const seen = () => page.run(async () => {
+    const shown = (b) => b.checkVisibility() && !b.closest('dialog');
+    return { strip: document.querySelector('#going').checkVisibility() ? document.querySelector('#going').innerText.replace(/\s+/g, ' ') : null, bright: [...document.querySelectorAll('button.primary')].filter(shown).map((b) => b.textContent) };
+  });
+  const comes = (words) => page.run((w) => until(() => document.querySelector('#going').innerText.includes(w), `"${w}" on the first page`).then(() => true), words);
+  await page.run(async () => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); await until(() => !document.querySelector('#new-form').hidden); });
+  const before = await seen();
+  assert.equal(before.strip, null);
+  assert.equal(before.bright.length, 2, 'as it always was');
+
+  const who = await add('betsy', 'can');
+  const { id } = await ok('POST', '/api/composites', { title: 'A can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  await comes('First comes its opening picture');
+  assert.deepEqual((await seen()).bright, ['Go on with it']);
+  // Somebody writes down another idea: the button for that one is bright as well, as long as it is there.
+  const writes = (text) => page.run((words) => { const box = document.querySelector('#idea'); box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+  await writes('A cat in a small boat');
+  assert.equal((await seen()).bright.length, 2);
+  await writes('');
+  assert.deepEqual((await seen()).bright, ['Go on with it']);
+
+  // With a yes to its opening picture comes the short test, and the button opens that window.
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
+  await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === id && ['queued', 'running'].includes(r.status)), 'the picture never came');
+  await comes('Your opening picture is there');
+  await sayYes(id);
+  await comes('Next is the short test');
+  assert.match(goingOn().picture, new RegExp(`^/files/${id}/media/`), 'their opening picture stands beside it');
+  assert.equal(await page.run(async () => { await press('Go to the short test'); await until(() => document.querySelector('.move-test h2')); return document.querySelector('#move').open; }), true);
+  await page.run(() => document.querySelector('#move').close());
+
+  // With a yes to that one the scenes begin, and the button opens the one that is next.
+  choice({ id: 'd', way: 'manual' });
+  await comes('Next is scene 1, "The opening".');
+  await page.run(async () => { await press('Go on with it', { inside: '#going' }); await until(() => document.querySelector('.composer-makes .primary')); });
+  assert.deepEqual([(await seen()).strip, (await seen()).bright], [null, ['Make this scene']], 'and there is only one bright button again');
+  assert.equal(await page.run(() => document.querySelector('#title').value), 'A can for Betsy');
+  assert.equal(await page.run(async () => { await until(() => !document.body.innerText.includes('Opening the scene')); const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), true, 'which can be seen without scrolling');
+  // Whoever presses it reads in its place that something is happening, because how far it is stands on top of the page.
+  const inPlace = () => page.run(() => document.querySelector('.composer-makes').innerText.replace(/\s+/g, ' '));
+  await page.run(async () => { await press('Make this scene'); await until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')); });
+  assert.match(await inPlace(), /When it is there, the next step stands here\. Show me how far it is$/);
+  await page.run(async () => { document.querySelector('#stop').click(); await until(() => document.querySelector('.composer-makes .primary')); });
+  assert.match(await inPlace(), /Make this scene$/, 'and it is there again when somebody has stopped it');
+
+  // A video that follows no plan has nothing to do with it.
+  const film = getProject(id);
+  delete film.direction;
+  saveProject(film);
+  assert.equal(goingOn(), null);
+  assert.deepEqual(await page.run(() => wrong), []);
+});

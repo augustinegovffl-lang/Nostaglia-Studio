@@ -24,6 +24,7 @@ import { makeNext } from './directed.js';
 import { addJob, answer, emergency, goOn, jobFirst, pauseJob, startAgain, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
 import { describeFilmed, startFilmed } from './filmed.js';
+import { goingOn } from './going-on.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
@@ -82,6 +83,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
     return everything();
   }
   if (a === 'videos' && m === 'GET') return describeVideos();
+  if (a === 'next' && m === 'GET') return goingOn();
   if (a === 'learned' && m === 'GET') return describeLearned();
   if (a === 'taste' && m === 'GET') { catchUp(); return describeTaste(query.get('mode')); }
   // What somebody says about their taste themselves, or a video that should not count for it.
