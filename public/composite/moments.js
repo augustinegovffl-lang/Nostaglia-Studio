@@ -15,7 +15,8 @@ const [ACROSS, DOWN] = [[0.04, 0.35, 0.65, 0.96], [0.04, 0.3, 0.5, 0.7, 0.96]]; 
 const NEAREST = 0.25; // metres. What is closer than that is a part of the viewer that nobody looks at
 
 // How far something in the picture gets at most while it is open, in widths of the picture. open: in seconds. eyes: from where it is seen at a moment.
-export function wayOf(plan, t, open, { aspect = 9 / 16, eyes = (at) => eyesOf(plan, at) } = {}) {
+// hands: where the viewer's fingers are at a moment, as they are drawn, [{ side, far, above }]. Only what draws the body knows that exactly.
+export function wayOf(plan, t, open, { aspect = 9 / 16, eyes = (at) => eyesOf(plan, at), hands = null } = {}) {
   if (plan.seen) return 0; // the place from another spot, which is no film
   const { view } = plan;
   const [a, b] = [Math.max(0, t - open / 2), t + open / 2];
@@ -33,7 +34,7 @@ export function wayOf(plan, t, open, { aspect = 9 / 16, eyes = (at) => eyesOf(pl
     const part = (w, up) => ({ side: w.side, far: w.far, above: (w.ground ?? 0) + w.above + up * w.tall });
     for (const up of [0, 0.5, 1]) goes(part(p, up), part(q, up));
   }
-  // The viewer's own feet and hands. The hands swing at about the height of the hips, see body.js.
+  // The viewer's own feet and hands. As long as nobody knows better, the hands swing at about the height of the hips, see body.js.
   if (isYou(plan)) {
     const [w, v] = [youOf(plan).body(a).walk, youOf(plan).body(b).walk];
     const { size } = plan.you;
@@ -41,8 +42,9 @@ export function wayOf(plan, t, open, { aspect = 9 / 16, eyes = (at) => eyesOf(pl
     for (const [foot, arm, out] of [['right', 'armRight', 1], ['left', 'armLeft', -1]]) {
       const at = (m) => ({ side: m[foot].x, far: -m[foot].z, above: m[foot].up });
       goes(at(w), at(v));
-      goes(hand(w, out, w[arm]), hand(v, out, v[arm]));
+      if (!hands) goes(hand(w, out, w[arm]), hand(v, out, v[arm]));
     }
+    if (hands) { const [p, q] = [hands(a), hands(b)]; p.forEach((one, i) => goes(one, q[i])); }
   }
   return most;
 }

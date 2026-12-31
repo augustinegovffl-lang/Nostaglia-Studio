@@ -1217,7 +1217,7 @@ export async function createComposition(canvas, { width, height, clear = false }
 
     // The viewer's own body first: what a hand holds is where the hand is.
     const self = isYou(plan) && figures?.body ? youOf(plan).body(t) : null;
-    if (self) figures.body.set(self, youOf(plan).you, { at: youOf(plan).body, from: 0, to: plan.seconds });
+    if (self) poseSelf(self);
     // And then every 3D figure that was given something.
     if (figures) for (const x of plan.things) if (figures.of(x.id) && Object.keys(takesAt(plan, x.id, t)).length) figures.stand(x, whereOf(plan, x, t), t, plan, e);
     // The same for a flat picture with joints. Its card has to know how it is turned before.
@@ -1655,6 +1655,15 @@ export async function createComposition(canvas, { width, height, clear = false }
     return BRIGHTER * much * duskOf(0.2126 * r + 0.7152 * g + 0.0722 * b);
   }
 
+  // The viewer's own body as it is at a moment. state: from youOf(plan).body(t).
+  const poseSelf = (state) => figures.body.set(state, youOf(plan).you, { at: youOf(plan).body, from: 0, to: plan.seconds });
+  // Where their fingers and arms are then, for moments.js.
+  function fingersAt(t) {
+    poseSelf(youOf(plan).body(t));
+    const { near } = figures.body;
+    return [...near.right, ...near.left].map(([, end]) => ({ side: end.x, far: -end.z, above: end.y }));
+  }
+
   // The average of several moments of one picture. into: where it goes. Without that, a single moment stays where it was drawn. Gives where it is.
   function average(t, { passes, shutter, fps, only, seed }, into = null) {
     const lens = passes > 1 ? lensAt(t) : null;
@@ -1697,7 +1706,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     // A quick picture is the average of more of them, see moments.js. A camera that goes along with a film is where that film is at the moment.
     const film = backAt(t);
     const eyes = film < 0 ? {} : { eyes: (at) => eyesOf(plan, at, film + (at - t) * fps) };
-    const how = { passes: momentsOf(plan, t, passes, shutter / fps, { aspect, ...eyes }), shutter, fps, seed };
+    const hands = isYou(plan) && figures?.body ? fingersAt : null;
+    const how = { passes: momentsOf(plan, t, passes, shutter / fps, { aspect, ...eyes, hands }), shutter, fps, seed };
     let last = showing;
     if (only === 'files') {
       last = cutting;

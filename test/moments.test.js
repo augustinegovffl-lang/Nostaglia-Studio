@@ -49,6 +49,20 @@ test('something that goes by quickly close to the camera gets them too, and only
   assert.equal(momentsOf(slow, 3, 6, OPEN), 6);
 });
 
+// Hands that swing up beside the body, or reach out for something, get further in one picture than anything else, and only what draws them knows how far.
+test('the viewer\'s own hands get as many as they need, where they are drawn', () => {
+  const plan = planOf(video, sceneOf({ camera: { kind: 'you' }, you: { wait: 0, does: [{ id: 'd0', what: 'look', at: 'ahead', seconds: 6 }] } }));
+  // Half a metre before the eyes, and a little below them. up: how many metres it goes up in a second.
+  const hand = (up, side = 0.1) => ({ hands: (t) => [{ side, far: 0.5, above: 1.4 + up * (t - 1) }] });
+  assert.equal(momentsOf(plan, 1, 6, OPEN), 6);
+  assert.equal(momentsOf(plan, 1, 6, OPEN, hand(0.2)), 6, 'a calm one needs no more');
+  // A metre in a second, half a metre away: 1 / 96 s of it is 2.6 % of a picture that shows 0.39 metres there.
+  assert.ok(Math.abs(wayOf(plan, 1, OPEN, hand(1)) - 0.0265) < 0.003, `${wayOf(plan, 1, OPEN, hand(1))}`);
+  assert.equal(momentsOf(plan, 1, 6, OPEN, hand(1)), Math.ceil((6 * wayOf(plan, 1, OPEN, hand(1))) / ENOUGH));
+  assert.equal(momentsOf(plan, 1, 6, OPEN, hand(1, 0.9)), 6, 'nobody sees it beside the picture');
+  assert.equal(momentsOf(plan, 1, 1, OPEN, hand(1)), 1);
+});
+
 test('thin bright lines that go by quickly become soft stripes', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
   const { createServer } = await import('../server.js');
   const server = createServer().listen(0, '127.0.0.1');
