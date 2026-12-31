@@ -580,8 +580,8 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .ask-film .ask-pictures { grid-template-columns: repeat(auto-fill, minmax(90px, 110px)); }
 .ask-film > div > .hint:first-child { margin-top: 0; }
 .pilot-work, .make-one, .pilot-film { padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
-/* The question whether a scene is right is taller than the window, and its buttons stay in sight. */
-#pilot .side-left > .row { position: sticky; bottom: 0; margin: 0.4rem 0 0; padding: 0.6rem 0; background: var(--card); }
+/* The question whether a scene, or its first picture, is right can be taller than the window, and its buttons stay in sight. */
+:is(#pilot, #asks) .side-left > .row { position: sticky; bottom: 0; margin: 0.4rem 0 0; padding: 0.6rem 0; background: var(--card); }
 #pilot .side-left > .also { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
 #pilot .side-originals { grid-template-columns: repeat(auto-fill, 118px); }
 #pilot .side-originals img { height: 112px; }
@@ -1204,7 +1204,11 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .gets-left img { width: 40px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--blank); }
 .wish-note { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
 /* Beside another app too, whoever is asked about something sees it next to the question. */
-@media (max-width: 900px) { .side-result > :is(img, video) { width: 210px; height: auto; min-height: 0; } }
+@media (max-width: 900px) {
+  .side-result > :is(img, video) { width: 210px; height: auto; min-height: 0; }
+  .side-originals { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 0.6rem; }
+  .side-originals img { height: 96px; }
+}
 @media (max-width: 640px) {
   .side-by-side, .side-by-side.without { grid-template-columns: minmax(0, 1fr); }
   .side-result > :is(img, video) { width: min(100%, 340px); }

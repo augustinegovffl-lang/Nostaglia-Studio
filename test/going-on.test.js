@@ -212,6 +212,42 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.equal(wrong.inSight, true, 'and all of it is in sight');
 });
 
+test('Beside another app the button for the yes to a first picture is in sight, however much stands above it', { skip: noBrowser || noPage }, async (t) => {
+  const { id } = await ok('POST', '/api/composites', { title: 'Beside each other', uses: [{ profile: (await add('betsy')).betsy }] });
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  await page.size(746, 800);
+  const [short, long] = await page.run(async (film) => {
+    // The app asks about the first picture of its second scene, and shows it beside four originals. rows: how much was measured in it.
+    let rows = 1;
+    const real = globalThis.fetch;
+    const drawn = (w, h) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="teal"/></svg>`)}`;
+    const originals = [['Sam', 'composited'], ['Old cart', 'composited'], ['Red can', 'composited'], ['Evening hill', 'generated']].map(([name, made]) => ({ name, made, url: drawn(300, 200) }));
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!new RegExp(`/api/projects/${film}$`).test(url)) return answer;
+      const measured = Array.from({ length: rows }, () => ({ state: 'same', text: 'Sam in Old cart looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them darker and redder.' }));
+      const ask = { id: 'look-2', about: 'look', scene: 's2', moment: true, name: 'The can', made: 'composited', originals, says: 'Your files stand in it as they are. What was newly made is marked.', result: { url: drawn(360, 640), more: [{ at: 4, shows: ['Red can'], url: drawn(360, 640) }] }, measured, choices: ['yes', 'no', 'change'], pieces: [{ name: 'Sam', made: 'composited', says: 'It stands there.', originals: [] }] };
+      return new Response(JSON.stringify({ ...await answer.json(), asks: [ask] }), { headers: { 'content-type': 'application/json' } });
+    };
+    const seen = [];
+    for (rows of [1, 7]) {
+      document.querySelector('#new').click();
+      await until(() => !document.querySelector('#new-form').hidden, 'the first page');
+      (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes('Beside each other')), 'the film in the list')).click();
+      const yes = await until(() => [...document.querySelectorAll('#asks .primary')].find((b) => b.textContent === 'Yes, film it' && b.getBoundingClientRect().width && document.querySelectorAll('#asks .measured li').length === rows), 'the question');
+      await Promise.all([...document.querySelectorAll('#asks img')].map((i) => i.decode()));
+      document.querySelector('#asks').scrollIntoView({ block: 'start', behavior: 'instant' });
+      const [b, title, picture] = [yes, document.querySelector('#asks h2'), document.querySelector('#asks .side-result > img')].map((x) => x.getBoundingClientRect());
+      const over = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      seen.push([title, picture, b].map((r) => r.top >= 0 && r.bottom <= innerHeight).concat(yes.contains(over), title.right <= picture.left, document.querySelector('#asks .side-left').scrollHeight > innerHeight));
+    }
+    return seen;
+  }, id);
+  assert.deepEqual(short, [true, true, true, true, true, false], 'the question, the picture and the yes, without scrolling');
+  assert.deepEqual(long, [true, true, true, true, true, true], 'the same when there is more to read than fits into the window');
+});
+
 test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
   const page = await openPage(`${base}/`);
   t.after(() => page.close());
