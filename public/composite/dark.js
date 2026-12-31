@@ -1,10 +1,11 @@
 // Eyes that have the bright evening sky before them see little of the dark grass. As soon as they look down at it they get used to that, and within a second or
 // so it gets brighter before them, and darker again when the sky comes back. Without it nobody would see what their own hand does in the grass in the evening.
 //
-// Only numbers, so the app and the tests can ask for it too. The engine makes the whole picture brighter by it, and what is white already stays as it is. By
-// day the ground is bright enough, and nothing happens.
+// Only numbers, so the app and the tests can ask for it too. The engine makes the whole picture brighter by it, and what is white already stays as it is. For
+// somebody who still sits in their car with its door shut that is only the car and themselves, see behindDoor. By day the ground is bright enough, and nothing
+// happens.
 import { clamp, focal, RAD } from './moves.js';
-import { eyesOf, isYou, landing } from './you.js';
+import { carAt, eyesOf, isYou, landing } from './you.js';
 
 export const BRIGHTER = 2.4; // so much more light at most: 2.4 is a little more than three times as much, which looks about two thirds brighter
 const SKY = 0.32; // with so much sky in the picture, in parts of its height, the eyes stay used to that
@@ -12,6 +13,7 @@ const TAKES = [0.2, 0.28]; // seconds until most of it is done: down into the da
 // The same two before clips said where they end, see planOf in plan.js.
 const OLDER = { brighter: 0.9, takes: [0.5, 0.28] };
 const EVERY = 0.1; // seconds from one moment that is worked out to the next
+const [SHUT, WIDE] = [15, 50]; // degrees that the door of the own car is open
 
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
 // How dark it is where the eyes look, from 0 to 1: how little sky there is above the horizon.
@@ -39,6 +41,12 @@ export function usedTo(plan, t) {
   if (plan.you.led) return clamp((by(t) - list[0]) / Math.max(0.01, 1 - list[0]));
   const { lands } = plan.you; // where the next scene begins, see you.js
   return lands ? clamp(by(t) + (lands.used - by(plan.seconds)) * landing(plan, t)) : by(t);
+}
+// Whoever still sits behind the shut door of their car has the bright evening in the window all the time. So what is out there stays exactly as it is, and only what is
+// in the car with them gets brighter, such as the handle and their hand on it. From 1, for as long as the door is shut, to 0.
+export function behindDoor(plan, t) {
+  const car = isYou(plan) ? carAt(plan, t) : null;
+  return car ? 1 - soft((car.open - SHUT) / (WIDE - SHUT)) : 0;
 }
 // How much they are used to it in numbers of today, when used is one of then: the same number stood for less light.
 export const usedThen = (used) => ((used ?? 0) * OLDER.brighter) / BRIGHTER;

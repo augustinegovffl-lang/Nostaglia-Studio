@@ -19,9 +19,9 @@ import { layersIn, towards } from './towards.js';
 import { drawAboard, pointsAboard } from './aboard.js';
 import { leftOut } from './behind.js';
 import { BLADES } from './blades.js';
-import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
+import { brighter, grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom, widthOf } from './moves.js';
-import { BRIGHTER, duskOf, usedTo } from './dark.js';
+import { behindDoor, BRIGHTER, duskOf, usedTo } from './dark.js';
 import { momentsOf } from './moments.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { judgedAt, stepOf } from './steady.js';
@@ -1229,9 +1229,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const [id, d] of dust) if (!driving.has(id)) d.hide();
     if (!figures) return;
     figures.lightFrom(JSON.stringify([lit.key, view, light.much]), lit.light, level, light.much ?? 0.65);
-    const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
+    const near = brighter(usedNow(t, true)); // the viewer and their car
+    const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: (light.bright ?? 0) + near, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine, caps });
-    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) + near }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = files && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
@@ -1513,9 +1514,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.updateMatrixWorld(true);
   }
 
-  // How much more light the eyes of the viewer let in right now, see dark.js.
-  function usedNow(t) {
-    const much = usedTo(plan, t);
+  // How much more light the eyes of the viewer let in right now, see dark.js. inCar: only from what is in their own car with them.
+  function usedNow(t, inCar = false) {
+    const shut = behindDoor(plan, t);
+    const much = usedTo(plan, t) * (inCar ? shut : 1 - shut);
     if (!much) return 0;
     const [r, g, b] = lightNow(Math.round(backAt(t))).light.part(0, clamp(plan.view.horizon + 0.05, 0.1, 0.92), 1, 1);
     return BRIGHTER * much * duskOf(0.2126 * r + 0.7152 * g + 0.0722 * b);
