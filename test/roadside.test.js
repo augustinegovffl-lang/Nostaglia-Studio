@@ -84,7 +84,7 @@ test('one request makes the opening out of the files that were chosen, and nothi
   const [vehicle, fuel] = c.things;
   assert.equal(c.things.length, 2, 'only what was chosen');
   assert.deepEqual([vehicle.keys, vehicle.slope], [[{ t: 0, side: spots.vehicle.side, far: spots.vehicle.far }], spots.vehicle.slope], 'on the road, and aslant like it');
-  assert.deepEqual(fuel.keys, [{ t: 0, ...spots.fuel }]);
+  assert.deepEqual([fuel.keys, fuel.sink, fuel.grass], [[{ t: 0, side: spots.fuel.side, far: spots.fuel.far }], spots.fuel.grass, true], 'in the grass, and it stands in it');
   assert.ok(vehicle.ignores && !vehicle.sway && !vehicle.acts && !vehicle.eyes, 'whoever is met stays as they are');
   assert.deepEqual(vehicle.cap, tankIn(film.kit[vehicle.asset]), 'the cap that is opened later is there from the first picture on, above its rear wheel');
   // The cart in its picture is 3.4 metres long, and the can is as high as one that fits a hand.
