@@ -12,7 +12,7 @@ import { inMegabytes } from '../bring.js';
 import { flickers, runsAway } from '../checks.js';
 import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
-import { readAlike } from '../sight/alike.js';
+import { readAlike, saying } from '../sight/alike.js';
 import { readNumbers } from '../sight/index.js';
 import { bytesOf, hasTool, TOOLS } from '../sight/tools.js';
 import { cutList } from '../story/index.js';
@@ -113,7 +113,7 @@ export function findingsIn(e, { story = null } = {}) {
 
   // Somebody's own characters, vehicles and things next to the pictures that they gave: in the finished film where the app drew the scenes itself, and in
   // each clip of the video AI. In a clip somebody may turn or walk, and then it is for a person to look at.
-  const next = [...(e.alike ?? []).map((a) => ({ r: readAlike(a), from: 0 })), ...scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ r: readAlike(a), from: s.from })))];
+  const next = saying([...(e.alike ?? []).map((a) => ({ a, r: readAlike(a), from: 0 })), ...scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, r: readAlike(a), from: s.from })))]);
   if (next.length) {
     const [bad, unsure] = ['changed', 'unsure'].map((state) => next.filter(({ r }) => r.state === state));
     const all = (list) => [...new Set(list.map(({ r }) => r.text))].join(' ');

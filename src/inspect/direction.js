@@ -18,7 +18,7 @@ import { planNow } from '../approval/does.js';
 import { hasOldBody, olderIn, secondsOf, showsBody } from '../composite/film.js';
 import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
-import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
+import { isOf, looksIn, looksThen, readAlike, saying } from '../sight/alike.js';
 import { fingerprint, isComposite } from '../storyboard.js';
 import { wrongIn } from './shown.js';
 import { soundsHeard, soundsPlanned } from './sounding.js';
@@ -440,10 +440,10 @@ function seenIn(project, direction, e, findings) {
   // A 3D file looks different from every side, so there is no picture that it could be laid next to.
   const solid = isPlayed(project) ? [direction.driver, direction.vehicle, direction.fuel].filter((id, i, ids) => project.kit?.[id]?.kind === 'model' && ids.indexOf(id) === i).map((id) => `${nameIn(project, id)} is a 3D file: the app draws it anew in every picture and can't compare it.`) : [];
   if (all.length) {
-    const wrong = all.filter(({ r }) => r.state === 'changed');
-    const unsure = all.filter(({ r }) => r.state === 'unsure');
+    const told = saying(all);
+    const [wrong, unsure] = ['changed', 'unsure'].map((state) => told.filter(({ r }) => r.state === state));
     const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
-    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: [...(unsure.length ? unsure : all).map(text), ...solid].join(' '), by: 'film' };
+    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: [...(unsure.length ? unsure : told).map(text), ...solid].join(' '), by: 'film' };
     // His eyes in the finished film.
     const mine = all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
     const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
