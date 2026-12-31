@@ -95,14 +95,14 @@ test('Every line of a film is written once, in one place, and each scene gets it
   assert.deepEqual(film().direction.words, { opening: 'Hm. What is that?', walk: 'It is really getting dark now.' });
   assert.equal(await page.run(() => document.activeElement === document.querySelectorAll('.composer-lines textarea')[1]), true, 'whoever writes stays in their field');
 
-  // All lines in one piece, out of a letter: each goes into its own field. In a window beside another one the next step lies below them, so it comes into sight.
+  // All lines in one piece, out of a letter: each goes into its own field, and both that are said at the can go into one. In a window beside another one the next step lies below them, so it comes into sight.
   await page.size(746, 800);
   const inSight = await page.run(async () => {
     document.querySelector('.composer-lines').scrollIntoView({ block: 'start' });
     const field = document.querySelector('.composer-lines textarea');
     field.focus();
     const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', '1. "Hm. Hello."\n2. "What a cold wind."\n\n3. Is the lamp on? Look there.\n4. I... I like it here.\n');
+    clipboardData.setData('text/plain', '1. "Hm. Hello."\n2. "What a cold wind."\n\n3. Is the lamp on?\n4. Look there.\n5. I... I like it here.\n');
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect();
     return top >= 0 && bottom <= innerHeight;

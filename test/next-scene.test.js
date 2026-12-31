@@ -6,7 +6,7 @@ import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, shareOut, whatIsNext } = await import('../public/composite/stories.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { lensOf, turnOf, viewKey } = await import('../public/composite/nearer.js');
@@ -302,6 +302,16 @@ test('somebody writes their words once for the whole film, each for its moment, 
   // Nobody is asked for words to a moment that never comes, and a video without a direction has no such moments.
   assert.deepEqual(moments(opening({ can: false })).map(([key]) => key), ['opening', 'walk']);
   assert.deepEqual(moments({ ...opening(), direction: undefined }), []);
+});
+
+test('whoever has all their lines in one piece finds each at its moment, also when the two sentences at the can stand on two lines', () => {
+  const all = momentsToSpeak(opening());
+  const shared = (text, from = 0) => shareOut(text.split('/'), all.slice(from));
+  assert.deepEqual(shared('Hm. Hello./What a cold wind./Is the lamp on? Look there./I like it here.'), ['Hm. Hello.', 'What a cold wind.', 'Is the lamp on? Look there.', 'I like it here.']);
+  assert.deepEqual(shared('Hm. Hello./What a cold wind./Is the lamp on?/Look there./I like it here.'), ['Hm. Hello.', 'What a cold wind.', 'Is the lamp on? Look there.', 'I like it here.']);
+  assert.deepEqual(shared('Is the lamp on?/Look there./I like it here.', 2), ['Is the lamp on? Look there.', 'I like it here.'], 'from a later field on');
+  assert.deepEqual(shared('Hm. Hello./What a cold wind.'), ['Hm. Hello.', 'What a cold wind.'], 'the others stay as they are');
+  for (const text of ['Only one line', 'a/b/c/d/e/f']) assert.equal(shared(text), null, `${text}: it stays in the field where it was put`);
 });
 
 test('what stands outside of the view is announced until the viewer has found it, and never after that', () => {
