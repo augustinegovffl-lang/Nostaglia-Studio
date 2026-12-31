@@ -131,7 +131,7 @@ test('the ground stands still and only the tips of the grass move, the first mom
   const [tips, deep] = [differs(blows, still, (g) => near(g) && tuft(g) > 1.2), differs(blows, still, (g) => near(g) && tuft(g) < 0.75)];
   assert.ok(tips > 0.35, `the tips hardly move: ${tips}`);
   assert.ok(deep < 0.3 * tips, `the ground between them moves with them: ${deep}, and the tips ${tips}`);
-  // No piece of the meadow goes anywhere: from side to side, each of them fits best where it was painted. The first wind in here pushed it a few centimetres, like an earthquake.
+  // No piece of the meadow goes anywhere: from side to side, each of them fits best where it was painted. The first wind in here pushed it a few centimetres.
   for (const t of [2, 2.4, 2.8, 3.2]) {
     const now = t === 2 ? blows : await draw(1, t);
     for (let y = Math.round(0.72 * h); y + 60 <= h; y += 50) for (let x = 20; x + 90 <= w - 10; x += 80) {
