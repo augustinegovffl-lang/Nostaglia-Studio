@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
 import { lidsIn } from './lids.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
-import { CARRY, takesAt } from './you.js';
+import { CARRY, lidAt, takesAt } from './you.js';
 import { BLADES } from './blades.js';
 import { bladesAround, TUFT_FRAGMENT, TUFT_VERTEX } from './tufts.js';
 import { GUSTS } from './wind.js';
@@ -99,11 +99,10 @@ export function actsAt(thing, t, info, scale, { eye = null, toward = null, alive
   for (const [key, v] of Object.entries({ eyes: glance, blink: Math.max(number('blink') ?? 0, lives?.blink ?? 0, lives ? flick : 0) || undefined, mouth: number('mouth'), grip: number('grip'), feeling: face('feeling'), expression: face('expression'), bones: now.bones, roll: info.can.roll ? rolledAt(thing, t) / scale : undefined })) if (v !== undefined) state[key] = v;
   return { t: main.t, state };
 }
-// Puts somebody where they are, in the pose of this moment. figure: from load() in figure3d.js. where: from whereOf(). eyes: from eyesOf(). Gives how large
-// they are, compared with their file.
-export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = {}) {
-  const { object, info } = figure;
-  const s = where.tall / Math.max(1e-6, figure.size.y);
+// Puts something where it is in the scene, turned as it is and as large as it is. size: of its file. where: from whereOf(). Gives how large that is, compared
+// with its file.
+export function putThere(object, size, thing, where, t) {
+  const s = where.tall / Math.max(1e-6, size.y);
   object.position.set(where.side, where.above, -where.far);
   object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
   // When the viewer pours something out of it, it is tipped around the hand that has it.
@@ -114,7 +113,17 @@ export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = 
   }
   object.scale.setScalar(s);
   object.updateMatrixWorld(true);
+  return s;
+}
+// Puts somebody where they are, in the pose of this moment. figure: from load() in figure3d.js. eyes: from eyesOf(). Gives how large they are, as putThere does.
+export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = {}) {
+  const { object, info } = figure;
+  const s = putThere(object, figure.size, thing, where, t);
   const { t: at, state } = actsAt(thing, t, info, s, { eye: [eyes.x, plan.view.eye + eyes.y, -eyes.z], toward: figure.toward, alive, seed });
+  // Its lid, when the viewer has it in the hand and opens it: one part of it after the other, as asset.pours.opens has them.
+  const lid = where.held ? lidAt(where.hold, t) : 0;
+  const opens = lid > 0 ? Object.entries(plan.assets[thing.asset]?.pours?.opens ?? {}) : [];
+  if (opens.length) state.bones = { ...state.bones, ...Object.fromEntries(opens.map(([part, by], i) => { const u = smooth((lid * (opens.length + 1) - i) / 2); return [part, by.map((v) => v * u)]; })) };
   // What it was given, it takes with its own hand. That holds the thing a little on its own side, beside the hand that gives it.
   if (info.can.reach) for (const [hand, { grip, much, to, has, flat, thing: what }] of Object.entries(takesAt(plan, thing.id, t))) {
     const goals = [];

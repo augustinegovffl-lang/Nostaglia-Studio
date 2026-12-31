@@ -22,6 +22,7 @@ const { getProject, listProjects, projectDir, saveProject } = await import('../s
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { nextOfStory, shortOf } = await import('../public/composite/stories.js');
 const { eyesOf, swingsAt, whereOf } = await import('../public/composite/you.js');
+const { opened } = await import('../public/figures/file3d.js');
 
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const CLEAR = [0, 0, 0, 0];
@@ -102,6 +103,13 @@ test('the real gas can comes with the app, names its maker, and gets into the li
   const about = aboutThing(GAS_CAN);
   assert.deepEqual([film.kit[thing.asset].app, thing.tall, thing.sink, thing.grass], [GAS_CAN, about.tall, about.sink, true], 'and grass grows around its foot');
   assert.ok(Math.abs(thing.look.facing) <= 180);
+  // Gasoline can run out of it: the parts of its lid are in the file by those names, and its spout is up at one end of it.
+  const { spout: [x, y, z], opens } = film.kit[thing.asset].pours;
+  assert.deepEqual(film.kit[thing.asset].pours, about.pours);
+  const { json } = opened(fs.readFileSync(new URL('../public/composite/things/gas-can/gas-can.glb', import.meta.url)));
+  assert.deepEqual(Object.keys(opens).filter((name) => !json.nodes.some((n) => n.name === name)), []);
+  const { size } = film.kit[thing.asset].figure;
+  assert.ok(x > 0.4 * size.x && x < 0.5 * size.x && y > 0.8 * size.y && y < size.y && Math.abs(z) < size.z / 2, `${[x, y, z]}`);
   assert.equal((await call('POST', '/api/composites', { title: 'Nothing', meeting: { vehicle: fileIn(wagon), fuel: { app: 'no-such-thing' } } })).status, 404);
   assert.equal(broughtAs({ kind: 'picture' }, { side: 3, far: 4 }).look, undefined, 'a picture of somebody\'s own stands as it always did');
 });

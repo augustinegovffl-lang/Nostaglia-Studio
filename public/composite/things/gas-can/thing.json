@@ -7,5 +7,6 @@
   "tall": 0.47,
   "sink": 0.14,
   "facing": 30,
-  "from": { "name": "Jerrycan [XYZ School-FREE-TUTORIAL]", "by": "IMAX", "license": "CC BY 4.0", "url": "https://sketchfab.com/3d-models/jerrycan-xyz-school-free-tutorial-df41cb0ba91848ca8cdbdf87b0c8dd25", "changed": "Its three pictures were made smaller, and it was set to its real size." }
+  "pours": { "spout": [0.166, 0.414, -0.038], "opens": { "lever": [0, 0, -180], "lid": [0, 0, 105] } },
+  "from": { "name": "Jerrycan [XYZ School-FREE-TUTORIAL]", "by": "IMAX", "license": "CC BY 4.0", "url": "https://sketchfab.com/3d-models/jerrycan-xyz-school-free-tutorial-df41cb0ba91848ca8cdbdf87b0c8dd25", "changed": "Its three pictures were made smaller, it was set to its real size, and its lid can be opened." }
 }

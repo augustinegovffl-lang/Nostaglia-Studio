@@ -9,9 +9,10 @@ import { readJson } from '../storage.js';
 
 const HERE = fileURLToPath(new URL('../../public/composite/things/', import.meta.url));
 export const GAS_CAN = 'gas-can';
-// What the app knows about one, or null: { id, name, type, description, tall, sink, facing, from: { name, by, license, url, changed } }.
+// What the app knows about one, or null: { id, name, type, description, tall, sink, facing, pours, from: { name, by, license, url, changed } }.
 //   tall: metres.   sink: how high the grass is that grows around its foot, in metres.   facing: how far its wide side is turned past somebody who comes to it, so that it isn't
-//   seen flat from the front, in degrees.
+//   seen flat from the front, in degrees.   pours: when something runs out of it, { spout, opens }. spout: the point of its file at which that begins when it is
+//   tipped, [x, y, z].   opens: how far the parts of its lid are turned when it is open, by their names in the file, [x, y, z] degrees each, in the order in which they open.
 export const aboutThing = (id) => { const about = /^[\w-]+$/.test(id ?? '') ? readJson(path.join(HERE, id, 'thing.json'), null) : null; return about && { id, ...about }; };
 // For the page: all of them, with a picture of each.
 export const showThings = () => fs.readdirSync(HERE).map(aboutThing).filter(Boolean).map(({ id, name, type, picture, from }) => ({ id, name, type, url: `/composite/things/${id}/${picture}`, from }));
@@ -33,7 +34,7 @@ export async function ownThing(id) {
   await keepThumb(profile, asset, fs.readFileSync(path.join(dir, about.picture)));
   const now = needProfile(profile);
   Object.assign(now, { tall: about.tall, description: about.description });
-  Object.assign(now.assets.find((a) => a.id === asset), { app: id, maker: about.from });
+  Object.assign(now.assets.find((a) => a.id === asset), { app: id, maker: about.from, ...(about.pours && { pours: about.pours }) });
   saveProfile(now);
   return inLibrary(id);
 }

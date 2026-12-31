@@ -12,7 +12,7 @@ import { levelAt } from './along.js';
 import { driveOf, dustOf, shownFrom } from './drive.js';
 import { dustIn } from './dust.js';
 import { FRONTS, frontsOf, MOST_FRONTS, placeFronts } from './fronts.js';
-import { figuresIn } from './figures.js';
+import { figuresIn, putThere } from './figures.js';
 import { Frames } from './frames.js';
 import { jointsWithin } from './joints.js';
 import { layersIn, towards } from './towards.js';
@@ -1335,13 +1335,15 @@ export async function createComposition(canvas, { width, height, clear = false }
     u.lid.value.set(x, y, CAP.ring * HAND * (plan.you?.size ?? 1) * (held ? 1 : CAP.wide / CAP.ring), held ? 1 : 0);
     return { id: thing.id, frame: placeOn(u, [x, y]), held, turned, shines, visible, haze: u.haze.value, job };
   }
-  // What runs into the opening right now out of a can that is tipped: from its spout, which goes with the picture of the can. It needs a moment to fall.
+  // What runs into the opening right now out of a can that is tipped: from its spout, which goes with the can. It needs a moment to fall.
+  const can = new THREE.Object3D();
   function runNow({ run } = {}, t, order) {
     const FALLS = 0.13;
     const thing = run && t > run.at && t < run.to + FALLS ? plan.things.find((x) => x.id === run.from) : null;
-    const had = loaded.get(thing?.asset);
-    if (!had?.cut) return null;
-    const { at } = placeOn(cardOf(thing).own, inTexture(had, plan.assets[thing.asset], spoutOf(thing, plan.assets[thing.asset], run.down)));
+    const [had, asset] = [loaded.get(thing?.asset), plan.assets[thing?.asset]];
+    if (!had?.cut && !asset?.pours) return null;
+    if (asset.pours) putThere(can, asset.figure.size, thing, whereNow(thing, t), t);
+    const at = asset.pours ? can.localToWorld(V3(...asset.pours.spout)) : placeOn(cardOf(thing).own, inTexture(had, asset, spoutOf(thing, asset, run.down))).at;
     return { at, begin: clamp((t - run.to) / FALLS) ** 2, end: clamp((t - run.at) / FALLS) ** 2, t, order };
   }
   // The sheet of somebody with joints is larger than the picture, so there is room for the arms. size, pivot: of the picture, as from sizeOf().

@@ -30,6 +30,7 @@ import { ledBody, ledEyes } from './led.js';
 import { driveOf, goneAt, roadFrom, wayFrom } from './drive.js';
 import { BACK, capOn, handOnCap, tankIn, TAKE, TURNS } from './cap.js';
 import { findWay, within } from './ways.js';
+import { layersIn } from './towards.js';
 
 const round = (v) => Math.round(v * 1000) / 1000;
 const V = (list) => list.map(round);
@@ -157,6 +158,19 @@ export function spoutOf(thing, asset, down) {
   const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
   return asset?.spouts?.[right ? 'right' : 'left'] ?? { x: bx + (right ? SPOUT.x : 1 - SPOUT.x) * bw, y: by + SPOUT.y * bh };
 }
+// The same for a 3D thing that says where its spout is, asset.pours.spout: a point of its file. One pours with that on the side that goes down, and what is tipped
+// is square to the one who tips it. Gives at: [to the right, up, ahead] from the middle of its foot, in metres and before it is tipped, and turn: how far it is
+// turned for that from how it hangs in the hand, in degrees.
+export function poursAt(asset, hold, down) {
+  const { spout: [x, y, z] } = asset.pours;
+  const k = hold.tall / Math.max(1e-3, asset.figure.size.y);
+  const side = Math.round(Math.atan2(z, x) / (90 * RAD)) * 90; // which side of it the spout is on
+  const [cos, sin] = [Math.cos(side * RAD), Math.sin(side * RAD)];
+  const turn = Math.round(shortest((side + (down > 0 ? 0 : 180) - (hold.facing ?? 0)) * RAD) / RAD);
+  return { at: [down * k * (x * cos + z * sin), k * y, down * k * (x * sin - z * cos)], turn };
+}
+// How far the lid of something in the hand is open at a moment, from 0 to 1.
+export const lidAt = (hold, t) => tracked(hold?.lids ?? [], t, 'opens');
 // What somebody would pick up with one hand.
 export const isSmall = (asset, tall, facing) => tall < SMALL && widthOf(asset, tall, facing) < 1;
 // Where one looks at somebody or something: into the eyes, when they were marked in the picture.
@@ -389,10 +403,16 @@ export function tell(plan) {
   const onTo = (at, more = {}) => { const next = nextGoal() ?? company(); if (next) lookAt(at, `thing:${next}`, more); else ahead(at, more); };
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
   const spoken = (a, at) => { out.says ??= round(at); note(a, at, at + (a.seconds ?? 1.5)); };
-  // How long something is held tipped, and what is said while it runs, from at on.
-  const heldFor = (a) => Math.max(a.seconds ?? 1.1, state.words?.seconds ? state.words.seconds + 0.4 : 0);
-  const saidWhile = (at) => { if (state.words) spoken(state.words, at + 0.5); state.words = null; };
+  // How long something is held tipped, and what is said while it runs, from at on: when the eyes are on their way up from it to whoever is there.
+  const heldFor = (a) => Math.max(a.seconds ?? 1.1, state.words?.seconds ? state.words.seconds + 0.85 : 0);
+  const saidWhile = (at) => { if (state.words) spoken(state.words, at + 0.95); state.words = null; };
   const LONG_RUN = 2.2; // seconds that something has to run, so that there is time to look up from it
+  // The one to look up to then: the face of whoever was seated in it, also when nobody has marked their eyes.
+  const seatedIn = (id) => {
+    const [thing, asset] = [things.get(id), assetOf(id)];
+    const face = asset?.eyes?.length ? null : layersIn(asset)?.face;
+    return face ? V(pointOf(thing, asset, where(id, t + 1), { x: face[0], y: face[1] })) : `thing:${id}`;
+  };
   const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
   const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
   // Since when its engine runs. sound: true says that it did so already before this scene. Then it isn't turned on a second time.
@@ -441,10 +461,24 @@ export function tell(plan) {
     const [thing, asset] = [things.get(hold.thing), assetOf(hold.thing)];
     const { x = 1, y = 1, z = 1 } = asset?.figure?.size ?? {};
     // From the ground below it to the spout, to the right and up, while it hangs. And then from the grip, and tipped.
-    const [px, py] = hold.flat ? pointOf({ turn: thing.turn }, asset, { side: 0, far: 0, tall: hold.tall }, spoutOf(thing, asset, down)) : [0.42 * down * (Math.max(x, z) / y) * hold.tall, 0.86 * hold.tall];
+    const [px, py, ahead = 0] = asset?.pours ? poursAt(asset, hold, down).at : hold.flat ? pointOf({ turn: thing.turn }, asset, { side: 0, far: 0, tall: hold.tall }, spoutOf(thing, asset, down)) : [0.42 * down * (Math.max(x, z) / y) * hold.tall, 0.86 * hold.tall];
     const [sx, sy, a] = [px - hold.grip.side, py - hold.grip.above, down * TIPPED * RAD];
     const p = leaned({ side: sx * Math.cos(a) + sy * Math.sin(a), above: sy * Math.cos(a) - sx * Math.sin(a) }, faces);
-    return point.map((v, i) => v - p[i]);
+    return point.map((v, i) => v - p[i] - ahead * [Math.sin(faces.turn), 0, -Math.cos(faces.turn)][i]);
+  };
+  // A 3D thing is turned in the hand for that, a moment before it comes up, so that no sleeve gets into its handles. When nothing is known about it, that shows its side.
+  const turned = (hold, hand, down, lifts, back) => {
+    const asset = assetOf(hold.thing);
+    if (asset?.kind !== 'model') return;
+    (hold.turns ??= []).push({ at: round(lifts - 0.2), over: 0.75, turn: asset.pours ? poursAt(asset, hold, down).turn : hand === 'right' ? -90 : 90 }, { at: round(back), over: TIMES.hang, turn: 0 });
+  };
+  // A can with a lid is opened on the last steps to where it is needed, when nobody looks down at it any more, and shut when it hangs at the side again. Neither
+  // is seen, both are heard.
+  const lidOf = (hold, opens, shuts) => {
+    if (!assetOf(hold.thing)?.pours?.opens) return;
+    const shown = hold.shows?.at(-1);
+    (hold.lids ??= []).push({ at: round(Math.max(0.05, opens, hold.from + 0.9, shown ? shown.at + 0.8 * shown.over : 0)), over: 0.5, opens: 1 }, { at: round(shuts), over: 0.45, opens: 0 });
+    out.sounds.push(...hold.lids.slice(-2).map(({ at, opens: open_ }) => ({ t: round(at + (open_ ? 0 : 0.35)), name: 'can-handle', who: hold.thing, loud: open_ ? 0.26 : 0.2 })));
   };
   // Fills up what has a cap, see cap.js. The viewer stands right before it, as far away as both hands get there. The free one takes the cap off and keeps it,
   // the other one brings the spout exactly to the opening, and then the cap goes on again.
@@ -469,7 +503,7 @@ export function tell(plan) {
       const { body, eye } = postureOf({ walk: { ...still, x, z, turn: facing }, look: { yaw: facing, pitch: -0.7 }, ...bend, size });
       const way = eye.map((v, k) => v - cap.at[k]);
       const k = Math.min(0.35, before_ / Math.max(0.1, way.reduce((sum, v, n) => sum + v * cap.out[n], 0)));
-      const to = tippedTo(cap.at.map((v, n) => v + way[n] * k + 0.05 * size * cap.up[n] - 0.014 * size * down * cap.right[n]), hold, down, faces);
+      const to = tippedTo(cap.at.map((v, n) => v + way[n] * k + 0.05 * size * cap.up[n] - 0.014 * size * down * cap.right[n]), hold, down, hold.flat ? faces : { turn: facing, lean: 0 });
       const short = (h, p) => Math.max(0, apart(p, body([(h === 'right' ? 0.183 : -0.183) * size, (BODY.shoulder - 0.01) * size, 0.006])) - (ARM - 0.012) * size);
       const over = (v) => Math.max(0, v) ** 2;
       const steep = Math.atan2(way[1], Math.hypot(way[0], way[2])) / RAD;
@@ -497,15 +531,17 @@ export function tell(plan) {
     const run = { from: thing, down, at: round(tips + 0.55 * (TIMES.tipped - TIMES.lifted)), to: round(ends + 0.16) };
     (out.caps ??= []).push({ thing: a.to, hand: free, off: round(from), on: round(back), run, ...Object.fromEntries(Object.entries(cap).map(([key, v]) => [key, v.map((n) => Math.round(n * 1e4) / 1e4)])) });
     hold.acts.push(
-      { at: round(lifts), over: TIMES.lifted, to: V(to), turn: hand === 'right' ? -90 : 90, easy: 1, along: 1, faces }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED },
-      { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', turn: 0, easy: 0, along: 0 },
+      { at: round(lifts), over: TIMES.lifted, to: V(to), easy: 1, along: 1, faces }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED },
+      { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', easy: 0, along: 0 },
     );
+    turned(hold, hand, down, lifts, ends + 0.3);
+    lidOf(hold, from - 0.9, ends + 1.5);
     // The eyes are on the cap, then between what the other hand brings and the opening, and on the cap again. While it runs for a while they go up to
     // whoever is there, and come back before the can is tipped back.
     const eyesOn = (at, aside) => lookAt(at, V(cap.at.map((v, i) => v + 0.05 * cap.up[i] - aside * size * down * cap.right[i])));
     eyesOn(from - 0.1, 0);
     eyesOn(lifts + 0.15, 0.12);
-    if (run.to - run.at > LONG_RUN) { lookAt(run.at + 0.55, `thing:${a.to}`); eyesOn(ends - 0.15, 0.06); }
+    if (run.to - run.at > LONG_RUN) { lookAt(run.at + 0.55, seatedIn(a.to)); eyesOn(ends - 0.15, 0.06); }
     eyesOn(back - 0.2, 0);
     saidWhile(run.at);
     out.back.push({ at: round(from + 0.02), ...bend, over: 1.05 }, { at: round(back + BACK.tight), crouch: 0, lean: 0, over: 1.1 });
@@ -693,13 +729,15 @@ export function tell(plan) {
       const ends = from + TIMES.tipped + heldFor(a);
       const own = hand === 'right' ? 1 : -1;
       const down = { right: 1, left: -1 }[a.way] ?? own;
-      hold.acts.push({ at: round(from), over: TIMES.lifted, to: V(to), turn: -90 * own }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED }, { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', turn: 0 });
+      hold.acts.push({ at: round(from), over: TIMES.lifted, to: V(to) }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED }, { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang' });
+      turned(hold, hand, down, from, ends + 0.3);
       // One looks at where it runs out, and while it runs for a while at whoever is there.
       lookAt(from, V([to[0] + Math.cos(state.facing) * 0.12 * down, to[1] - 0.3 * hold.grip.above, to[2] + Math.sin(state.facing) * 0.12 * down]));
       const bend = bendFor(to, state.at, state.facing, hand, size);
       out.back.push({ at: round(from), ...bend, lean: Math.max(6, bend.lean), over: 1.1 }, { at: round(ends + 0.3), crouch: 0, lean: 0, over: 1 });
       out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'pour', tips + 0.3, ends + 0.2));
-      lookAt(ends + 0.2 - tips - 0.3 > LONG_RUN ? tips + 0.85 : ends + 0.25, `thing:${a.to}`);
+      lidOf(hold, from - 0.9, ends + 1.5);
+      lookAt(ends + 0.2 - tips - 0.3 > LONG_RUN ? tips + 0.85 : ends + 0.25, seatedIn(a.to));
       saidWhile(tips + 0.3);
       note(a, from, ends + 0.3 + TIMES.hang, { hand });
       t = ends; // what happens because of it can already begin
@@ -996,7 +1034,7 @@ const tracked = (list, t, key) => { let v = 0; for (const a of list) if (a[key] 
 const hanging = (you, hand, w, shown = 0) => { const s = you.size; const out = hand === 'right' ? 1 : -1; const [ahead, side] = [(0.1 + 0.2 * shown) * s + 0.1 * (out > 0 ? w.armRight : w.armLeft), (0.27 + 0.05 * shown) * s * out]; return [w.x + Math.cos(w.turn) * side + Math.sin(w.turn) * ahead, 0.72 * s + w.bob, w.z + Math.sin(w.turn) * side - Math.cos(w.turn) * ahead]; };
 // How far something is tipped in the hand that has it, in degrees, to its right with more than 0. And how far a 3D thing is turned there, as look.facing.
 export const tiltAt = (hold, t) => tracked(hold.acts, t, 'tilt');
-export const turnedAt = (hold, t) => tracked(hold.acts, t, 'turn');
+export const turnedAt = (hold, t) => tracked(hold.turns ?? [], t, 'turn');
 // How much the hand gives way to the arm, from 0 to 1, so the wrist isn't bent too far, see encounter/body.js.
 export const easedAt = (hold, t) => tracked(hold.acts, t, 'easy');
 // How much it is held to the front while it hangs from the hand, so the one who carries it sees it.
