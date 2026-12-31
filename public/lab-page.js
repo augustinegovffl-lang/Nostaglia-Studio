@@ -117,7 +117,7 @@ export function labWindow(box, { api, open, pilot, at = null, take = null }) {
       // Only somebody can know this, so the app never assumes it.
       chosen?.id === 'way' ? el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: state.madeUp, onchange: (e) => change({ madeUp: e.target.checked })() }), 'Nobody in this scene is a real person. The video AI never animates a real person.']) : null,
       el('div', { class: 'row' }, [
-        button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: 'primary big', disabled: !chosen || !!chosen.not || (chosen.id === 'way' && !state.madeUp) }),
+        button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: state.ready ? 'big' : 'primary big', disabled: !chosen || !!chosen.not || (chosen.id === 'way' && !state.madeUp) }),
         hint(`${howLong(state.many, chosen?.takes, seconds)} What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : says ? ` ${newWords(voice, chosen.id, state.voice, says)}` : ''}`),
       ]),
     ].filter(Boolean);
@@ -242,7 +242,7 @@ export function labWindow(box, { api, open, pilot, at = null, take = null }) {
       if (hasFilm()) other.after(start.node); // so that nothing moves away under the pointer when it appears
     }
     start.show(first, plan());
-    fresh.show({ with: form.with, hasFilm: hasFilm(), scene: form.scene, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look, madeUp: form.madeUp || (form.with === 'idea' && data.own.madeUp), star: form.star }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude, data.own.players, data.film);
+    fresh.show({ with: form.with, ready: !!first, hasFilm: hasFilm(), scene: form.scene, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look, madeUp: form.madeUp || (form.with === 'idea' && data.own.madeUp), star: form.star }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude, data.own.players, data.film);
     const all = data.experiments.map(({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job }) => ({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job: job && { error: job.error } }));
     waiting.show(all.filter(isOpen));
     list.show(all.filter((e) => !isOpen(e)), data.agreement, data.trust);
