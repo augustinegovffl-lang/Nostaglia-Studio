@@ -15,11 +15,13 @@ if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_D
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
 const { createServer } = await import('../server.js');
 const { placesHere, stillAt } = await import('../src/composite/film.js');
-const { tallFor } = await import('../src/composite/meeting.js');
-const { getProject, saveProject } = await import('../src/storage.js');
+const { leanCloser, tallFor } = await import('../src/composite/meeting.js');
+const { deleteProject, getProject, saveProject } = await import('../src/storage.js');
 const { tankIn } = await import('../public/composite/cap.js');
 const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { timed } = await import('../public/composite/spoken.js');
+const { eyesOf } = await import('../public/composite/you.js');
 const { choicesOf, firstOf } = await import('../public/library-choices.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -82,7 +84,7 @@ test('one request makes the opening out of the files that were chosen, and nothi
   const [vehicle, fuel] = c.things;
   assert.equal(c.things.length, 2, 'only what was chosen');
   assert.deepEqual([vehicle.keys, vehicle.slope], [[{ t: 0, side: spots.vehicle.side, far: spots.vehicle.far }], spots.vehicle.slope], 'on the road, and aslant like it');
-  assert.deepEqual(fuel.keys, [{ t: 0, ...spots.fuel }]);
+  assert.deepEqual([fuel.keys, fuel.sink, fuel.grass], [[{ t: 0, side: spots.fuel.side, far: spots.fuel.far }], spots.fuel.grass, true], 'in the grass, and it stands in it');
   assert.ok(vehicle.ignores && !vehicle.sway && !vehicle.acts && !vehicle.eyes, 'whoever is met stays as they are');
   assert.deepEqual(vehicle.cap, tankIn(film.kit[vehicle.asset]), 'the cap that is opened later is there from the first picture on, above its rear wheel');
   // The cart in its picture is 3.4 metres long, and the can is as high as one that fits a hand.
@@ -90,7 +92,7 @@ test('one request makes the opening out of the files that were chosen, and nothi
   near((vehicle.tall * 540) / (box[3] * height), 3.4, 0.02, 'its length');
   assert.equal(fuel.tall, 0.42);
   assert.deepEqual([c.view, c.light], [place.view, { warm: 0, bright: 0, ...place.light }]);
-  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait', 'say', 'wait'], 'wind']);
+  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait', 'closer', 'say', 'wait'], 'wind']);
   assert.ok(place.wind > 0 && c.background.wind === place.wind, 'the grass moves in the wind that is heard there');
   // Nobody else is there, so nobody is thought up.
   assert.deepEqual(film.direction, { id: 'stranded', driver: null, vehicle: vehicle.asset, fuel: fuel.asset });
@@ -118,8 +120,9 @@ test('without a vehicle there is nobody to meet, and the can may be missing', as
   assert.deepEqual([alone.scenes[0].composite.things.length, alone.direction.fuel], [1, null], 'its place stays empty');
   assert.equal(alone.scenes[0].composite.things[0].cap, undefined, 'and nothing is laid over a vehicle that nobody fills up');
   // The next time the same ones are offered first.
-  const last = await ok('GET', '/api/composites');
+  const { things, ...last } = await ok('GET', '/api/composites');
   assert.deepEqual(last, { who: null, vehicle: wagon.profile, fuel: null });
+  assert.deepEqual(things.map((x) => [x.id, x.type]), [['gas-can', 'prop']], 'and beside them what comes with the app');
 });
 
 test('somebody who is drawn in the vehicle from the start is the one to meet as soon as their eyes are marked in it', async () => {
@@ -202,6 +205,70 @@ test('a picture that the AI copies from can stand in a scene too, and is taken o
   assert.equal(firstOf([], 'x'), null);
 });
 
+test('an opening that was begun with an older version gets the lean to the window too, as long as nobody has made or changed it', async () => {
+  // The steps as those versions wrote them, with whatever somebody has done since then.
+  const OLDER = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
+  const begun = async (change = () => {}) => {
+    const { id } = await ok('POST', '/api/composites', { title: 'From before', meeting: { vehicle: wagon, fuel: can } });
+    const p = getProject(id);
+    const [s] = p.scenes;
+    s.composite = cleanScene({ ...s.composite, you: { ...s.composite.you, does: OLDER } });
+    s.composite.seconds = Math.ceil(planOf(p, s.composite).you.seconds * 10) / 10;
+    change(p, s);
+    return saveProject(p);
+  };
+  const stepsOf = (p) => p.scenes[0].composite.you.does.map((d) => d.what);
+  const plain = await begun();
+  const spoken = await begun((p, s) => { s.composite = timed(p, s.composite, { words: 'Is it you there?', long: 2.6 }); });
+  const others = [await begun((p, s) => { s.composite.you.does[0].seconds = 3; s.composite.seconds = 6.4; }), await begun((p, s) => { s.composite.seconds = 9; }), await begun((p, s) => { p.media = { [s.id]: { clips: [{ file: 'clip.mp4' }] } }; }), await begun((p, s) => { s.composite.you.does.pop(); })];
+  leanCloser();
+  for (const before of [plain, spoken]) {
+    const now = getProject(before.id);
+    const [a, b] = [before.scenes[0], now.scenes[0]];
+    assert.deepEqual(stepsOf(now), ['wait', 'closer', 'say', 'wait']);
+    assert.deepEqual(b.composite.you.does[2], a.composite.you.does[1], 'the words stay as they were');
+    const [was, is] = [planOf(before, a.composite), planOf(now, b.composite)];
+    near(is.you.says, was.you.says, 0.02, 'and so does their moment,');
+    near(b.sayAt, is.you.says + 0.1, 0.011, 'the voice begins there,');
+    assert.equal(b.durationSec, b.composite.seconds);
+    const [begins, began, ends, ended] = [eyesOf(is, 0), eyesOf(was, 0), eyesOf(is, is.seconds), eyesOf(was, was.seconds)];
+    assert.deepEqual(begins, began, 'the first picture is the same one');
+    for (const [k, most] of [['x', 0.004], ['y', 0.004], ['z', 0.004], ['yaw', 0.2], ['pitch', 0.2], ['roll', 0.2]]) near(ends[k], ended[k], most, `${k} at the end`); // they breathe on, and longer words take longer
+    near(is.seconds, was.seconds, before === plain ? 0.01 : 1, 'its length'); // they only sit back when their words are over
+    const moved = (plan) => Math.hypot(...['x', 'z'].map((k) => eyesOf(plan, 3.5)[k] - eyesOf(plan, 0)[k]));
+    assert.ok(moved(was) < 0.004 && moved(is) > 0.03, `they come closer in between: ${moved(was)} and now ${moved(is)}`);
+    const { you: { does, ...you }, seconds, ...rest } = b.composite;
+    const { you: { does: _, ...mine }, seconds: long, ...theirs } = a.composite;
+    assert.deepEqual([rest, you], [theirs, mine], 'nothing else about it is different');
+  }
+  assert.equal(getProject(plain.id).scenes[0].composite.seconds, plain.scenes[0].composite.seconds, 'it is as long as before');
+  for (const p of others) assert.deepEqual(getProject(p.id).scenes, p.scenes);
+  const now = JSON.stringify(getProject(plain.id));
+  leanCloser();
+  assert.equal(JSON.stringify(getProject(plain.id)), now, 'and it happens once');
+  for (const { id } of [plain, spoken, ...others]) deleteProject(id);
+});
+
+test('of several pictures of somebody the window begins with one that shows them whole, and not with a face', async () => {
+  const { id } = await ok('POST', '/api/library', { type: 'character', name: 'Ria' });
+  const sizes = [[220, 250], [180, 350], [170, 400]];
+  let pictures;
+  for (const [w, h] of sizes) ({ pictures } = await ok('POST', `/api/library/${id}/pictures`, fs.readFileSync(painted(`Ria ${w}.png`, w, h, (x, y) => (inside(x, y, 20, 20, w - 20, h - 20) ? [90, 160, 90, 255] : CLEAR))), 'image/png'));
+  const choices = choicesOf(await ok('GET', '/api/library'), 'character').filter((c) => c.profile.id === id);
+  const shapes = new Map(choices.map((c, i) => [c.key, sizes[i][1] / sizes[i][0]]));
+  assert.equal(firstOf(choices, id, shapes).picture, pictures[1].file);
+  assert.equal(firstOf(choices, id).picture, pictures[0].file, 'as long as nobody knows how large they are');
+  assert.equal(firstOf(choices.slice(0, 1), id, shapes).picture, pictures[0].file, 'a face is better than nothing');
+  // Whoever has used the face in a scene before begins with it again.
+  await ok('POST', `/api/library/${id}/files/from`, { picture: pictures[0].file });
+  const used = choicesOf(await ok('GET', '/api/library'), 'character').filter((c) => c.profile.id === id);
+  assert.equal(firstOf(used, id, shapes).asset?.reference, pictures[0].file);
+  // A vehicle is needed from the side, so one that is wider than high comes first.
+  const front = { key: 'a', profile: { id: 'v', type: 'vehicle' }, picture: 'front.png' };
+  const side = { ...front, key: 'b', picture: 'side.png' };
+  assert.equal(firstOf([front, side], 'v', new Map([['a', 0.95], ['b', 0.73]])), side);
+});
+
 test('how somebody has placed it is kept: slope, turned, tipped, its shadow and its haze', () => {
   const [t] = cleanScene({ things: [{ id: 't1', asset: 'a1', tall: 2, keys: [{ t: 0, side: 0, far: 5 }], slope: 8.5, yaw: 120, tip: -200, ignores: true, shade: { much: 5, long: -1, soft: 0.4, more: 1 }, look: { haze: 0.2, much: 0.4, bright: -9 } }] }).things;
   assert.deepEqual([t.slope, t.yaw, t.tip, t.ignores, t.shade, t.look], [8.5, 75, -45, true, { much: 2, long: 0, soft: 0.4 }, { bright: -1, much: 0.4, haze: 0.2 }]);
@@ -277,32 +344,23 @@ test('first a yes to the opening beside the originals, then the movement test, a
   assert.deepEqual(moved.steps, { opening: false, movement: 'c', ready: false });
 });
 
-test('the movement test takes the opening that somebody has said yes to, with everything where it stands', async () => {
-  const { approvedOpening, createFromOpening, seenIn } = await import('../src/roadside.js');
-  const { eyesOf, filmWords } = await import('../src/motion-test.js');
-  const { eyesOf: seenFrom } = await import('../public/composite/you.js');
-  const { lookKey } = await import('../src/approval/look.js');
-  const made = await ok('POST', '/api/composites', { title: 'The approved one', meeting: { vehicle: wagon, fuel: can } });
-  const opening = getProject(made.id);
-  assert.notEqual(approvedOpening()?.id, made.id, 'without a yes it is not taken');
-  opening.approval = { looks: { [opening.scenes[0].id]: { key: lookKey(opening, opening.scenes[0]), pictures: [], said: 'yes' } } };
-  saveProject(opening);
-  assert.equal(approvedOpening().id, made.id);
-  assert.equal((await ok('GET', '/api/move')).test.opening.taken, false);
-  const project = await createFromOpening(opening, { eyes: eyesOf() });
-  const [a, b] = [cleanScene(opening.scenes[0].composite), project.scenes[0].composite];
-  assert.deepEqual([b.view, b.light, b.background, b.things], [a.view, a.light, a.background, a.things]);
-  assert.ok(!project.direction && !b.you, 'it is a scene of its own');
-  for (const t of b.things) for (const f of [project.kit[t.asset].shown ?? project.kit[t.asset].original[0].file]) assert.ok(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'kit', t.asset, f)));
-  const plan = planOf(project, b);
-  assert.ok(seenFrom(plan, 0).z > 0.5, 'the viewer stands beside the car');
-  const [car, fuel] = b.things.map((t) => t.asset);
-  const seen = seenIn(project);
-  assert.ok(seen.first.includes(car) && !seen.first.includes(fuel) && seen.last.includes(fuel), 'the can is found at the end');
+test('the movement test only says what is seen, and shows every original beside its first picture', async () => {
+  const { filmWords } = await import('../src/motion-test.js');
   // What isn't in the first picture is not said to look as it does there.
   const words = filmWords('a', 1, { vehicle: { first: true, last: false }, thing: { first: false, last: true } });
   assert.match(words, /The stranded vehicle looks exactly as in the first picture/);
   assert.match(words, /There the gas can stands in the grass, with the hills behind it/);
+  // Beside its first picture stands everything that they brought, as it came. Of somebody who was put into the vehicle both, and not only the vehicle.
+  const both = choicesOf(await ok('GET', '/api/library'), 'vehicle').find((c) => c.joined);
+  const filled = getProject((await ok('POST', '/api/composites', { title: 'With a driver', meeting: { vehicle: { profile: both.profile.id, asset: both.asset.id }, fuel: can } })).id);
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'roadside.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const was = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  fs.writeFileSync(file, JSON.stringify({ versions: {}, project: filled.id }));
+  const { originals } = (await ok('GET', '/api/move')).test;
+  assert.deepEqual(originals.map((o) => o.name), ['Can', 'Cart', 'Can'], 'in here a can sits in the cart, and another one stands in the grass');
+  for (const { url } of originals) assert.equal((await fetch(base + url)).status, 200, url);
+  if (was) fs.writeFileSync(file, was); else fs.rmSync(file);
 });
 
 test('the scenes of its story are put together one after the other, and one that was left behind goes on from the scene before again', async () => {

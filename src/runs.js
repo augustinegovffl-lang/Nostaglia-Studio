@@ -16,7 +16,8 @@ import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
 import { allToRedraw, broughtInto, cleanPicture, cutNear, isDrawnHere, isInShot, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { filmAlong, framesAlong, piecesFor, whyNotAlong } from './animate/along.js';
-import { compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { softly } from './animate/soft.js';
+import { compositeKey, drawnKey, drawScene, dropUnusedKit, hasOldBody, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -25,6 +26,7 @@ import { beginAgain } from './composite/begins.js';
 import { giveTime } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
+import { openAgain } from './shot-files.js';
 import { filmRate, smoothInPlace } from './smooth.js';
 import { canMeasure, measure as measureScenes } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
@@ -42,7 +44,7 @@ import { addLooks, changeLooks, changeMotion, changePicture, changePlan, linesOn
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
 import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
-import { clipProblems, fadesOf, filmProblems, measure } from './checks.js';
+import { clipProblems, fadesOf, filmProblems, loudnessDuring, measure } from './checks.js';
 import { EARLIER, keepStory, takeEarlier } from './earlier.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { cutFilm } from './cutting.js';
@@ -125,10 +127,10 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, rest, redoes }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, anew, rest, redoes }) {
   if (redoes) return { projectId, kind: 'redo' };
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), ...(anew && { anew }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping && !r.auto && r.projectId).map(stillToDo).filter(Boolean)]);
@@ -173,8 +175,8 @@ export function putFirst(projectId) {
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
 // follow by itself. With 'look': only the pictures, before they are filmed. draft: the number of one of the stories that were written the last
 // time, which is told instead of a new one, or of one that was replaced, see earlier.js. chosen: only the voice that somebody has chosen may speak. When it can't,
-// nobody does, and what is wrong is said.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, chosen = false, auto = null, limits = null }) {
+// nobody does, and what is wrong is said. anew: a finished scene of somebody's own files is drawn once more with the hands that the app draws better now.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, chosen = false, anew = false, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
@@ -208,7 +210,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = newRun({
     projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, draft,
-    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), ...(chosen === true && { chosen }), auto, limits,
+    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), ...(chosen === true && { chosen }), ...(anew === true && kind === 'clip' && { anew }), auto, limits,
   });
   left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
@@ -2220,12 +2222,14 @@ async function composeScene(run, sceneId) {
   const target = path.join(mediaDir(run.projectId), file);
   run.workingOn = { sceneId, what: 'clip' };
   await alongItsFilm(run, sceneId);
-  // Where only the sound has changed, the pictures of the clip before are taken as they are.
-  const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
+  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants the hands that the app draws better now.
+  const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && hasOldBody(s, v)) && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
   change(run, (p) => { const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
-  run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
+  // In a film that follows a plan the later scenes aren't put together yet, so "2 of 2" would sound like the last one.
+  const n = position(project, sceneId) + 1;
+  run.step = project.direction ? `Drawing scene ${n}, "${scene.title}"` : project.scenes.length > 1 ? `Drawing scene ${n} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
   const key = drawnKey(project, scene);
@@ -2239,8 +2243,11 @@ async function composeScene(run, sceneId) {
   change(run, (p) => {
     const now = p.scenes.find((s) => s.id === sceneId);
     // It is kept with exactly what it was made of, also when somebody has moved something meanwhile. Then it is one of the versions.
-    // same: its pictures end where that clip ends, also when an older version of the app has drawn them, see endOf in src/composite/begins.js.
-    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
+    // Somebody who wants new hands in it looks at it once more: the yes was for the scene with the ones from before.
+    if (now && run.anew) openAgain(p, sceneId);
+    // same: its pictures show the hands that they showed before, and end where they ended, also when an older version of the app has drawn them, see endOf in
+    // src/composite/begins.js.
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
   // Somebody has chosen the film of the video AI for this scene, and only the sound is another one now. So that goes under the film too, and it stays chosen.
@@ -2550,7 +2557,10 @@ async function join(run) {
       run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
     },
   };
+  const over = isComposite(options) && !preview ? await softly(project, clips).catch((err) => { console.error(`Where two scenes meet: ${err.message}`); return []; }) : [];
   const rates = edit || isStage(options) ? [] : await Promise.all(project.scenes.map(async (s, i) => (isStill(project, s) ? null : (await probe(at(clips[i]))).fps)));
+  // A scene of own files that doesn't last for a whole number of pictures gets as many as were drawn, and none is held until the next scene begins.
+  const picturesIn = (scene, rate) => Math.round((Math.max(1, Math.round(secondsOf(scene) * rate)) / rate) * filmRate(rates));
   // Clips that were filmed from somebody's own scene sound like that scene, see letTheAi in src/animate/convert.js.
   const filmed = soundOfScene(project);
   const own = isComposite(options) || !!filmed;
@@ -2560,11 +2570,11 @@ async function join(run) {
   const here = (name) => path.join(store.projectDir(project.id), name);
   const heard = filmed ?? (own ? await layScenes(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite })), here('heard.wav'), { last: placeAsSet(project.scenes)(said.map((v) => v?.seconds ?? 0), project.scenes.map(secondsOf)).last }) : null);
   if (own) for (const [i, v] of said.entries()) if (v) { const file = here(`said-${i}.wav`); await soundAround({ file: v.file, target: file, me: true }); v.file = file; }
-  const { warnings, seconds, plain, starts, sounds } = await stopsAtOnce(run, [target, how.plain], () => (edit ? cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : joinFilm({
+  const { warnings, seconds, plain, starts, sounds, spoken } = await stopsAtOnce(run, [target, how.plain], () => (edit ? cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : joinFilm({
     ...how,
     fps: filmRate(rates),
     ...((narrated || scened || own) && { narrator: { voices: said, place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own, whispers: narrated } }),
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), mute: own && !heard?.file, ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), over: over[i], ...(isComposite(options) && rates[i] && { frames: picturesIn(scene, rates[i]) }), mute: own && !heard?.file, ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
     ...(own && { fades: false, soundtrack: heard?.file ?? null }), // a short begins with its first picture, not with black
@@ -2574,7 +2584,9 @@ async function join(run) {
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
   const faded = own ? fadesOf(project.scenes.map((s, i) => ({ from: starts[i], to: starts[i + 1] ?? seconds, fade: (currentClip(project, s)?.settings ?? s.composite)?.fade }))) : [];
-  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed: own && !heard?.file, voice: narrated ? null : speakerIn(project), unspoken });
+  // When something else lies over a scene for a moment, see src/animate/soft.js. There the film looks different from that scene, and is meant to.
+  const soft = over.flatMap((all, i) => all.map((o) => [starts[i] + (o.from ?? 0), starts[i] + (o.from ?? 0) + o.lasts].map((t) => Math.round(t * 100) / 100)));
+  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, soft, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), spoken, speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed: own && !heard?.file, voice: narrated ? null : speakerIn(project), unspoken });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.
@@ -2612,12 +2624,14 @@ async function dress(run) {
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
 // What can be measured in the finished file, see src/checks.js. Nothing it finds keeps a video from being finished, and nothing it doesn't
 // find makes one good. cuts: when the picture is supposed to change, or null when nobody knows. painted: nothing in it is filmed yet, so
-// of course it stands still. hushed: somebody wants no sound in it. faded: when it is meant to be dark, see fadesOf in src/checks.js.
-async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn, hushed = false, faded = [] }) {
+// of course it stands still. hushed: somebody wants no sound in it. faded: when it is meant to be dark, see fadesOf in src/checks.js. spoken: when somebody says
+// something in it, as [from, to] in seconds, or nothing when it isn't known.
+async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn, hushed = false, faded = [], spoken = [] }) {
   run.step = 'Checking the finished video';
   try {
     const seen = await measure(file, { cuts: cuts ?? [] });
     if (!cuts) seen.jumps = [];
+    if (seen.sound && spoken.length) seen.sound.words = await loudnessDuring(file, spoken);
     return { problems: filmProblems(seen, { size, speaks, alone, drawn, faded }).filter((p) => !(painted && p.what === 'frozen') && !(hushed && p.what === 'mute')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
   } catch (err) {
     console.error(err);
@@ -2627,16 +2641,16 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted,
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time. unspoken: the scenes whose words nobody
 // says, because the voice did not work.
-async function addFilm(run, { take, meeting, starts, begins, cuts, faded, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+async function addFilm(run, { take, meeting, starts, begins, cuts, faded, soft, spoken, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const drawn = isFilm(store.getProject(run.projectId).options);
-  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, faded, painted: preview && !drawn });
+  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, faded, spoken, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(hushed && { hushed }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(hushed && { hushed }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), ...(spoken?.length && { spoken: spoken.map((p) => p.map((v) => Math.round(v * 100) / 100)) }), ...(soft?.length && { soft }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ];
     for (const x of [...old, ...p.exports.splice(10)]) forgetVersion(p, x.file);

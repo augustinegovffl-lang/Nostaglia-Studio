@@ -16,7 +16,7 @@ const { drawClip } = await import('../src/draw.js');
 const { getProject } = await import('../src/storage.js');
 const { linear } = await import('../public/composite/light.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
-const { CALM, calmOf, columnsOf, coveredBy, inPicture, kindsOf, linesOf, pieceOf, softGround, surroundings, tonesOf, TURNS } = await import('../public/composite/surroundings.js');
+const { CALM, calmOf, columnsOf, coveredBy, inPicture, kindsOf, linesOf, pieceOf, softGround, surroundings, tonesOf, TURNS, wayAround } = await import('../public/composite/surroundings.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -167,14 +167,31 @@ test('all the way around, the place goes on with its own directions, and there i
   near(row(TURNS - 1, 0)[2], at.left, step, 'and arrives at the left one');
 });
 
+test('a picture can run back for longer beyond its left edge, and everything that is further around stays as it is without that', () => {
+  const columns = columnsOf(small, tonesOf(small, at), at);
+  const [usual, longer] = [0, 45].map((back) => wayAround(at, columns, back));
+  const open = 2 * Math.PI - (at.right - at.left);
+  const step = open / TURNS;
+  const past = (i) => (open - (i + 0.5) * step) / RAD; // how many degrees beyond the left edge
+  const row = (list, i, n) => list.subarray((TURNS * n + i) * 4, (TURNS * n + i) * 4 + 4);
+  const seen = (list, i) => { const [a, , b] = row(list, i, 0); return row(list, i, 1)[0] < 0.5 ? a : b; };
+  // How often another part of the picture begins within so many degrees.
+  const jumps = (list, until) => { let n = 0; for (let i = 1; i < TURNS; i += 1) if (past(i) < until && Math.abs(seen(list, i) - seen(list, i - 1)) > step * 2) n += 1; return n; };
+  assert.ok(jumps(usual, 40) >= 2, 'without it other parts follow soon');
+  assert.equal(jumps(longer, 40), 0, 'with it one and the same picture goes on');
+  near(seen(longer, TURNS - 1), at.left, step, 'from its left edge on');
+  for (let i = 0; i < TURNS; i += 1) if (past(i) > 80) for (const n of [0, 1, 2]) assert.deepEqual(row(longer, i, n), row(usual, i, n), `the same as before ${past(i)} degrees beyond it`);
+  assert.deepEqual(wayAround(at, columns), usual);
+});
+
 // ---------- As it is drawn ----------
 async function call(method, url, body, type = 'application/json') {
   const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 }
 const [W, H] = [180, 320];
-// Several looks at once: [{ x, y, z, yaw, pitch }], one picture of the film each. Gives the points of each as (x, y) => [r, g, b].
-async function looks(name, of, all) {
+// Several looks at once: [{ x, y, z, yaw, pitch }], one picture of the film each. Gives the points of each as (x, y) => [r, g, b]. more: what else is known about the place.
+async function looks(name, of, all, more = {}) {
   const [w, h] = [720, 1280];
   const file = path.join(dir, `${name}.png`);
   const r = spawnSync(FF, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-i', '-', '-frames:v', '1', file], { input: Buffer.from(bytes(w, h, of).data.buffer), maxBuffer: 1e9 });
@@ -186,6 +203,7 @@ async function looks(name, of, all) {
   const scene = cleanScene({ ...blankScene(), background: { asset: place.asset ?? place.id }, view: VIEW, light: { side: 90, high: 45, shadow: 0, blur: 0, much: 0, haze: 0, grain: 0, bright: 0, warm: 0 } });
   scene.background = made.scenes[0].composite.background;
   const plan = planOf(getProject(made.id), scene);
+  Object.assign(plan.background, more);
   plan.camera = { kind: 'own', keys: all.map((look, i) => ({ t: i / 10, ...look })) };
   const target = path.join(dir, `${name}.mov`);
   await drawClip({ composition: plan, compositionKey: name, passes: 1, seconds: all.length / 10, frames: all.length, fps: 10, first: 0, width: W, height: H, png: true }, target, { check: () => {}, onProgress: () => {}, codec: ['-c:v', 'png', '-pix_fmt', 'rgb24'] });
@@ -209,6 +227,19 @@ test('the first moment is the background itself, and whoever turns around sees s
   // Behind the viewer and under the feet is ground, and above is sky.
   for (const i of [8, 10]) { const c = mean(all[i], [0, 0, W, H]); assert.ok(c[0] < 130 && c[2] < c[0], `ground: ${c}`); }
   assert.ok(mean(all[9], [0, 0, W, H])[0] > 100, 'sky');
+});
+
+test('a road that runs out of the picture at its left edge goes on there without a step', { skip }, async () => {
+  // It lies askew, so at the right edge it is nearer than at the left one, and every other part of the picture has it at another height.
+  const road = (x, y) => { const way = Math.atan((x - 0.5) * at.wide); const up = Math.atan((VIEW.horizon - y) * at.tall * Math.cos(way)); if (up >= -0.02) return placeAt(x, y, { cloud: false, path: false }); const far = VIEW.eye / Math.tan(-up) * Math.cos(way); return Math.abs(far - 9 + 6 * (x - 0.5)) < 1.2 ? [190, 80, 50] : [60, 96, 40]; };
+  const looking = [{ yaw: -36, pitch: -6 }];
+  // Where the road begins in every column of the screen, seen from below.
+  const edges = async (name, more) => { const [get] = await looks(name, road, looking, more); const list = []; for (let x = 4; x < W - 4; x += 1) { let y = H - 4; while (y > 60 && get(x, y)[0] < 1.25 * get(x, y)[1]) y -= 1; list.push(y); } return list; };
+  const step = (list) => Math.max(...list.slice(3).map((v, i) => Math.abs(v - list[i])));
+  const [usual, longer] = [await edges('road', {}), await edges('road back', { edges: { left: 45 } })];
+  assert.ok(Math.min(...longer) > 120 && Math.max(...longer) < H - 20, `a road all the way: ${Math.min(...longer)} to ${Math.max(...longer)}`);
+  assert.ok(step(usual) > 8, `without it there is a step: ${step(usual)}`);
+  assert.ok(step(longer) <= 4, `and with it there is none: ${step(longer)}`);
 });
 
 test('no seam where the background ends', { skip }, async () => {

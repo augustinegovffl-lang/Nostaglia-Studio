@@ -12,11 +12,11 @@ const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 const { BACK, CAP, capAgain, capAt, capOn, CLOCK, GRIP, guessCap, HAND, handOnCap, mirrored, TAKE, TURNS } = await import('../public/composite/cap.js');
-const { pointOf, RAD, sidesOf, spotOf } = await import('../public/composite/moves.js');
+const { pointOf, RAD, sidesOf, spotOf, toPictureFrom } = await import('../public/composite/moves.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const { soundsOf } = await import('../public/composite/sound.js');
-const { eyesOf, gripAt, holdAt, leaned, leansAt, spoutOf, tiltAt, whereOf, youOf } = await import('../public/composite/you.js');
+const { eyesOf, gripAt, holdAt, leaned, leansAt, lidAt, spoutOf, tiltAt, turnedAt, whereOf, youOf } = await import('../public/composite/you.js');
 const { BODY, postureOf } = await import('../public/encounter/posture.js');
 const { sentenceOf } = await import('../public/composer-you.js');
 const { doneBy, stepsOf } = await import('../src/animate/steps.js');
@@ -148,6 +148,72 @@ test('the spout is right over the opening, and no part of the can goes into the 
   }
 });
 
+// A 3D can with a lid of its own, which says where its spout is: at the front, and a little beside its middle.
+const JERRY = {
+  id: 'jerry', name: 'Metal can', kind: 'model', original: [{ file: 'jerry.glb' }], width: 750, height: 1000, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, figure: { size: { x: 0.36, y: 0.48, z: 0.16 }, moves: [], can: {} }, from: { id: 'p-jerry', name: 'Metal can', type: 'prop' },
+  pours: { spout: [0.17, 0.42, -0.04], opens: { lever: [0, 0, -180], lid: [0, 0, 105] } },
+};
+// Where a point of its file is at a moment, in the hand that has it, and tipped around that.
+function inTheHand(plan, id, t, [x, y, z]) {
+  const [hold, { walk }] = [holdAt(plan.you, id, t), youOf(plan).body(t)];
+  const k = hold.tall / plan.assets[thingIn(plan, id).asset].figure.size.y;
+  const [grip, a, tilt] = [gripAt(plan.you, hold, t, walk), (hold.facing + turnedAt(hold, t)) * RAD - walk.turn, tiltAt(hold, t) * RAD];
+  const [px, pz] = [k * (x * Math.cos(a) + z * Math.sin(a)), k * (z * Math.cos(a) - x * Math.sin(a))];
+  const [right, ahead] = [[Math.cos(walk.turn), 0, Math.sin(walk.turn)], [Math.sin(walk.turn), 0, -Math.cos(walk.turn)]];
+  const [aside, up, deep] = [px * right[0] + pz * right[2], k * y - hold.grip.above, px * ahead[0] + pz * ahead[2]];
+  const [over, high] = [aside * Math.cos(tilt) + up * Math.sin(tilt), up * Math.cos(tilt) - aside * Math.sin(tilt)];
+  return grip.map((v, i) => v + right[i] * over + ahead[i] * deep + (i === 1 ? high : 0));
+}
+
+test('a 3D can that says where its spout is has that over the opening too, however it was picked up, and nobody sees its lid open by itself', () => {
+  const known = { ...video, kit: { ...kit, jerry: JERRY } };
+  const told = (does, can = {}, more = {}) => planOf(known, sceneOf(does, [{ ...CAN, asset: 'jerry', tall: 0.47, ...can }, { ...CART, ...more }]));
+  const seen = new Set();
+  // While its lid opens and shuts, that isn't in the picture.
+  const unseen = (plan, hold, what) => {
+    assert.deepEqual(hold.lids.map((x) => x.opens), [1, 0], what);
+    for (const { at, over } of hold.lids) every(at, at + over, 0.05, (t) => {
+      const [side, above, z] = inTheHand(plan, 't1', t, [0.1, 0.45, -0.04]);
+      const { x, y } = toPictureFrom(plan.view, eyesOf(plan, t), { side, above, far: -z }, 9 / 16) ?? {};
+      assert.ok(!(x > -0.08 && x < 1.08 && y > -0.05 && y < 1.05), `${what}: at ${t} it is at ${x}, ${y}`);
+    });
+  };
+  for (const facing of [0, 90, 180, 270]) for (const hand of ['right', 'left']) for (const way of [undefined, 'left', 'right']) for (const more of [{}, { yaw: 24 }]) {
+    const plan = told([{ ...FILL[0], hand }, { ...FILL[1], way }], { look: { facing } }, more);
+    const what = `${facing} ${hand} ${way} ${JSON.stringify(more)}`;
+    assert.deepEqual(plan.you.problems, [], what);
+    const [{ run, ...job }] = plan.you.caps;
+    const hold = holdAt(plan.you, 't1', run.at);
+    seen.add(hold.facing);
+    every(run.at + 0.3, run.to - 0.3, 0.2, (t) => {
+      const from = minus(inTheHand(plan, 't1', t, JERRY.pours.spout), job.at);
+      assert.ok(Math.abs(dot(from, job.right)) < 0.06 && dot(from, job.up) > 0.02 && dot(from, job.up) < 0.2 && dot(from, job.out) > 0.02 && dot(from, job.out) < 0.12, `${what}: at ${t} its spout is ${from.map((v) => v.toFixed(3))} away`);
+      // It is the lowest edge of its neck, so it does run out there.
+      assert.ok(inTheHand(plan, 't1', t, JERRY.pours.spout)[1] < inTheHand(plan, 't1', t, [0.12, 0.43, -0.04])[1] - 0.02, what);
+    });
+    // Its lid is shut when it is picked up and at the end. It is open before the can comes up to the opening, and until it hangs at the side again.
+    const lifted = hold.acts.findLast((a) => a.easy === 1).at;
+    assert.deepEqual([hold.from, hold.from + 0.6, plan.seconds].map((t) => lidAt(hold, t)), [0, 0, 0], what);
+    every(lifted, run.to + 0.9, 0.1, (t) => near(lidAt(hold, t), 1, 1e-6, `${what}: open at ${t}`));
+    unseen(plan, hold, what);
+    const clicks = soundsOf(plan).hits.filter((h) => h.name === 'can-handle' && h.at > hold.from + 0.3);
+    assert.equal(clicks.length, 2, `${what}: both are heard`);
+    assert.ok(clicks[0].at < lifted && clicks[1].at > run.to, what);
+  }
+  assert.ok(seen.size > 1, 'it hangs from the hand one way and the other');
+  // With the can in the hand since the scene before, it is opened on the way there, when the eyes are up.
+  const [first, second] = [[FILL[0]], [FILL[1]]];
+  const before = sceneOf(first, [{ ...CAN, asset: 'jerry', tall: 0.47 }, CART]);
+  const next = onwardFrom({ ...known, scenes: [{ id: 's1', composite: before }] }, before);
+  const plan = planOf(known, { ...next, seconds: 40, you: { ...next.you, does: second.map((a) => ({ id: 'b1', ...a })) } });
+  const [hold] = plan.you.holds;
+  assert.ok(hold.lids[0].at < plan.you.caps[0].off, `at ${hold.lids[0].at}`);
+  unseen(plan, hold, 'in the next scene');
+  // A can without all that is emptied as ever.
+  const plain = planOf({ ...known, kit: { ...known.kit, jerry: { ...JERRY, pours: undefined } } }, sceneOf(FILL, [{ ...CAN, asset: 'jerry', tall: 0.47 }, CART]));
+  assert.deepEqual([plain.you.problems, plain.you.holds[0].lids], [[], undefined]);
+});
+
 test('both arms are long enough, and the viewer stands right before the cap', () => {
   for (const more of [{}, { yaw: 24 }, { yaw: -30, slope: 8 }, { tall: 1.4 }, { tall: 2.4, cap: { x: 0.1, y: 0.4 } }]) {
     const plan = planned(FILL, [CAN, { ...CART, ...more }]);
@@ -226,13 +292,13 @@ test('while it runs for a while one looks up at whoever is there, and what is sa
     assert.equal(film({}).seconds, bare.seconds, name);
     assert.deepEqual([looksUp(film({})).length, looksUp(bare).length], [0, 0], `${name}: there is no time for it`);
     assert.equal(looksUp(film({}, { seconds: 2.4 })).length, 1, `${name}: now there is`);
-    // Words of three seconds begin when it runs, and it still runs when they are over.
+    // Words of three seconds begin while it runs, and it still runs when they are over.
     const spoken = film({ seconds: 3 });
     const [says, run] = [spoken.does.find((d) => d.what === 'say'), runs(spoken)];
-    near(says.from, run.at + 0.5, 0.02, name); near(spoken.says, says.from, 0.02, name);
+    near(says.from, run.at + 0.95, 0.02, name); near(spoken.says, says.from, 0.02, name);
     assert.ok(says.to < run.to && says.to > run.to - 0.8, `${name}: said until ${says.to}, and it runs until ${run.to}`);
     const [up] = looksUp(spoken);
-    assert.ok(up && up.at < says.from + 0.15, `${name}: the eyes are on them from the first word on`);
+    assert.ok(up && up.at < says.from - 0.3, `${name}: the eyes are on their way to them before the first word`);
     if (thing.cap) assert.ok(spoken.looks.some((l) => l.at > says.to - 0.2 && l.at < run.to && Array.isArray(l.to)), 'and back on the opening before the can is tipped back');
     assert.deepEqual(spoken.problems, []);
   }
@@ -305,7 +371,6 @@ const { createServer } = await import('../server.js');
 const { stillAt } = await import('../src/composite/film.js');
 const { kitDir } = await import('../src/shelf.js');
 const { getProject, projectDir } = await import('../src/storage.js');
-const { toPictureFrom } = await import('../public/composite/moves.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const skip = BROWSER ? false : 'needs a browser without a window';
 const server = createServer().listen(0, '127.0.0.1');

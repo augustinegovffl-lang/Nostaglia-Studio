@@ -5,7 +5,7 @@ import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
@@ -13,7 +13,10 @@ const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { facingAt, RAD, thingAt } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
+const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
+const { cleanWords, putNext } = await import('../src/composite/next.js');
 const { checkDirection } = await import('../src/inspect/direction.js');
+const { oddIn } = await import('../src/approval/look.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, ...more });
@@ -94,6 +97,27 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
   }
 });
 
+test('how much the head sways is the same in the whole film: the first picture stays as it is, nothing jumps, and at the end they stand still', () => {
+  const swaying = (much) => { const project = opening(); project.scenes[0].composite.camera.much = much; return whole(project); };
+  const [calm, hand] = [swaying(1), swaying(10)];
+  assert.deepEqual(hand.scenes.map((s) => s.composite.camera.much), hand.scenes.map(() => 10), 'each scene takes it over from the one before');
+  assert.deepEqual(hand.scenes.map((s) => s.composite.seconds), calm.scenes.map((s) => s.composite.seconds), 'and nothing takes longer');
+  const [a, b] = [plansOf(calm), plansOf(hand)];
+  for (const [key, v] of Object.entries(eyesOf(a[0], 0))) near(eyesOf(b[0], 0)[key], v, 1e-9, `the first moment of the film, ${key}`);
+  for (let i = 1; i < b.length; i += 1) {
+    const [p, q] = [eyesOf(b[i - 1], b[i - 1].seconds), eyesOf(b[i], 0)];
+    for (const key of ['yaw', 'pitch', 'roll']) near(q[key], p[key], 0.12, `scene ${i + 1} begins with the ${key} of the one before`);
+  }
+  // Somebody who is there sees it calmly. With the most of it, it tips as far to each side as in the film of the movement test, see src/motion-data: 4 degrees.
+  const most = (plan) => { let all = 0; for (let t = 0; t < plan.seconds; t += 0.05) all = Math.max(all, Math.abs(eyesOf(plan, t).roll)); return all; };
+  assert.ok(most(a[2]) < 0.8 && most(b[2]) > 3.5 && most(b[2]) < 6, `on the way over ${most(a[2])} and ${most(b[2])} degrees`);
+  // Only the head: where they walk, and what their hands do, is the same.
+  for (const [i, plan] of b.entries()) assert.deepEqual(plan.you.steps, a[i].you.steps, `scene ${i + 1}`);
+  // Whoever looks after somebody who drives away stands there as still as ever.
+  const { from } = b.at(-1).things.find((x) => x.drive).drive;
+  for (let t = from + 1.5; t < b.at(-1).seconds; t += 0.25) for (const [key, v] of Object.entries(eyesOf(a.at(-1), t))) near(eyesOf(b.at(-1), t)[key], v, 1e-9, `${key} after ${t} seconds of the goodbye`);
+});
+
 test('the viewer turns their head calmly, not half as fast as somebody can, and walks over slowly', () => {
   // As fast as possible, a quarter of a circle is about 280 degrees in a second. This story is a slow and quiet one, and 160 to 178 looked hurried.
   const project = whole(opening());
@@ -102,12 +126,12 @@ test('the viewer turns their head calmly, not half as fast as somebody can, and 
     for (let t = 0.03; t <= plan.seconds; t += 1 / 30) { const turn = turns(plan, t); if (turn > most.turn) most = { turn, t }; }
     assert.ok(most.turn < 135, `scene ${i + 1}: ${Math.round(most.turn)} degrees in a second at ${most.t}`);
   }
-  // They walk over slowly, not much more than a metre in a second, and see their own shoes and hands for about a second on the way.
+  // They walk over slowly, not much more than a metre in a second, and keep their eyes on whoever they go to. Nobody has to look at the ground.
   const walk = planOf(project, project.scenes[2].composite);
   const [from, to] = [1, 2.5].map((t) => eyesOf(walk, t));
   near(Math.hypot(to.x - from.x, to.z - from.z) / 1.5, 1, 0.1, 'metres in a second');
-  const down = Array.from({ length: Math.floor(walk.seconds * 30) }, (_, i) => eyesOf(walk, i / 30)).filter((e) => e.pitch < -40).length / 30;
-  assert.ok(down > 0.75 && down < 1.4, `they look down for ${down} seconds`);
+  const lowest = Math.min(...Array.from({ length: Math.floor(walk.seconds * 30) }, (_, i) => eyesOf(walk, i / 30).pitch));
+  assert.ok(lowest > -12, `they look down as far as ${lowest} degrees`);
   // A video that was begun before has scenes that end a little earlier. There the head is at rest by then as well, and looks where the next scene begins.
   const [then, now] = [planOf(project, { ...project.scenes[2].composite, seconds: walk.seconds - 0.15 }), walk].map((plan) => ({ turn: turns(plan, plan.seconds), ...eyesOf(plan, plan.seconds) }));
   assert.ok(then.turn < 8, `it still turns with ${then.turn} degrees in a second`);
@@ -170,11 +194,12 @@ test('what the viewer says has its place in three of these scenes, takes no time
   const project = whole(opening());
   const plans = plansOf(project);
   assert.deepEqual(plans.map((p) => p.you.says !== undefined), [false, false, true, true, true, false, false], 'nobody says anything any more once the engine runs');
-  for (const [i, s] of project.scenes.entries()) if (plans[i].you.says !== undefined) assert.ok(Math.abs(s.sayAt - plans[i].you.says - 0.1) < 0.011, `scene ${i + 1} knows when they begin`);
+  for (const [i, s] of project.scenes.entries()) if (plans[i].you.says !== undefined) assert.ok(Math.abs(s.sayAt - plans[i].you.says - 0.1) < 0.051, `scene ${i + 1} knows when they begin, to a tenth of a second: ${s.sayAt} and ${plans[i].you.says}`);
   const pours = plans[4].you.caps[0].run;
   const up = plans[4].you.looks.find((l) => l.to === 'thing:t1' && l.at > pours.at && l.at < pours.to);
   assert.ok(up, 'while it runs one looks at whoever sits there');
-  assert.ok(plans[4].you.says > pours.at && plans[4].you.says < up.at + 0.1);
+  const [low, now, high] = [pours.at, project.scenes[4].sayAt, project.scenes[4].sayAt + 0.8].map((t) => eyesOf(plans[4], t).pitch);
+  assert.ok(plans[4].you.says > pours.at && now > low + 10 && now < high - 5, `the words begin on the way up to them, not while the eyes are still on the can: ${low}, ${now}, ${high}`);
   // As the page does it: the step gets as long as the words, and the scene as long as its plan.
   const spoken = structuredClone(project.scenes[4].composite);
   spoken.you.does[0].seconds = 3.4;
@@ -189,6 +214,44 @@ test('what the viewer says has its place in three of these scenes, takes no time
   assert.ok(Math.abs(begins(quiet) - 0.1) < 0.01 && Math.abs(said.seconds - quiet.seconds - 1.6) < 0.06, 'and without any words nobody waits for them');
   // The scenes stay as short as they are when somebody changes something in them.
   for (const [i, s] of project.scenes.entries()) if (i) assert.ok(Math.abs(plans[i].you.seconds - s.composite.seconds) < 0.051, `scene ${i + 1}`);
+});
+
+test('somebody writes their words once for the whole film, each for its moment, and every scene is put together with its own and the time they take', () => {
+  const moments = (project) => momentsToSpeak(project).map((m) => [m.key, m.scene && project.scenes.indexOf(m.scene) + 1]);
+  const [quiet, said] = [opening(), opening()];
+  assert.deepEqual(moments(said), [['opening', 1], ['walk', null], ['take', null], ['pour', null]], 'nobody says anything any more once the engine runs');
+  assert.deepEqual(cleanWords({ walk: 'a', take: 5, drives: 'b', pour: 'c'.repeat(700) }), { walk: 'a', pour: 'c'.repeat(400) });
+  said.direction.words = { opening: 'This one is there already.', walk: 'It has been such a long time.', take: 'Is it empty again? Wait there, I will help you.', pour: '  ' };
+  for (const p of [quiet, said]) while (putNext(p));
+  assert.deepEqual(said.scenes.map((s) => s.title), quiet.scenes.map((s) => s.title));
+  assert.deepEqual(said.scenes.map((s) => s.narration), ['', '', said.direction.words.walk, said.direction.words.take, '', '', ''], 'only what comes afterwards is told by it');
+  assert.deepEqual(moments(said), [['opening', 1], ['walk', 3], ['take', 4], ['pour', 5]]);
+  for (const [i, { composite, narration: words, sayAt, durationSec }] of said.scenes.entries()) {
+    const long = secondsToSay(words);
+    assert.ok(hasTime(said, composite, { words, long }) && durationSec === composite.seconds, `scene ${i + 1}`);
+    if (long) assert.ok(sayAt + long < composite.seconds, `scene ${i + 1}: ${long} seconds of words from ${sayAt} on in ${composite.seconds}`);
+    else near(composite.seconds, quiet.scenes[i].composite.seconds, 0.11, `scene ${i + 1} without words`);
+  }
+  // Whoever walks says it on the way. At the can they ask first, and only then the head turns.
+  const longer = (i) => said.scenes[i].composite.seconds - quiet.scenes[i].composite.seconds;
+  assert.ok(longer(2) < 0.2 && longer(3) > 0.5, `${longer(2)} and ${longer(3)} seconds longer`);
+  // Each of them still goes on where the one before has ended, which is later now.
+  const plans = plansOf(said);
+  for (let i = 1; i < plans.length; i += 1) {
+    const [a, b] = [eyesOf(plans[i - 1], plans[i - 1].seconds), eyesOf(plans[i], 0)];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.012 && Math.abs(a.yaw - b.yaw) < 0.6 && Math.abs(a.pitch - b.pitch) < 0.6, `scene ${i + 1} begins somewhere else`);
+  }
+  // Nobody is asked for words to a moment that never comes, and a video without a direction has no such moments.
+  assert.deepEqual(moments(opening({ can: false })).map(([key]) => key), ['opening', 'walk']);
+  assert.deepEqual(moments({ ...opening(), direction: undefined }), []);
+});
+
+test('what stands outside of the view is announced until the viewer has found it, and never after that', () => {
+  const project = whole(opening());
+  const told = project.scenes.map((s) => oddIn(project, s).filter((x) => /^Fuel can is (there already|hardly seen)/.test(x.text)).map((x) => [x.level, x.text]));
+  assert.deepEqual(told[0], [['info', 'Fuel can is there already, outside of this view. You find it in a later scene.']]);
+  const found = project.scenes.findIndex((s) => s.title === 'The can');
+  assert.deepEqual(told.slice(found), project.scenes.slice(found).map(() => []), 'they carry it from there on, and in some scenes it is below what they see');
 });
 
 test('all rules of the direction are kept, only its length is told', () => {

@@ -7,8 +7,11 @@ import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
 import { lidsIn } from './lids.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
-import { CARRY, takesAt } from './you.js';
-import { BLOWN } from './wind.js';
+import { bringNear, HEAD as NEAR, MAIN as NEAR_MAIN, nearLight } from './near-you.js';
+import { CARRY, lidAt, takesAt } from './you.js';
+import { BLADES } from './blades.js';
+import { bladesAround, TUFT_FRAGMENT, TUFT_VERTEX } from './tufts.js';
+import { GUSTS } from './wind.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
 const clamp = THREE.MathUtils.clamp;
@@ -97,11 +100,10 @@ export function actsAt(thing, t, info, scale, { eye = null, toward = null, alive
   for (const [key, v] of Object.entries({ eyes: glance, blink: Math.max(number('blink') ?? 0, lives?.blink ?? 0, lives ? flick : 0) || undefined, mouth: number('mouth'), grip: number('grip'), feeling: face('feeling'), expression: face('expression'), bones: now.bones, roll: info.can.roll ? rolledAt(thing, t) / scale : undefined })) if (v !== undefined) state[key] = v;
   return { t: main.t, state };
 }
-// Puts somebody where they are, in the pose of this moment. figure: from load() in figure3d.js. where: from whereOf(). eyes: from eyesOf(). Gives how large
-// they are, compared with their file.
-export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = {}) {
-  const { object, info } = figure;
-  const s = where.tall / Math.max(1e-6, figure.size.y);
+// Puts something where it is in the scene, turned as it is and as large as it is. size: of its file. where: from whereOf(). Gives how large that is, compared
+// with its file.
+export function putThere(object, size, thing, where, t) {
+  const s = where.tall / Math.max(1e-6, size.y);
   object.position.set(where.side, where.above, -where.far);
   object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
   // When the viewer pours something out of it, it is tipped around the hand that has it.
@@ -112,7 +114,17 @@ export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = 
   }
   object.scale.setScalar(s);
   object.updateMatrixWorld(true);
+  return s;
+}
+// Puts somebody where they are, in the pose of this moment. figure: from load() in figure3d.js. eyes: from eyesOf(). Gives how large they are, as putThere does.
+export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = {}) {
+  const { object, info } = figure;
+  const s = putThere(object, figure.size, thing, where, t);
   const { t: at, state } = actsAt(thing, t, info, s, { eye: [eyes.x, plan.view.eye + eyes.y, -eyes.z], toward: figure.toward, alive, seed });
+  // Its lid, when the viewer has it in the hand and opens it: one part of it after the other, as asset.pours.opens has them.
+  const lid = where.held ? lidAt(where.hold, t) : 0;
+  const opens = lid > 0 ? Object.entries(plan.assets[thing.asset]?.pours?.opens ?? {}) : [];
+  if (opens.length) state.bones = { ...state.bones, ...Object.fromEntries(opens.map(([part, by], i) => { const u = smooth((lid * (opens.length + 1) - i) / 2); return [part, by.map((v) => v * u)]; })) };
   // What it was given, it takes with its own hand. That holds the thing a little on its own side, beside the hand that gives it.
   if (info.can.reach) for (const [hand, { grip, much, to, has, flat, thing: what }] of Object.entries(takesAt(plan, thing.id, t))) {
     const goals = [];
@@ -189,36 +201,32 @@ export function dress(object, own, shared, within = null) {
   for (const m of seen) {
     const solid = !m.transparent;
     m.userData.solid = solid;
+    const near = own.yMany && m.isMeshStandardMaterial; // the viewer's hands take light from it, see near-you.js
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens }, within);
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
+      Object.assign(shader.uniforms, own, { wind: shared.wind, cBare: shared.bare }, within);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 cSpot;').replace('#include <project_vertex>', '#include <project_vertex>\ncSpot = (modelMatrix * vec4(transformed, 1.)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
-        uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark;
-        uniform sampler2D cPlace;
-        uniform vec4 cCrop;
-        uniform float cFine;
-        varying vec4 cSeenAt;
-        varying float cHigh;
+        uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark, cTuft;
+        uniform vec2 cGround;
+        varying vec3 cSpot; // in the world
+        ${shader.fragmentShader.includes('sampler2D cBare') ? '' : 'uniform sampler2D cBare; // the place alone as it is seen right now, see blades.js'}
         vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
         vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
         float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
         float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        ${BLOWN}`)
+        ${GUSTS}${BLADES}${near ? NEAR : ''}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        float cHigh = cSpot.y;
+        vec3 cBlades = vec3(0., 1., 1.);
         if (cSink > 0. && cMirror <= 0.) {
-          vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
-          vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
-          cuv = blownUv(cuv, cCrop);
-          float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
-          float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
-          float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
-          float cline = mix(-1.25, 1.15, clamp((cHigh - cAbove) / cSink, 0., 1.));
-          gl_FragColor.a *= 1. - smoothstep(cline - .2, cline + .2, cblade) * step(cHigh - cAbove, cSink);
-          gl_FragColor.rgb *= mix(.4, 1., smoothstep(0., 1.1, (cHigh - cAbove) / cSink)); // little light gets down between the blades
+          cBlades = bladesAt(cBare, vec2(textureSize(cBare, 0)), cSpot, cHigh - cGround.x, cSink, cGround.y, cDark * exp(-max(0., cAbove - cGround.x) / .05));
+          if (cTuft > 0.) cBlades.x = 0.; // blades of its own grow around it, see tufts.js
+          gl_FragColor.rgb *= cBlades.z;
         }
+        ${near ? NEAR_MAIN : ''}
         gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
         if (cGrain > 0.) {
@@ -226,11 +234,12 @@ export function dress(object, own, shared, within = null) {
           float cb = sqrt(-2. * log(max(1e-5, cNoise(cq)))) * cos(6.2831853 * cNoise(cq + 17.31));
           gl_FragColor.rgb = cLight(cShown(gl_FragColor.rgb) + cb * cGrain / 255. * (1. - .5 * cBright(gl_FragColor.rgb)));
         }
+        if (cBlades.x > 0.) { float cs = 1. - cBlades.x * cBlades.y; gl_FragColor = vec4(gl_FragColor.rgb * (1. - cBlades.x) / max(1e-4, cs), gl_FragColor.a * cs); }
         if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
         ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
       if (within) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WITHIN}`).replace('#include <lights_fragment_maps>', WITHIN_MAIN);
     };
-    m.customProgramCacheKey = () => `${m.userData.kind ?? 'a figure in a scene'}${solid ? '' : ', one can see through'}${within ? ', in a car' : ''}`;
+    m.customProgramCacheKey = () => `${m.userData.kind ?? 'a figure in a scene'}${solid ? '' : ', one can see through'}${within ? ', in a car' : ''}${near ? ', close to the viewer' : ''}`;
     m.envMapIntensity = m.envMapIntensity ?? 1;
     m.needsUpdate = true;
   }
@@ -238,6 +247,7 @@ export function dress(object, own, shared, within = null) {
 // In a car the light only comes through its windows and its open door. How much of it there is in the air was worked out for a grid of points, see car.js,
 // and further out it is the light of the place again.
 const WITHIN = `
+  #define IN_A_CAR
   uniform mediump sampler3D cAirMap; // for each point of the grid the light on the six sides of a small cube, one after the other
   uniform vec3 cAirFrom, cAirTo, cAirSize, cSame; // cSame: how bright the car is, compared with how bright somebody is in this place
   uniform mat4 cIntoCar;
@@ -267,7 +277,7 @@ const WITHIN_MAIN = `
   }
   #endif
 `;
-export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
+export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark', 'cTuft'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cGround', { value: new THREE.Vector2() }], ['cAir', { value: new THREE.Vector3() }]]));
 
 export function figuresIn({ renderer, scene, shared }) {
   const here = new Map(); // thing id -> { figure, url, own, touch }
@@ -304,7 +314,7 @@ export function figuresIn({ renderer, scene, shared }) {
     const { load, alive } = await figures3d();
     const figure = await load(url);
     if (had) drop(thing.id);
-    const own = ownLight();
+    const own = { ...ownLight(), ...nearLight() };
     dress(figure.object, own, shared);
     root.add(figure.object);
     figure.object.visible = false;
@@ -316,6 +326,7 @@ export function figuresIn({ renderer, scene, shared }) {
     if (!x) return;
     x.figure.dispose();
     letGo(x.touch);
+    mow(id);
     here.delete(id);
   }
   function keepOnly(ids) { for (const id of [...here.keys()]) if (!ids.has(id)) drop(id); }
@@ -338,6 +349,25 @@ export function figuresIn({ renderer, scene, shared }) {
     car = { it: await makeCar({ dress: (object, its) => dress(object, its, shared), own, renderer, around, colour }), own };
     root.add(car.it.object);
   }
+
+  // The grass that grows around the foot of what stands in it, see tufts.js. wide, deep: of the foot, in metres. tall: how high the grass is there.
+  const tufts = new Map(); // thing id -> { key, mesh }
+  function tuftOf(id, { wide, deep, tall }) {
+    const key = [wide, deep, tall].map((v) => v.toFixed(3)).join();
+    const had = tufts.get(id);
+    if (had?.key === key) return had.mesh;
+    if (had) had.mesh.geometry.dispose();
+    const made = bladesAround({ wide, deep, tall, seed: 7 });
+    const geometry = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(made.index, 1));
+    for (const [name, size] of [['position', 3], ['root', 2], ['along', 3], ['tone', 3]]) geometry.setAttribute(name, new THREE.BufferAttribute(made[name], size));
+    const mesh = had?.mesh ?? new THREE.Mesh(geometry, new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: TUFT_VERTEX, fragmentShader: TUFT_FRAGMENT, uniforms: { here: shared.bare, wind: shared.wind, points: shared.points } }));
+    mesh.geometry = geometry;
+    mesh.frustumCulled = false;
+    if (!had) root.add(mesh);
+    tufts.set(id, { key, mesh });
+    return mesh;
+  }
+  function mow(id) { const x = tufts.get(id); if (!x) return; x.mesh.removeFromParent(); x.mesh.geometry.dispose(); x.mesh.material.dispose(); tufts.delete(id); }
 
   // The caps of tanks, see lids.js. ids: of the things that have one.
   let lids = null;
@@ -430,12 +460,13 @@ export function figuresIn({ renderer, scene, shared }) {
 
   // ---------- One moment ----------
   const stand = (thing, where, t, plan, eyes) => standing(here.get(thing.id).figure, thing, where, t, plan, eyes, here.get(thing.id));
-  // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene. self: { state, shines } of the viewer's own body.
+  // list: [{ thing, where, order, shines, ground, grows }], grows: where grass grows around its foot, { side, far, above, facing }, or null. light, view and sunAt (a direction): of the scene. self: { state, shines } of the viewer's own body.
   // caps: [{ id, frame, held, turned, shines, visible }], see lids.js.
   function place(list, t, { plan, sunAt, eyes, grain, seed, only, self, caps = [] }) {
     const shadows = only !== 'place' && only !== 'bare';
     const { light, view } = plan;
     for (const x of here.values()) { x.figure.object.visible = false; if (x.touch) x.touch.plate.visible = false; }
+    for (const { mesh } of tufts.values()) mesh.visible = false;
     receiver.visible = false;
     sun.intensity = 0;
     if (you) {
@@ -450,12 +481,14 @@ export function figuresIn({ renderer, scene, shared }) {
     const contrast = light.shadow ?? 0.5;
     const area = new THREE.Box3();
     let dark = 0;
-    for (const { thing, where, order, shines } of list) {
+    for (const { thing, where, order, shines, ground, grows } of list) {
       const x = here.get(thing.id);
       if (!x || where.seen < 0.5) continue;
       const { figure, own } = x;
       const { object } = figure;
       const s = stand(thing, where, t, plan, eyes);
+      object.updateMatrixWorld(true);
+      bringNear(own, you && self && !thing.look?.asIs ? you.body.near : null, new THREE.Vector3(0, figure.size.y / 2, 0).applyMatrix4(object.matrixWorld), (Math.hypot(figure.size.x, figure.size.y, figure.size.z) * s) / 2);
       object.visible = only !== 'you';
       object.traverse((o) => { if (o.isMesh) { o.renderOrder = 1000 + order; o.castShadow = thing.shadow !== false; } });
       const asIs = !!thing.look?.asIs;
@@ -465,7 +498,17 @@ export function figuresIn({ renderer, scene, shared }) {
       own.cGrain.value = asIs ? 0 : grain;
       own.cSeed.value = seed;
       own.cSink.value = thing.sink ?? 0;
-      through(x, own.cSink.value > 0);
+      own.cGround.value.set(...ground);
+      own.cTuft.value = grows ? 1 : 0;
+      through(x, own.cSink.value > 0 && !grows);
+      if (grows && only !== 'things') {
+        const mesh = tuftOf(thing.id, { wide: figure.size.x * s, deep: figure.size.z * s, tall: thing.sink });
+        mesh.position.set(grows.side, grows.above, -grows.far);
+        mesh.rotation.y = grows.facing * RAD;
+        mesh.visible = true;
+        mesh.renderOrder = only === 'cut' ? 1 : 900;
+        mesh.material.colorWrite = only !== 'cut';
+      }
       own.cAbove.value = where.above;
       own.cTall.value = where.tall;
       own.cDark.value = thing.shadow === false ? 0 : contrast;
@@ -484,10 +527,15 @@ export function figuresIn({ renderer, scene, shared }) {
       own.cSeed.value = seed;
       own.cTall.value = plan.you.tall;
       own.cDark.value = contrast;
+      body.light(sunAt, own.cAll.value);
       dark = Math.max(dark, contrast);
       const { walk: w } = self.state;
       area.expandByPoint(new THREE.Vector3(w.x - 0.75, 0, w.z - 0.95));
       area.expandByPoint(new THREE.Vector3(w.x + 0.75, plan.you.tall, w.z + 0.75));
+      // A shoe that stands in the grass has the blades in front of it as well, see in-the-grass.js. For that the place is wanted by itself.
+      const seen = (foot) => { const p = new THREE.Vector4(foot.x, 0, foot.z, 1).applyMatrix4(shared.now); return p.w > 0 && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1.4 * p.w; };
+      you.grass = only !== 'cut' && shadows && shared.wind.value.x > 0 && [w.right, w.left].some((foot) => foot.up < 0.05 && seen(foot));
+      body.grass.show(you.grass ? 1 : 0);
       // Right below each shoe it is dark. The ground around is far lighter, so each one is looked at from close by.
       if (shadows && only !== 'cut') for (const [i, side] of ['right', 'left'].entries()) {
         const foot = w[side];
@@ -630,5 +678,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, wear, park, drive, closed, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0) + (lids ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, park, drive, closed, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0) + (lids ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, get inGrass() { return !!you?.grass && you.body.object.visible; }, of: (id) => here.get(id)?.figure ?? null, stand, facing: (thing, t) => short(facingAt(thing, t)) };
 }

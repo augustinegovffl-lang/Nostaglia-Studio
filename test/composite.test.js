@@ -462,6 +462,9 @@ test('the finished video, and going back to an earlier one', { skip: BROWSER ? f
   assert.ok(await loud(at('media', last.file), 0.2, 0.8) > -45, 'the rain is heard in the clip');
   const film_ = at('exports', heard.exports[0].file);
   assert.ok(await loud(film_, 0.55, 0.85) > await loud(film_, 0.05, 0.4) + 6, 'and the voice in the video, half a second into it');
+  // The app knows when something is said in it, and only that has to be as loud as in other videos.
+  assert.deepEqual(heard.exports[0].spoken, [[0.5, 0.9]]);
+  assert.deepEqual(heard.exports[0].seen.problems.filter((p) => p.what === 'loud'), []);
   assert.ok(heard.shots[scene].voice.url.endsWith('.wav') && heard.shots[scene].recording);
 });
 

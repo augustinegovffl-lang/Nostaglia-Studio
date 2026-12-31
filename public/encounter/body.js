@@ -167,9 +167,9 @@ export function between(from, to, a, b, pole) {
 
 // ---------- A shoe ----------
 // Canvas shoe with a rubber sole and a rubber toe. The middle is under the ankle, on the ground; the toe points along -z.
-const HEEL = 0.075; // from the ankle back
-const TOE = 0.205; // from the ankle to the front
-const BALL = 0.115; // where the foot bends
+export const HEEL = 0.075; // from the ankle back
+export const TOE = 0.205; // from the ankle to the front
+export const BALL = 0.115; // where the foot bends
 function shoe(right, { canvas = '#2c3444', rubber = '#e6dccb', lace = '#efe8da' } = {}) {
   const long = HEEL + TOE;
   const side = right ? 1 : -1;
@@ -275,34 +275,35 @@ function shoe(right, { canvas = '#2c3444', rubber = '#e6dccb', lace = '#efe8da' 
   group.add(...bones, ...meshes);
   const skeleton = new THREE.Skeleton(bones, [new THREE.Matrix4(), new THREE.Matrix4().makeTranslation(0, 0, BALL)]);
   for (const m of meshes) m.bind(skeleton, new THREE.Matrix4());
-  return {
-    object: group,
-    // foot: from walk.js. ground(x, z): how high the land is. Gives the place of the ankle.
-    set(foot, ground) {
-      const turn = new THREE.Matrix4().makeRotationY(-foot.turn);
-      const front = V(0, 0, -1).applyMatrix4(turn);
-      const here = V(foot.x, 0, foot.z);
-      const pitch = foot.pitch;
-      const tip = new THREE.Matrix4();
-      const low = ground(foot.x, foot.z) + foot.up;
-      const lean = Math.atan2(ground(foot.x + front.x * 0.1, foot.z + front.z * 0.1) - ground(foot.x - front.x * 0.1, foot.z - front.z * 0.1), 0.2);
-      let toe = 0;
-      if (foot.down && pitch > 0) {
-        // The heel is up and the ball stays on the ground.
-        tip.makeTranslation(0, 0, -BALL).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, 0, BALL));
-        toe = pitch;
-      } else if (pitch < 0) tip.makeTranslation(0, 0, HEEL * 0.8).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -HEEL * 0.8));
-      else {
-        tip.makeTranslation(0, 0.09, 0).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, -0.09, 0));
-        toe = pitch * 0.35;
-      }
-      const world = new THREE.Matrix4().makeTranslation(here.x, low, here.z).multiply(turn);
-      if (foot.down) world.multiply(new THREE.Matrix4().makeRotationX(lean));
-      world.multiply(tip);
-      bones[0].matrix.copy(world);
-      bones[1].matrix.copy(world).multiply(new THREE.Matrix4().makeTranslation(0, 0, -BALL)).multiply(new THREE.Matrix4().makeRotationX(toe));
-      return { ankle: V(0, 0.092, 0).applyMatrix4(world), front: V(0, 0.15, -1).transformDirection(world) };
-    },
+  return { object: group, set: footing(bones) };
+}
+// How a shoe stands on the ground, rolls over its heel and its ball, and bends there. bones: of the shoe and of its toe.
+export function footing(bones) {
+  // foot: from walk.js. ground(x, z): how high the land is. Gives the place of the ankle.
+  return (foot, ground) => {
+    const turn = new THREE.Matrix4().makeRotationY(-foot.turn);
+    const front = V(0, 0, -1).applyMatrix4(turn);
+    const here = V(foot.x, 0, foot.z);
+    const pitch = foot.pitch;
+    const tip = new THREE.Matrix4();
+    const low = ground(foot.x, foot.z) + foot.up;
+    const lean = Math.atan2(ground(foot.x + front.x * 0.1, foot.z + front.z * 0.1) - ground(foot.x - front.x * 0.1, foot.z - front.z * 0.1), 0.2);
+    let toe = 0;
+    if (foot.down && pitch > 0) {
+      // The heel is up and the ball stays on the ground.
+      tip.makeTranslation(0, 0, -BALL).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, 0, BALL));
+      toe = pitch;
+    } else if (pitch < 0) tip.makeTranslation(0, 0, HEEL * 0.8).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -HEEL * 0.8));
+    else {
+      tip.makeTranslation(0, 0.09, 0).multiply(new THREE.Matrix4().makeRotationX(-pitch)).multiply(new THREE.Matrix4().makeTranslation(0, -0.09, 0));
+      toe = pitch * 0.35;
+    }
+    const world = new THREE.Matrix4().makeTranslation(here.x, low, here.z).multiply(turn);
+    if (foot.down) world.multiply(new THREE.Matrix4().makeRotationX(lean));
+    world.multiply(tip);
+    bones[0].matrix.copy(world);
+    bones[1].matrix.copy(world).multiply(new THREE.Matrix4().makeTranslation(0, 0, -BALL)).multiply(new THREE.Matrix4().makeRotationX(toe));
+    return { ankle: V(0, 0.092, 0).applyMatrix4(world), front: V(0, 0.15, -1).transformDirection(world) };
   };
 }
 
@@ -316,7 +317,8 @@ const FIST = [-0.034, -0.083, -0.002]; // the middle of what a closed right hand
 
 export class Viewer {
   // plain: without the drawn seams, for cloth out of a picture, which has its own.
-  constructor(scene, { sleeve = '#4d4f38', jeans = '#46587a', shoes, tone, tall = BODY.tall, brisk = 0.5, plain = false } = {}) {
+  // own: arms, legs, shoes and the front of the jacket that somebody else made, each as they are here.
+  constructor(scene, { sleeve = '#4d4f38', jeans = '#46587a', shoes, tone, tall = BODY.tall, brisk = 0.5, plain = false, own = {} } = {}) {
     this.size = tall / BODY.tall;
     this.brisk = brisk;
     this.object = new THREE.Group();
@@ -337,7 +339,7 @@ export class Viewer {
         folds: (u) => (u > 0.94 ? 0.0008 : 0.0035 + 0.007 * around(u, 0.53, 0.12) + 0.006 * around(u, 0.86, 0.09)),
         seam: plain ? null : (u, a) => (Math.abs(u - 0.944) < 0.004 || Math.abs(u - 0.992) < 0.003 ? 0.62 : Math.abs(a - 4.2) < 0.05 ? 0.8 : 1),
       });
-    this.arms = { right: arm(3), left: arm(8) };
+    this.arms = own.arms ?? { right: arm(3), left: arm(8) };
     const leg = (seed) =>
       limb({
         upper: THIGH,
@@ -354,9 +356,9 @@ export class Viewer {
         // worn lighter over the thigh and the knee, a darker seam down the side
         seam: plain ? null : (u, a) => (1 + 0.42 * Math.max(0, Math.sin(a + Math.PI)) * (around(u, 0.3, 0.17) * 0.8 + around(u, 0.54, 0.07))) * (Math.abs(((a + 0.05) % Math.PI) - 0.05) < 0.045 ? 0.7 : 1),
       });
-    this.legs = { right: leg(5), left: leg(11) };
-    this.shoes = { right: shoe(true, shoes), left: shoe(false, shoes) };
-    this.trunk = this.jacket(sleeve);
+    this.legs = own.legs ?? { right: leg(5), left: leg(11) };
+    this.shoes = own.shoes ?? { right: shoe(true, shoes), left: shoe(false, shoes) };
+    this.trunk = own.trunk ?? this.jacket(sleeve);
     for (const side of ['right', 'left']) this.object.add(this.arms[side].object, this.hands[side].object, this.legs[side].object, this.shoes[side].object);
     this.object.add(this.trunk);
     this.eye = V();
@@ -410,8 +412,9 @@ export class Viewer {
   // walk: from planWalk().at(t). look: { yaw, pitch }. hands: what each hand does besides swinging, { right: { pose, at, turn, much } }.
   // fist: true when `at` is not the wrist but the middle of the closed hand. holds: how far a hand is closed around something that hangs
   // from it, and heavy: how much that pulls, { right: 0 to 1 }. shows: how much a hanging arm is held to the front, as when somebody looks at what they carry.
+  // aside: how far a hanging hand has to be from the middle of the body, in metres, so that what it holds hangs beside the leg and not in it.
   // crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
-  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, crouch = 0, lean = 0 }) {
+  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, aside = {}, crouch = 0, lean = 0 }) {
     const s = this.size;
     const cos = Math.cos(walk.turn);
     const sin = Math.sin(walk.turn);
@@ -443,11 +446,14 @@ export class Viewer {
       const forth = shows[name] ?? 0;
       const up = (3 + brisk * 6 + 20 * forth + swing * (25 - 17 * pull) + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
       const bend = (20 + brisk * 34 + 21 * Math.max(-0.7, swing + 0.25) + walk.still * 3 * drift(t * 0.5, out * 4)) * RAD * (1 - 0.72 * pull);
-      const apart = (7 + 2 * brisk - 2 * swing + 5 * pull + 5 * forth) * RAD;
+      const hangs = (7 + 2 * brisk - 2 * swing + 5 * pull + 5 * forth) * RAD;
+      // For something wide the whole arm goes further out, from the shoulder on.
+      const wider = Math.asin(clamp(((aside[name] ?? 0) / s - 0.148 - UPPER * Math.sin(hangs)) / (UPPER + FORE - FIST[1]), 0, 0.5));
+      const apart = hangs + wider;
       const from = V(out * 0.183 * s, (BODY.shoulder - 0.022 * pull) * s, 0.006).applyMatrix4(body);
       const turned = (v) => v.transformDirection(body);
       const upper = turned(V(out * Math.sin(apart), -Math.cos(up) * Math.cos(apart), -Math.sin(up)));
-      const inward = out * (0.03 - 0.3 * Math.sin(bend));
+      const inward = out * (0.03 - 0.3 * Math.sin(bend) + Math.sin(wider));
       const fore = turned(V(inward, -Math.cos(up + bend), -Math.sin(up + bend)));
       let joint = from.clone().addScaledVector(upper, UPPER * s);
       let end = joint.clone().addScaledVector(fore, FORE * s);

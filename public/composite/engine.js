@@ -12,17 +12,20 @@ import { levelAt } from './along.js';
 import { driveOf, dustOf, shownFrom } from './drive.js';
 import { dustIn } from './dust.js';
 import { FRONTS, frontsOf, MOST_FRONTS, placeFronts } from './fronts.js';
-import { figuresIn } from './figures.js';
+import { figuresIn, putThere } from './figures.js';
 import { Frames } from './frames.js';
 import { jointsWithin } from './joints.js';
 import { layersIn, towards } from './towards.js';
 import { drawAboard, pointsAboard } from './aboard.js';
 import { leftOut } from './behind.js';
-import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
-import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { BRIGHTER, duskOf, usedTo } from './dark.js';
+import { BLADES } from './blades.js';
+import { drawnIn, enlarged } from './crisp.js';
+import { brighter, grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
+import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom, widthOf } from './moves.js';
+import { behindDoor, BRIGHTER, duskOf, usedTo } from './dark.js';
 import { momentsOf } from './moments.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
+import { judgedAt, stepOf } from './steady.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
 import { pointsIn } from './shrink.js';
@@ -132,13 +135,17 @@ const CARD_VERTEX = `
   }
 `;
 const WHEELS = 4;
+const LARGER = [1.05, 1.5]; // so many points of the screen for one point of a file: from here on its sharp copy is seen, and from there on only that
 const CARD_FRAGMENT = `
   precision highp float;
   ${COLOUR}${PLACE}
   uniform sampler2D map; // with its transparency multiplied in, as the browser unpacks it
+  uniform sampler2D fineMap; // the same with sharp edges, for when it is seen enlarged, see layFiner
+  uniform float finer; // how many of its points there are for one point of the file it comes from, and 0 without such a copy
   uniform vec2 points, size, pivot; // how many points it has
   uniform vec3 all, fromGround, fromSky, air, sun;
   uniform float shape, wrap, haze, seen, sink, grain, seed, tall, soft, dark, blur, mirror, flip, above, deep, keep, fine; // fine: how much of the background is behind one point of the picture
+  uniform vec2 ground; // how high it is below it, and 1 where only grass can be in front of it, see groundOf
   uniform vec4 wheel[${WHEELS}]; // where in the picture, how large, and how far it has turned
   uniform vec4 shoe[2]; // for somebody whose legs move: metres beside the spot and before it, above the ground, and how long half of it is
   uniform vec2 ahead; // where they point
@@ -188,7 +195,7 @@ const CARD_FRAGMENT = `
     vec3 c = bareSize.z < 1. ? toLight(textureLod(place, uv, lod).rgb) : vec3(0.);
     return bareSize.z > 0. ? mix(c, textureLod(bare, gl_FragCoord.xy / bareSize.xy, max(0., now + log2(bareSize.y / 1920.))).rgb, bareSize.z) : c;
   }
-  ${BLOWN}
+  ${BLOWN}${BLADES}
   ${EYES}
   // Whoever sits in it, seen on a picture that is turned around the middle of their face. What of the vehicle is in front of them stays in front of them.
   // usual: the picture at its point is, where nobody is turned. y: how far down in it that is. Gives it with them, and where they are seen, is and foot are
@@ -206,8 +213,9 @@ const CARD_FRAGMENT = `
     vec4 both = seat.y > 0. ? who + ride * (1. - who.a) : ride + who * (1. - ride.a);
     vec2 wide_ = here.xy * vec2(points.x / points.y, 1.);
     float foot_ = max(length(dFdx(wide_)), length(dFdy(wide_)));
-    // Where they neither are now nor in the picture, it stays the picture itself, point by point.
-    float turned_ = seat.z * step(.004, max(who.a, texture2D(whoMap, was, lod).a * within(was) * above_));
+    // Where they neither are now nor in the picture, it stays the picture itself, point by point. Their edge is a little wider in the picture than in their own
+    // file, so a smaller copy of that is read, or a thin line would stay behind where they were.
+    float turned_ = seat.z * step(.004, max(who.a, texture2D(whoMap, was, lod + 2.5).a * above_));
     if (who.a * (seat.y > 0. ? 1. : 1. - ride.a) > .5 * both.a) { is = here.xy; foot = foot_; }
     return mix(usual, both, turned_);
   }
@@ -257,6 +265,7 @@ const CARD_FRAGMENT = `
       gl_FragColor = vec4(0., 0., 0., a);
       return;
     }
+    vec3 blades = vec3(0., 1., 1.); // the grass in front of it, see blades.js
     vec2 uv = at, form = at;
     vec2 here_ = at * vec2(points.x / points.y, 1.);
     float foot = max(length(dFdx(here_)), length(dFdy(here_)));
@@ -297,6 +306,7 @@ const CARD_FRAGMENT = `
         if (length(d) < wheel[i].z) { float c = cos(wheel[i].w), s = sin(wheel[i].w); own = wheel[i].xy + mat2(c, -s, s, c) * d * points.y / points; }
       }
       vec4 whole = lod > .01 ? texture2D(map, own, lod) : texture2D(map, own);
+      if (finer > 0.) whole = mix(whole, texture2D(fineMap, own, lod), smoothstep(${LARGER[0].toFixed(2)}, ${LARGER[1].toFixed(2)}, finer * exp2(-lod) / max(1e-6, points.y * min(length(dFdx(here_)), length(dFdy(here_))))));
       if (roomy > 0.) whole *= within(at);
       vec2 is = own;
       float foot_ = foot;
@@ -332,22 +342,15 @@ const CARD_FRAGMENT = `
       float inner = 1. - smoothstep(.35, 1., edgeAt(form, max(0., log2(.012 * tall * points.y / size.y))));
       c = mix(c, behind, clamp(wrap * inner * smoothstep(.02, .5, bright(behind)), 0., .7));
       c = mix(c, air, haze);
-      // Grass and stones of the background stand in front of the feet: right above the ground almost everything, further up only what is
-      // brighter than what is around it.
       if (sink > 0.) {
-        back = blownUv(back, crop);
-        float here = bright(placeAt(back, fine, 0.));
-        float usual = bright(placeAt(back, fine + 4., 4.));
-        float blade = clamp((here - usual) / (usual * .8 + .003), -1., 1.);
-        float line = mix(-1.25, 1.15, clamp((high - above) / sink, 0., 1.));
-        a *= 1. - smoothstep(line - .2, line + .2, blade) * step(high - above, sink);
-        c *= mix(.4, 1., smoothstep(0., 1.1, (high - above) / sink)); // little light gets down between the blades
+        blades = bladesAt(bare, bareSize.xy, point, high - ground.x, sink, ground.y, dark * exp(-max(0., above - ground.x) / .05));
+        c *= blades.z;
       }
       if (grain > 0.) c = toLight(toShown(c) + bell(gl_FragCoord.xy + seed * 7.13) * grain / 255. * (1. - .5 * bright(c)));
     }
     if (use == ${MIRROR}) a *= mirror * mix(1., .25, clamp(high / tall, 0., 1.));
     a *= seen * freeAt(point);
-    gl_FragColor = vec4(c * a, a);
+    gl_FragColor = vec4(c * a * (1. - blades.x), a * (1. - blades.x * blades.y)); // what is left of the place where they are gets only as dark as it is there
   }
 `;
 const SCREEN = 'varying vec2 uv_; void main() { uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -382,13 +385,15 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
+  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
 const meanOf = (data, from) => { const sum = [0, 0, 0]; for (let i = from * 3; i < data.length; i += 1) sum[i % 3] += data[i]; return sum; };
 // How strong the wind is. In front of a film the grass already moves by itself.
 const windOf = ({ background }) => (background.kind === 'picture' ? background.wind ?? 0 : 0);
+// Whether anybody wants to know where in the picture of the place there is grass: the wind, and whoever stands in it.
+const asksForGrass = ({ background, things }) => background.kind === 'picture' && (background.wind > 0 || things.some((x) => x.sink > 0));
 // A copy of a picture that is large enough to tell grass from earth.
 function littleOf(picture) {
   const w = Math.min(LEAVES, picture.width);
@@ -485,8 +490,10 @@ export async function createComposition(canvas, { width, height, clear = false }
   const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() }, windLens: { value: V4() } };
 
   // The place itself, wherever one looks: see surroundings.js.
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
+  const behind = { value: nothing }; // the way around for the viewer's own car, see park below
+  const [later, ONE] = [new THREE.Matrix4(), V3(1, 1, 1)];
   let nearer = { key: '[]', stack: null, squares: [] }; // the same place from other spots, see nearer.js and above.js
   // For what drives: what stands in front of it, see fronts.js, and the place alone as it is seen right now.
   const passing = {
@@ -495,8 +502,10 @@ export async function createComposition(canvas, { width, height, clear = false }
   };
   passing.none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   passing.fronts.value = passing.none;
+  Object.assign(shared, { bare: passing.bare, now: new THREE.Matrix4(), points: { value: height } }); // now: from the world onto the screen, as it is seen right now
   let masks = { key: '[]', stack: null };
-  let bare = null; // the picture for the last of them, once something drives
+  let bare = null; // the picture for the last of them, once something drives or stands in the grass
+  let inGrass = false; // whether something does that right now
   const dust = new Map(); // of everybody who drives
   const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR, wind: own.wind }); // what stands at the place, see stands.js
   const flat = new THREE.PlaneGeometry(1, 1);
@@ -523,7 +532,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       if (a < .002) { gl_FragColor = vec4(0.); return; }
       gl_FragColor = vec4(toShown(clamp((t - (1. - a) * y) / a, 0., 1.)) * a, a);
     }`, { whole: { value: null }, without: { value: null }, there: { value: null }, used: { value: 0 } });
-  const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = textureLod(from, uv_, 0.); }', { from: { value: null } });
+  const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = vec4(textureLod(from, uv_, 0.).rgb, 1.); }', { from: { value: null } });
   // What wet ground mirrors lies on the ground, so whoever stands in front of it hides it.
   const puddle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
     uniforms: { from: { value: null }, size: { value: V2(width, height) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -627,7 +636,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // somebody has changed the background or where its horizon is.
   function lookAround() {
     const { view } = plan;
-    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, windOf(plan) > 0, nearer.key]);
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, asksForGrass(plan), nearer.key, plan.background.edges?.left]);
     if (key === around.key) return;
     around.key = key;
     for (const t of around.laid) t.dispose();
@@ -643,7 +652,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const lower = () => (k === 1 ? { data: rows(top, h - top), width: w, height: h - top } : smaller((y, many) => rows(top + y, many), w, h - top, Math.round(w * k), Math.max(2, Math.round((h - top) * k))));
     const near = plan.background.kind === 'colour' ? null : { ...lower(), x: 0, y: top * k, whole: [w * k, h * k] };
     const both = [true, false].every((grass) => nearer.squares.some((s) => s?.grass === grass));
-    const { tones, ground, share, colours, pieces: cut, patches, way, lines, calm } = surroundings(small, near, at, both);
+    const { tones, ground, share, colours, pieces: cut, patches, way, plain, lines, calm } = surroundings(small, near, at, both, plan.background.edges?.left);
     // Grass and earth from above, where somebody has painted them, instead of what lies at the lower edge of the picture.
     const pieces = cut.map((p, k) => squareFor(colours?.[k] ?? meanOf(ground.data, ground.line * ground.width), nearer.squares) ?? p);
     own.above.value = pieces.some((p) => p && nearer.squares.includes(p)) ? 1 : 0;
@@ -658,16 +667,17 @@ export async function createComposition(canvas, { width, height, clear = false }
     own.patches.value = patches;
     own.reach.value = at.reach;
     own.grains.value.set(...[0, 1].map((i) => pieces[i]?.grains ?? 0));
-    own.way.value = Object.assign(new THREE.DataTexture(way, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true });
+    [own.way.value, behind.value] = [way, plain].map((list) => list && Object.assign(new THREE.DataTexture(list, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }));
+    behind.value ??= own.way.value;
     own.lines.value = half(lines.flat(), lines.length, 1);
     own.calm.value = half(calm.data, calm.width, calm.height);
     const [a, b] = pieces.map((p) => p && half(p.data, p.points, p.points, null, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }));
     own.pieceA.value = a ?? nothing;
     own.pieceB.value = b ?? nothing;
-    around.laid = [own.tone.value, own.soil.value, own.way.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
+    around.laid = [own.tone.value, own.soil.value, own.way.value, plain && behind.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
     own.lens.value.set(at.wide, at.tall, at.horizon, at.eye);
-    // What the wind moves in it, as long as there is a wind.
-    const leaves = windOf(plan) ? leavesIn(picture, at.crop[1] + at.horizon * at.crop[3]) : null;
+    // What the wind moves in it, and what can be in front of somebody's feet.
+    const leaves = asksForGrass(plan) ? leavesIn(picture, at.crop[1] + at.horizon * at.crop[3]) : null;
     own.leaf.value = leaves ? Object.assign(new THREE.DataTexture(leaves.data, leaves.width, leaves.height, THREE.RedFormat, THREE.UnsignedByteType), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, unpackAlignment: 1, needsUpdate: true }) : nothing;
     if (leaves) around.laid.push(own.leaf.value);
     own.edge.value.set(at.left, at.right, at.top, at.bottom);
@@ -743,12 +753,13 @@ export async function createComposition(canvas, { width, height, clear = false }
   // The eyes that somebody has marked in it, cut into their pieces.
   function layEyes(had, asset) {
     if (!had.image) return;
-    const key = JSON.stringify(asset.eyes ?? []);
+    // Of its sharp copy, when there is one that is larger than the picture.
+    const image = had.finer?.image?.width > had.image.width ? had.finer.image : had.image;
+    const key = JSON.stringify([asset.eyes ?? [], image.width]);
     if (had.eyes?.key === key) return;
     had.eyes?.texture?.dispose();
     had.eyes = { key, list: asset.eyes?.length ? eyesWithin(asset.eyes, had.cut, had.whole) : [] };
     if (!had.eyes.list.length) return;
-    const { image } = had;
     const pieces = piecesOf(image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height), had.eyes.list);
     Object.assign(had.eyes, { size: pieces.size, pieces: pieces.eyes, texture: eyeTexture(pieces) });
   }
@@ -767,7 +778,7 @@ export async function createComposition(canvas, { width, height, clear = false }
         picture?.close?.();
         return image;
       }));
-      if (who && ride && areBoth(had, asset.joined, who, ride)) Object.assign(had.aboard, { maps: [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 })), alone: eachAlone(had, asset.joined, who, ride) });
+      if (who && ride && areBoth(had, asset.joined, who, ride)) Object.assign(had.aboard, { files: [who, ride], maps: [who, ride].map((image) => textureOf(image, { premultiply: true, sharp: 4 })), alone: eachAlone(had, asset.joined, who, ride) });
     }
     if (!had.aboard?.maps) return;
     // From the whole picture to the part of it that is drawn.
@@ -810,14 +821,94 @@ export async function createComposition(canvas, { width, height, clear = false }
     return unlike(p.data, q.data, p.width, p.height) < 0.002;
   }
   function forgetAboard(had) { for (const map of [...(had?.aboard?.maps ?? []), had?.aboard?.behind]) map?.dispose(); if (had) had.aboard = null; }
+  // What is drawn, and gets so close in this scene that its file is shown enlarged, has a copy with sharp edges for that, see crisp.js. From further away
+  // everything is read from the file itself, point by point as before.
+  function layFiner() {
+    for (const id of new Set(plan.things.map((x) => x.asset))) {
+      const [asset, had] = [plan.assets[id], loaded.get(id)];
+      if (!had?.image || had.parts) continue;
+      // Somebody was put into the picture of a vehicle, and it got as many points as their own file asked for. So the two files are made sharp, and not the picture.
+      const [who, ride] = had.aboard?.files ?? [];
+      const all = ride && pointsAboard(asset.joined, ride, who);
+      const high = ride && had.whole[1] / (all.frame[3] - all.frame[1]); // points of the picture for one height of the vehicle's file
+      const grain = ride ? high / ride.height : 1;
+      const times = Math.max(...plan.things.filter((x) => x.asset === id).map(closest));
+      const k = largerBy(times * grain);
+      const key = had.aboard?.key ?? '';
+      if (had.finer?.key === key && had.finer.k >= k) continue;
+      had.finer?.texture?.dispose();
+      had.finer = { key, k };
+      if (!k) continue;
+      if (!ride) had.finer.image = largerOf(had.image, k);
+      else {
+        const large = [largerOf(who, largerBy((times * high * asset.joined.size) / who.height)), largerOf(ride, k)];
+        if (large.some(Boolean)) had.finer.image = togetherOf(had, asset.joined, large[1] ?? ride, large[0] ?? who, all.frame, k / grain);
+        had.aboard.maps = had.aboard.maps.map((map, i) => { if (!large[i]) return map; map.dispose(); return bothIn(had.aboard.files[i], large[i]); });
+      }
+      if (!had.finer.image) continue;
+      Object.assign(had.finer, { grain, texture: textureOf(had.finer.image, { premultiply: true, sharp: 4 }) });
+      layEyes(had, asset);
+    }
+  }
+  // How many points of the screen one point of the picture of a thing covers at most in this scene.
+  function closest(thing) {
+    let most_ = 0;
+    for (let t = 0; t < plan.seconds + 0.2; t += 0.2) {
+      const now = Math.min(t, plan.seconds);
+      const [where, e] = [whereOf(plan, thing, now), eyesOf(plan, now)];
+      const { size: [w, h], metre } = sizeOf(thing, where);
+      const near = Math.hypot(Math.max(0, Math.abs(where.side - e.x) - w / 2), Math.max(0, plan.view.eye + e.y - (where.above ?? 0) - h), where.far - e.z);
+      most_ = Math.max(most_, (metre * focal(plan.view) * height) / Math.max(0.2, near));
+    }
+    return most_;
+  }
+  const largerBy = (times) => (times <= LARGER[0] ? 0 : times <= 2 ? 2 : 4);
+  // The sharp copy with up to k times as many points to each side, or null: for a photograph, and for what has so many points that it doesn't need one.
+  function largerOf(image, k) {
+    const by = [4, 2].find((n) => n <= k && n * Math.max(image.width, image.height) <= Math.min(4096, most));
+    if (!by) return null;
+    const seen = image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height);
+    const sure = drawnIn(seen);
+    if (!sure) return null;
+    const { data, width: w, height: h } = enlarged(seen, by, sure);
+    const canvas = canvasOf(w, h);
+    canvas.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
+    return canvas;
+  }
+  // Both files as the part of the whole picture that is drawn, with up to so many times as many points as it has.
+  function togetherOf({ image, cut: [x, y, w, h], whole: [W, H] }, joined, vehicle, rider, [left, top, right, bottom], times) {
+    const by = Math.max(1, Math.min(times, Math.min(4096, most) / Math.max(image.width, image.height)));
+    const pen = canvasOf(image.width * by, image.height * by).getContext('2d', { willReadFrequently: true });
+    drawAboard(pen, { vehicle, rider }, joined, { k: (pen.canvas.width * W) / (w * (right - left)), frame: [left + ((right - left) * x) / W, top + ((bottom - top) * y) / H] });
+    return pen.canvas;
+  }
+  // A file and its sharp copy in one: as long as it isn't seen enlarged, the graphics chip reads the file itself, as before.
+  function bothIn(image, large) {
+    const texture = textureOf(large, { premultiply: true, sharp: 4 });
+    renderer.initTexture(texture);
+    const [gl, state, level] = [renderer.getContext(), renderer.state, Math.log2(large.width / image.width)];
+    state.activeTexture(gl.TEXTURE0);
+    state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(texture).__webglTexture);
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, level);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+    state.unbindTexture();
+    return texture;
+  }
   // Its wheels and the rest of it by themselves, for when it drives away on its springs, see wheels.js.
   function layWheels(had, asset) {
     if (!had?.image || !asset.wheels?.length) return;
     const wheels = asset.wheels.slice(0, WHEELS);
-    const key = JSON.stringify(wheels);
+    const key = JSON.stringify([wheels, had.finer?.k]);
     if (had.apart?.key === key) return;
     forgetWheels(had);
-    const { image, cut, whole: [W, H] } = had;
+    const { cut, whole: [W, H] } = had;
+    const image = had.finer?.image ?? had.image;
     const seen = image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height);
     const { sheet, body, cover, list } = wheelsApart(seen, wheels.map((w) => ({ x: (w.x * W - cut[0]) / cut[2], y: (w.y * H - cut[1]) / cut[3], r: (w.r * H) / cut[3] })));
     const lay_ = ({ data, width: w, height: h }) => Object.assign(new THREE.DataTexture(new Uint8Array(data.buffer), w, h, THREE.RGBAFormat, THREE.UnsignedByteType), { colorSpace: THREE.NoColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4, needsUpdate: true });
@@ -843,6 +934,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   function drop(had) {
     had?.texture?.dispose();
+    had?.finer?.texture?.dispose();
     had?.eyes?.texture?.dispose();
     had?.parts?.cut.dispose();
     forgetWheels(had);
@@ -852,8 +944,8 @@ export async function createComposition(canvas, { width, height, clear = false }
   function cardOf(thing) {
     if (cards.has(thing.id)) return cards.get(thing.id);
     const own = {
-      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() }, roomy: { value: 0 },
-      all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
+      map: { value: null }, fineMap: { value: null }, finer: { value: 0 }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() }, roomy: { value: 0 },
+      all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, ground: { value: V2() }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
       wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, lid: { value: V4(0, 0, 0, 0) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) },
       wheelMap: { value: null }, bodyMap: { value: null }, coverMap: { value: null }, wheelSheet: { value: V3(1, 1, 0) }, wheelEdge: { value: Array.from({ length: WHEELS }, () => V2(0, 1)) }, apart: { value: 0 }, springs: { value: V3(0, 1, 0) },
       whoMap: { value: null }, rideMap: { value: null }, behindMap: { value: null }, whoAt: { value: [V3(), V3()] }, rideAt: { value: [V3(), V3()] }, seat: { value: V3() }, faceAt: { value: V2() }, faceSpot: { value: V3() }, faceRight: { value: V3(1, 0, 0) }, faceUp: { value: V3(0, 1, 0) },
@@ -925,7 +1017,6 @@ export async function createComposition(canvas, { width, height, clear = false }
     await stands.lay(next.background.stands ?? []);
     const used = new Set(next.things.map((t) => t.asset));
     for (const id of used) await loadAsset(next.assets[id]);
-    for (const t of next.things) if (t.drive) layWheels(loaded.get(t.asset), next.assets[t.asset]);
     for (const [id, had] of loaded) if (!used.has(id)) { drop(had); loaded.delete(id); }
     for (const id of [...cards.keys()]) if (!next.things.some((t) => t.id === id)) dropCard(id);
     await layPieces(next.front ?? []);
@@ -942,9 +1033,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     const closed = next.things.filter((t) => t.cap && !loaded.get(t.asset)?.model); // what has a cap on its tank
     if (isYou(next) || inCar || closed.length) figures ??= figuresIn({ renderer, scene, shared });
     figures?.closed(new Set(closed.map((t) => t.id)));
-    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has: who has approved the first moment
-    // of a film gets it as it was, and nobody sits in the car later on.
-    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, many: { value: 0 } }, colour: COLOUR });
+    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has, and as it goes on by itself beyond its
+    // edges: who has approved the first moment of a film gets it as it was, and nobody sits in the car later on.
+    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, way: behind, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
       if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
     } else figures?.wear(null);
@@ -953,6 +1044,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (one.samples !== fine) { one.dispose(); one = target(fine); }
     plan = next;
     placeNearer(plan);
+    layFiner();
+    for (const t of plan.things) if (t.drive) layWheels(loaded.get(t.asset), plan.assets[t.asset]);
   }
   // A plan in which only numbers have changed.
   function set(next) {
@@ -1073,17 +1166,23 @@ export async function createComposition(canvas, { width, height, clear = false }
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     }
+    shared.now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
+    shared.points.value = height;
     around.mesh.visible = only !== 'things' && only !== 'cut';
     const files = only !== 'place' && only !== 'you'; // whether the own files are seen
     // What drives along a road right now. It can be seen from anywhere, so what is behind it is taken from the place as it is seen in this moment.
     const driving = new Map(plan.things.filter((x) => x.drive && loaded.has(x.asset)).map((x) => [x.id, driveOf(x.drive)]).filter(([, d]) => t >= d.begins));
     passing.bareSize.value.set(width, height, Math.max(0, ...[...driving.values()].map((d) => ease((t - d.begins) / 0.6))));
+    // The same picture of the place alone says which blades of grass are in front of whoever stands in it.
+    inGrass = plan.things.some((x) => x.sink > 0 && loaded.has(x.asset) && ((files && standsInGrass(x, whereNow(x, t), t)) || (only !== 'place' && only !== 'things' && isSeen(growsAt(x, whereNow(x, t), t), 0.6))));
     const car = figures?.car ? carAt(plan, t) : null;
     if (car) lookAround(); // its mirror shows what is behind the viewer
-    if (!shared.screen.value.x && (around.mesh.visible || driving.size)) {
+    if (inGrass && plan.background.kind === 'picture') lookAround(); // it knows where the grass is
+    if (!shared.screen.value.x && (around.mesh.visible || driving.size || inGrass)) {
       lookAround();
       own.points.value = height;
       own.from.value.copy(camera.position);
+      judgeFrom(judgedAt(plan, t, e));
       // The first moment is exactly the picture. So its lower edge gets soft only while the viewer moves away from there.
       own.soft.value = 0.14 * ease(Math.hypot(e.x, e.y, e.z) / 0.4 + Math.hypot(e.yaw, e.pitch) / 12);
       const { elements: m } = camera.projectionMatrix;
@@ -1133,7 +1232,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       const order = orderOf(thing.id);
       const drive = driving.get(thing.id) ?? null;
       const shines = lightAt(lit.light, level, boxOf(thing, drive ? drive.begins : t, along ? e : null), { much: thing.look?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (thing.look?.bright ?? 0), warm: (light.warm ?? 0) + (thing.look?.warm ?? 0) });
-      if (had.model) { solid.push({ thing, where, order, shines }); continue; }
+      if (had.model) { solid.push({ thing, where, order, shines, ground: groundOf(thing, where, t).tells, grows: growsAt(thing, where, t) }); continue; }
       const c = cardOf(thing);
       show(had, frameAt(thing, t));
       const { size: own_, pivot: foot } = sizeOf(thing, where);
@@ -1144,6 +1243,8 @@ export async function createComposition(canvas, { width, height, clear = false }
       const { map, points, size, pivot } = puppet ? sheetOf(puppet, own_, foot) : { map: had.texture, points: had.points, size: own_, pivot: foot };
       u.map.value = map;
       u.points.value.set(...points);
+      u.fineMap.value = (!puppet && had.finer?.texture) || null;
+      u.finer.value = u.fineMap.value ? had.finer.grain : 0;
       u.size.value.set(...size);
       u.pivot.value.set(...pivot);
       u.tall.value = where.tall;
@@ -1180,6 +1281,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.blur.value = shade.soft ?? light.blur ?? 0.5;
       u.below.value.set(low, body, low ? Math.min(1, 2.1 * u.dark.value) : 0);
       u.sink.value = thing.sink ?? 0;
+      u.ground.value.set(...groundOf(thing, where, t).tells);
       u.mirror.value = thing.mirror ?? 0;
       u.grain.value = (light.grain ?? 1) * back.facts.grain;
       u.seed.value = seed;
@@ -1220,9 +1322,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const [id, d] of dust) if (!driving.has(id)) d.hide();
     if (!figures) return;
     figures.lightFrom(JSON.stringify([lit.key, view, light.much]), lit.light, level, light.much ?? 0.65);
-    const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
+    const near = brighter(usedNow(t, true)); // the viewer and their car
+    const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: (light.bright ?? 0) + near, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine, caps });
-    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) + near }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = files && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
@@ -1326,13 +1429,15 @@ export async function createComposition(canvas, { width, height, clear = false }
     u.lid.value.set(x, y, CAP.ring * HAND * (plan.you?.size ?? 1) * (held ? 1 : CAP.wide / CAP.ring), held ? 1 : 0);
     return { id: thing.id, frame: placeOn(u, [x, y]), held, turned, shines, visible, haze: u.haze.value, job };
   }
-  // What runs into the opening right now out of a can that is tipped: from its spout, which goes with the picture of the can. It needs a moment to fall.
+  // What runs into the opening right now out of a can that is tipped: from its spout, which goes with the can. It needs a moment to fall.
+  const can = new THREE.Object3D();
   function runNow({ run } = {}, t, order) {
     const FALLS = 0.13;
     const thing = run && t > run.at && t < run.to + FALLS ? plan.things.find((x) => x.id === run.from) : null;
-    const had = loaded.get(thing?.asset);
-    if (!had?.cut) return null;
-    const { at } = placeOn(cardOf(thing).own, inTexture(had, plan.assets[thing.asset], spoutOf(thing, plan.assets[thing.asset], run.down)));
+    const [had, asset] = [loaded.get(thing?.asset), plan.assets[thing?.asset]];
+    if (!had?.cut && !asset?.pours) return null;
+    if (asset.pours) putThere(can, asset.figure.size, thing, whereNow(thing, t), t);
+    const at = asset.pours ? can.localToWorld(V3(...asset.pours.spout)) : placeOn(cardOf(thing).own, inTexture(had, asset, spoutOf(thing, asset, run.down))).at;
     return { at, begin: clamp((t - run.to) / FALLS) ** 2, end: clamp((t - run.at) / FALLS) ** 2, t, order };
   }
   // The sheet of somebody with joints is larger than the picture, so there is room for the arms. size, pivot: of the picture, as from sizeOf().
@@ -1344,6 +1449,44 @@ export async function createComposition(canvas, { width, height, clear = false }
     const flip = Math.sign(u.flip.value);
     u.ahead.value.set(flip * ahead[0], ahead[1]).normalize();
     for (const [i, x] of u.shoe.value.entries()) { const s = measures.grounded && !skin.more && list[i]; if (s) x.set(flip * s[0] * unit, s[1] * unit, s[2] * unit, 0.8 * long * unit); else x.set(0, 0, 0, 0); }
+  }
+  // How far something is above the ground, and what the grass in front of it has to know: how high the ground is there, and 1 where nothing but grass can be in
+  // front of it. As long as somebody has it in a hand, that is the ground on which it stood before. Where the viewer has put it down there may be a road.
+  function groundOf(thing, where, t) {
+    const { above = 0 } = where;
+    const high = where.held ? thingAt(thing, t).above ?? 0 : where.by ? 0 : above;
+    const other = !where.held && !!plan.you?.holds?.some((h) => h.thing === thing.id && t >= (h.to ?? Infinity));
+    return { up: above - high, tells: [high, thing.grass || other ? 1 : 0] };
+  }
+  // For which spots of the eyes the paintings of the place are chosen, see steady.js.
+  function judgeFrom({ a, begins, ends, much, late }) {
+    const at = (e) => [e.x, plan.view.eye + e.y, -e.z];
+    own.judgeA.value.set(...at(a));
+    own.judgeS.value.set(...at(begins));
+    own.judgeD.value.set(...at(ends));
+    own.judgeStep.value.set(...stepOf(ends));
+    own.judgeMuch.value = much;
+    own.judgeLate.value = late;
+    later.compose(own.judgeD.value, new THREE.Quaternion().setFromEuler(new THREE.Euler(ends.pitch * RAD, -ends.yaw * RAD, -ends.roll * RAD, 'YXZ')), ONE);
+    own.judgeSees.value.multiplyMatrices(camera.projectionMatrix, later.invert());
+  }
+  // Whether any of it is so low, and on the screen.
+  function standsInGrass(thing, where, t) {
+    if (groundOf(thing, where, t).up >= thing.sink || where.seen <= 0) return false;
+    return isSeen({ ...where, above: (where.above ?? 0) + where.tall / 2 }, Math.max(where.tall, widthOf(plan.assets[thing.asset], where.tall)));
+  }
+  // Whether anything of that size around a spot is on the screen.
+  function isSeen(spot, size) {
+    if (!spot) return false;
+    const p = V4(spot.side, spot.above, -spot.far, 1).applyMatrix4(shared.now);
+    const large = 1 + (size * camera.projectionMatrix.elements[0]) / Math.max(1e-3, p.w);
+    return p.w > 0 && Math.max(Math.abs(p.x), Math.abs(p.y)) < large * p.w;
+  }
+  // Where grass grows around the foot of a 3D thing, see tufts.js: where it stands, and as long as somebody has it, where it stood before.
+  function growsAt(thing, where, t) {
+    if (!(thing.sink > 0) || !thing.grass || !loaded.get(thing.asset)?.model || where.by) return null;
+    const spot = where.held ? thingAt(thing, t) : where;
+    return { side: spot.side, far: spot.far, above: spot.above ?? 0, facing: (where.held ? null : where.facing) ?? facingAt(thing, t) };
   }
   // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand, and what a 3D figure was given where that one has its own.
   function whereNow(thing, t) {
@@ -1466,9 +1609,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.updateMatrixWorld(true);
   }
 
-  // How much more light the eyes of the viewer let in right now, see dark.js.
-  function usedNow(t) {
-    const much = usedTo(plan, t);
+  // How much more light the eyes of the viewer let in right now, see dark.js. inCar: only from what is in their own car with them.
+  function usedNow(t, inCar = false) {
+    const shut = behindDoor(plan, t);
+    const much = usedTo(plan, t) * (inCar ? shut : 1 - shut);
     if (!much) return 0;
     const [r, g, b] = lightNow(Math.round(backAt(t))).light.part(0, clamp(plan.view.horizon + 0.05, 0.1, 0.92), 1, 1);
     return BRIGHTER * much * duskOf(0.2126 * r + 0.7152 * g + 0.0722 * b);
@@ -1483,11 +1627,13 @@ export async function createComposition(canvas, { width, height, clear = false }
       const at = Math.max(0, t + off / fps);
       place(at, { only, seed, film: film < 0 ? film : film + off });
       if (lens) seenThrough(lens, i, passes);
-      const alone = passing.bareSize.value.z > 0 ? around.mesh.material : null;
+      const alone = passing.bareSize.value.z > 0 || inGrass || (figures?.inGrass && around.mesh.visible) ? around.mesh.material : null;
       if (alone) {
         // The place first, by itself, and then the same picture of it behind everything.
         bare ??= new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, colorSpace: THREE.NoColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+        own.told.value = 1;
         fill(alone, bare);
+        own.told.value = 0;
         [passing.bare.value, again.uniforms.from.value, around.mesh.material] = [bare.texture, bare.texture, again];
       }
       renderer.setRenderTarget(one);

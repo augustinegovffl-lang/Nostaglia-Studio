@@ -13,7 +13,7 @@ import { cleanScene, farOf, joinFilm, letGo, planOf, widthOf } from './composite
 import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { hasTime, looksOf, secondsToSay, timed } from './composite/spoken.js';
-import { goesOn, inTime, whatIsNext } from './composite/stories.js';
+import { goesOn, inTime, momentsToSpeak, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
@@ -81,11 +81,12 @@ export function composerPage(box, hooks) {
   const about = el('div', { class: 'composer-about' });
   const parts = el('div', { class: 'composer-parts' });
   const makes = el('div', { class: 'composer-makes' });
+  const lines = el('div', { class: 'composer-lines', hidden: true }); // what the viewer says in the whole film, see drawLines
   box.replaceChildren(
     story,
     el('div', { class: 'composer' }, [
       el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [steps, spots, line]), clock, loudness]), doing_, film_, el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'See it large', onclick: safely(seeLarge) }), el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
-      el('div', { class: 'composer-right' }, [makes, people, about, parts]),
+      el('div', { class: 'composer-right' }, [lines, makes, people, about, parts]),
     ]),
     strip,
   );
@@ -124,28 +125,33 @@ export function composerPage(box, hooks) {
     soonHeard();
   }
   // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
-  // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it.
-  const wordsNow = () => ({ words: scene().narration, long: project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration) });
+  // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it. As long as no voice says them nobody knows that,
+  // so it stays then too, and nobody has to say yes to it twice for words that they write down later.
+  const spokenIn = () => project().shots?.[scene().id]?.voice?.seconds;
+  const wordsNow = () => ({ words: scene().narration, long: spokenIn() ?? secondsToSay(scene().narration) });
   const isFinished = () => !!project().shots?.[scene().id]?.ready;
-  const fit = (s, stays = false) => (stays && isFinished() && hasTime(project(), s, wordsNow()) ? s : timed(project(), s, wordsNow()));
+  const fit = (s, stays = false) => (stays && isFinished() && (!spokenIn() || hasTime(project(), s, wordsNow())) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
-  // The cap on the tank of a vehicle, and how whoever sits in it is seen from beside it, are the same in all scenes, so that nothing changes where one goes on
-  // from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
+  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, and how much the head of the viewer sways, are the same in all scenes, so
+  // that nothing changes where one goes on from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
   function alikeEverywhere(was) {
+    const also = (s, change) => {
+      change(s.composite);
+      // A step back in that scene doesn't bring the old one back.
+      const steps = past.get(s.id);
+      if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => { const d = JSON.parse(text); change(d); return JSON.stringify(d); });
+    };
+    const { kind, much } = c().camera;
+    if (kind === 'you' && was.camera.kind === 'you' && was.camera.much !== much) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') d.camera.much = much; });
     for (const x of c().things) {
       const before = was.things.find((y) => y.id === x.id);
       const other = before ? ['cap', 'flat'].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(x[k])) : [];
       for (const s of other.length ? project().scenes : []) {
         const same = s === scene() ? null : s.composite?.things.find((y) => y.id === x.id && y.asset === x.asset);
         const seen = same ? other.filter((k) => k !== 'flat' || isTurned(planOf(project(), s.composite), same)) : [];
-        const also = (d) => { const y = d.things.find((z) => z.id === x.id); for (const k of y ? seen : []) y[k] = x[k]; return d; };
-        if (!seen.length) continue;
-        also(s.composite);
-        // A step back in that scene doesn't bring the old one back.
-        const steps = past.get(s.id);
-        if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => JSON.stringify(also(JSON.parse(text))));
+        if (seen.length) also(s, (d) => { const y = d.things.find((z) => z.id === x.id); for (const k of y ? seen : []) y[k] = x[k]; });
       }
     }
   }
@@ -576,7 +582,7 @@ export function composerPage(box, hooks) {
   const plain = (v) => (Math.abs(v) < 0.005 ? 'As it is' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}`);
 
   // What the viewer does there, see composer-you.js.
-  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; const short = parts.querySelector('[data-part=words] > summary > small'); if (short) short.textContent = wordsInShort(); changed(); refit(); speaker(); soonHeard(); } })]);
+  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { class: 'own-words', rows: 2, maxLength: 400, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project()).find((m) => m.scene === scene()) ?? { scene: scene() }, e.target.value) })]);
   const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, look: seeWith, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
@@ -1170,6 +1176,7 @@ export function composerPage(box, hooks) {
 
   // ---------- Making it ----------
   function drawMakes() {
+    drawLines();
     const busy = hooks.busy();
     const shots = project().scenes.map((s) => project().shots?.[s.id] ?? {});
     const open_ = shots.filter((s) => !s.ready).length;
@@ -1178,7 +1185,10 @@ export function composerPage(box, hooks) {
     const empty = project().scenes.every((s) => !s.composite.background.asset && !s.composite.things.length);
     const own = project().shots?.[scene().id]?.ready;
     const asks = done && filming?.of === project().id;
-    makes.hidden = busy;
+    // How far it is stands on top of the page. Whoever has pressed the button of a film down here would only see it vanish.
+    const film = !!project().direction;
+    makes.hidden = busy && !film;
+    if (busy && film) return makes.replaceChildren(el('p', { textContent: 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: 'big' })]));
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
     makes.replaceChildren(
@@ -1190,9 +1200,52 @@ export function composerPage(box, hooks) {
         done && !asks ? button('Let the video AI film it', safely(async () => { filming = { of: project().id, way: 'hybrid', madeUp: false, ...await api(`${hooks.base()}/filmed`) }; drawMakes(); }), { class: 'big', title: 'As a new video. Yours stays as it is' }) : null,
         done ? button('Compare all three ways', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
+      ...withOldHands(scene(), busy),
       ...(asks ? filmedBy() : []),
     );
   }
+  // What the viewer says in a film that follows a plan. Each line is written once, for its moment, see momentsToSpeak in composite/stories.js. A scene that is there has
+  // its words itself, and the others get theirs when they are put together.
+  const lineOf = ({ key, scene: s }) => (s ? s.narration : project().direction.words?.[key]) ?? '';
+  function write({ key, scene: s }, text) {
+    if (key) (project().direction.words ??= {})[key] = text;
+    if (s) s.narration = text;
+    changed();
+    if (s && s === scene()) {
+      for (const field of parts.querySelectorAll('.own-words')) if (field !== document.activeElement) field.value = text;
+      const short = parts.querySelector('[data-part=words] > summary > small');
+      if (short) short.textContent = wordsInShort();
+      refit(); speaker(); soonHeard();
+    }
+    drawLines();
+  }
+  // Somebody who has all their lines in one piece pastes them into the first field, and each one goes into its own.
+  function pasteLines(e, from) {
+    const all = e.clipboardData.getData('text').split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-•*])\s+/, '').replace(/^["“](.*)["”]$/, '$1')).filter(Boolean);
+    const fields = [...lines.querySelectorAll('textarea')].slice(from);
+    if (all.length < 2 || all.length > fields.length) return;
+    e.preventDefault();
+    for (const [i, text] of all.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
+  }
+  let linesShown = null;
+  // While somebody writes in it, the box stays as it is.
+  function drawLines() {
+    const all = project().direction && project().steps?.ready ? momentsToSpeak(project()) : [];
+    lines.hidden = !all.length;
+    const written = all.filter((m) => lineOf(m).trim()).length;
+    const short = lines.querySelector('small');
+    if (short) short.textContent = inShort(written);
+    const now = JSON.stringify([project().id, all.map((m) => [m.key, lineOf(m)])]);
+    if (now === linesShown || lines.contains(document.activeElement)) return;
+    const open = linesShown && JSON.parse(linesShown)[0] === project().id ? !!lines.querySelector('details')?.open : !written;
+    linesShown = now;
+    lines.replaceChildren(el('details', { class: 'fold', open }, [
+      el('summary', {}, [el('span', { textContent: 'What you say in your film' }), el('small', { textContent: inShort(written) })]),
+      el('p', { class: 'hint', textContent: 'Write your words here once, and every scene gets its own. You can also paste all of them into the first field, each on its own line. They get their voice when every scene has your yes.' }),
+      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 400, value: lineOf(m), placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
+    ]));
+  }
+  const inShort = (n) => (n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'Nothing yet');
   // The first picture of a video that follows a plan: somebody sees it beside their originals and says yes to it, before anything else is made.
   function theOpening(busy, empty) {
     const open = (project().asks ?? []).some((a) => a.scene === scene().id);
@@ -1230,9 +1283,9 @@ export function composerPage(box, hooks) {
     ])];
   }
   const theMovement = (busy) => [
-    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, made in three ways on this Mac, and you keep the best one. It costs nothing.' }),
+    el('p', { textContent: 'You said yes to the opening picture. Next is the short test: about 16 seconds, the way your film will play, from your opening picture until the gas can is in your hand. The app draws it by itself in a few minutes, and it costs nothing.' }),
     el('div', { class: 'row' }, [
-      button('Go to the movement test', () => hooks.movements(), { class: 'big primary' }),
+      button('Go to the short test', () => hooks.movements(), { class: 'big primary' }),
       button('Make this scene now', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || !!project().shots?.[scene().id]?.ready || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here, without the video AI' }),
     ]),
   ];
@@ -1246,6 +1299,21 @@ export function composerPage(box, hooks) {
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
   const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // Scenes that were finished before the app could draw the viewer's own hands and clothes as well as now. They stay as they are until somebody wants them again.
+  function withOldHands(now, busy) {
+    const all = project().scenes;
+    const old = all.filter((s) => project().shots?.[s.id]?.oldBody);
+    if (!old.length || busy) return [];
+    const n = old.map((s) => all.indexOf(s) + 1);
+    const here = old.includes(now);
+    const which = n.length > 1 ? `Scenes ${n.slice(0, -1).join(', ')} and ${n.at(-1)} still show` : `Scene ${n[0]} still shows`;
+    return [el('div', { class: 'row' }, [
+      el('span', { class: 'hint', textContent: here ? `The app draws your own hands, sleeves and shoes better now than when it made this scene. Made again, everything else in the scene stays${project().direction ? ', and it waits for your yes once more' : ''}.`
+        : `${which} your own hands and sleeves as the app drew them before.` }),
+      here ? button('Make it with the new hands', () => startWork({ kind: 'clip', sceneId: now.id, anew: true }), { disabled: !hooks.canMake(), title: 'Your own files stay exactly as they are. It costs nothing' })
+        : button(`Go to scene ${n[0]}`, () => { setPlaying(false); sceneId = old[0].id; chosen = null; t = 0; draw(); }, { class: 'quiet' }),
+    ])];
+  }
   function theScenes(busy, done) {
     const all = project().scenes;
     const [now, open, next] = [scene(), all.find((s, i) => !isKept(s) || isTorn(s, i)), whatIsNext(project())];
@@ -1254,7 +1322,7 @@ export function composerPage(box, hooks) {
     const make = (text, primary) => button(text, () => startWork({ kind: 'clip', sceneId: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here. It costs nothing' });
     const look = (primary) => button('Look at it beside my originals', toPilot({ scene: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy });
     const goTo = (s) => button(`Go to scene ${all.indexOf(s) + 1}`, () => { setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); }, { class: 'big primary' });
-    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean))];
+    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean)), ...withOldHands(now, busy)];
     // Before a scene is filmed its first picture stands above, with the question.
     if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
@@ -1313,7 +1381,7 @@ export function composerPage(box, hooks) {
   const STEPS = [
     ['Your pictures', 'Choose others with a click.'],
     ['Opening picture', 'Drag them in the picture. Size, place, perspective, light, shadow and depth are on the right. Nothing moves yet.'],
-    ['Movement test', 'The same 8 seconds, made in three ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
+    ['Short test', 'The first seconds, the way your film will play. You say whether it moves right.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
   ];
   const howFar = () => [stepNow(), whatIsNext(project())?.name, ...project().scenes.map(isKept)].join();
   let shownFar = null;

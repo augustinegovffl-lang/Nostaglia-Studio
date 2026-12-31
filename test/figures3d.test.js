@@ -387,6 +387,25 @@ test('what the viewer pours out of is tipped around the hand that has it', async
   figure.dispose();
 });
 
+test('a lid opens in the hand of the viewer, one part of it after the other, and is shut again when nobody pours', async () => {
+  const file = can().glb((json) => { json.nodes[4].name = 'lid'; json.nodes[1].name = 'lever'; });
+  const figure = await load(file);
+  const opens = { lever: [0, 0, -180], lid: [0, 0, 100] };
+  const plan = { things: [{ id: 'a', asset: 'can', keys: [{ t: 0, side: 0.3, far: 2 }] }], assets: { can: { pours: { spout: [0.13, 0.4, 0], opens } } }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, camera: { kind: 'still' } };
+  const turned = (t, held = 'right') => {
+    standing(figure, plan.things[0], { side: 0.3, above: 0.58, far: 1.9, tall: 0.47, facing: 0, held, hold: { lids: [{ at: 1, over: 0.6, opens: 1 }, { at: 4, over: 0.4, opens: 0 }] } }, t, plan, { x: 0, y: 0, z: 0 });
+    return ['lever', 'lid'].map((name) => { const right = V(1, 0, 0).transformDirection(part(figure, name).matrixWorld); return Math.round((Math.atan2(right.y, right.x) * 180) / Math.PI); });
+  };
+  assert.deepEqual([turned(0.9), turned(5)], [[0, 0], [0, 0]]);
+  const [lever, lid] = turned(2);
+  assert.deepEqual([Math.abs(lever), lid], [180, 100]);
+  // The lever first, or it would go through the lid.
+  const [first, then] = turned(1.24);
+  assert.ok(Math.abs(first) > 40 && then < 10, `${first} and ${then}`);
+  assert.deepEqual(turned(2, null), [0, 0], 'nobody has it in the hand');
+  figure.dispose();
+});
+
 test('a face blinks, opens its mouth and feels something, with what the file has for it', async () => {
   const figure = await load(robot().glb());
   figure.set(0, { blink: 1 });

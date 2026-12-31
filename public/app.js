@@ -18,6 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
+import { goingPart } from './going-part.js';
 import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
@@ -351,7 +352,14 @@ const openTests = () => testsWindow($('#tests'), {
 $('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
-const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(async (id, scene) => { await openProject(id); if (scene && isComposite()) composer.openScene(scene); }), lab: openLab, voices: openVoices }); };
+const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: openFilm, lab: openLab, voices: openVoices }); };
+// In a small window the one bright button of a film lies below the edge, and nobody looks for what they can't see.
+const toBright = () => { if (isComposite() && $('#asks').hidden) [...$('#composer').querySelectorAll('.primary')].find((b) => b.offsetParent)?.scrollIntoView({ block: 'nearest' }); };
+const openFilm = safely(async (id, scene) => {
+  await openProject(id);
+  if (scene && isComposite()) composer.openScene(scene);
+  toBright();
+});
 // What the inspector says about the video that is open.
 const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, scenes: askScenes(api, at), load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
 $('#pilot-open').addEventListener('click', openPilot);
@@ -786,8 +794,8 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options, cast, lines, setup } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, options, cast, lines, setup } });
+  const { id, title, scenes, options, cast, lines, setup, direction } = project;
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction && newLines() } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -807,6 +815,16 @@ let stale = false; // the cards show something from before
 const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
 const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
 const partsOf = (...all) => new Set(all.flatMap(Object.keys));
+// The same for what the viewer says in a film: { key: text }, see write() in composer-page.js. Only the lines that were written here are sent, and what was written here
+// stays, whatever comes back meanwhile.
+let linesKnown = {};
+const knowLines = (words) => { linesKnown = { ...words }; };
+const newLines = () => Object.fromEntries(Object.entries(project.direction?.words ?? {}).filter(([key, text]) => text !== (linesKnown[key] ?? '')));
+function takeDirection(saved) {
+  const words = { ...saved.words, ...newLines() };
+  project.direction = { ...saved, ...(Object.keys(words).length && { words }) };
+  knowLines(saved.words);
+}
 function changesOf(scene) {
   const old = known.get(scene.id);
   if (!old) return scene;
@@ -828,6 +846,8 @@ function takeScenes(all) {
       if (SHOWN.includes(k)) stale = true;
     }
   }
+  // The next scene of a film may have been put together somewhere else meanwhile. One that was known here, and isn't here any more, was taken away on this page.
+  if (isComposite()) for (const [i, s] of all.entries()) if (!known.has(s.id) && !project.scenes.some((x) => x.id === s.id)) { project.scenes.splice(i, 0, s); stale = true; }
   know(all);
 }
 const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName);
@@ -837,6 +857,7 @@ function take(saved) {
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
+  if (saved.direction) takeDirection(saved.direction);
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
@@ -846,17 +867,20 @@ function take(saved) {
 function render() {
   $('#new-form').hidden = !!project;
   $('#ideas').hidden = !!project;
+  brightStart();
   $('#project').hidden = !project;
   cards = new Map();
   if (review.isOpen()) review.close();
   $('#composer').hidden = !project || !isComposite();
   if ($('#composer').hidden) composer.close();
   if (!project) {
+    going().catch(() => {});
     newLibrary.reload().catch(() => {});
     document.body.dataset.setup = settings ? 'yes' : 'no';
     return showForm();
   }
   know(project.scenes);
+  knowLines(project.direction?.words);
   stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
@@ -940,6 +964,7 @@ function refresh() {
   if (!project) return;
   const run = myRun();
   const busy = isActive(run);
+  const watched = !busy && !$('#progress').hidden && $('#progress').getBoundingClientRect().bottom > 0; // up to its end, on top of the page
   $('#progress').hidden = !busy;
   if (busy) {
     $('#step').textContent = run.step;
@@ -970,7 +995,11 @@ function refresh() {
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
-  if (isComposite()) { composer.refresh(); renderFilm((project.exports || []).find((x) => x.film)); } else if (projectIsFilm()) refreshFilm(busy);
+  if (isComposite()) {
+    composer.refresh();
+    renderFilm((project.exports || []).find((x) => x.film));
+    if (watched && project.direction) toBright();
+  } else if (projectIsFilm()) refreshFilm(busy);
   else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -1327,7 +1356,7 @@ $('#shelf').addEventListener('close', safely(async () => {
   await flushSave();
   takeAll(await api(base()));
 }));
-const takeAll = (saved) => { project = saved; know(project.scenes); composer.render(); refresh(); };
+const takeAll = (saved) => { project = saved; know(project.scenes); knowLines(project.direction?.words); composer.render(); refresh(); };
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
@@ -1367,7 +1396,7 @@ const newScenes = safely(async (guide = null) => {
 // at: the part of it that is shown first, as soon as it is there. It gets the focus too, because Safari goes back to whatever has it a moment after a window opens.
 function openMoves(at = null) {
   const box = $('#move');
-  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
+  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: openFilm });
   const found = () => {
     const part = box.querySelector(at);
     if (!part?.children.length) return false;
@@ -1382,6 +1411,20 @@ function openMoves(at = null) {
   box.addEventListener('close', () => watch.disconnect(), { once: true });
 }
 $('#animate').addEventListener('click', () => openMoves());
+// The film that somebody works on stands on top of the first page, with the one button that goes on with it. As long as it is there no other button is bright, except the
+// one for an idea that somebody writes there.
+let filmStands = false;
+function brightStart() {
+  $('#going').hidden = !!project || !filmStands;
+  $('#new').classList.toggle('primary', !filmStands && !project?.direction);
+  $('#new-form [name=go][value=video]').classList.toggle('primary', !filmStands || !!$('#idea').value.trim());
+}
+const going = goingPart($('#going'), {
+  api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot() },
+});
+$('#idea').addEventListener('input', brightStart);
+for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
 // The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
 $('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 
@@ -1878,6 +1921,7 @@ async function refreshStatus() {
   draws.alone = status.alone;
   showPilot(status.pilot);
   showQueue();
+  going({ again: false }).catch(() => {});
   version ??= status.version;
   if (status.version !== version) loadNew();
   if (runs.some(isActive)) drawWhile(stillBusy, api);

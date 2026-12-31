@@ -474,7 +474,9 @@ const chance = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; retur
 // back), and the same for the part that comes after it. Second: how much of that one is seen already, how much of its calm colours, which go over into
 // each other more slowly, and how high the lower two lines of the hills are there. Third: how much the right edge counts for the light, and how high the
 // upper line is, above which the sky begins, and how much of the second one is seen already in the sky.
-export function wayAround({ left, right }, columns) {
+// back: for how many degrees the picture runs back beyond its left edge before another part of it follows. A road at that edge simply goes on then, while in
+// another part it can lie elsewhere, and one would see a step in it. That much is put in the place of whole parts, and all others stay as they are without it.
+export function wayAround({ left, right }, columns, back = 0) {
   const own = right - left;
   const open = 2 * Math.PI - own; // what has to be filled
   const fade = Math.min(FADE, own * 0.18);
@@ -519,14 +521,17 @@ export function wayAround({ left, right }, columns) {
   const parts = [...first, ...half(-1, n - first.length).reverse()].map((from, k) => ({ from: k * (long - fade), to: k * (long - fade) + long, way: from, runs: 1 }));
   // At both edges it runs back like in a mirror. All that is small goes over into the next part within a few degrees. The colours behind it, see calmOf,
   // and the height of the hills do it more gently.
-  const all = [{ from: 0, to: fade, way: right, runs: -1 }, ...parts, { from: open - fade, to: open, way: left + fade, runs: -1 }];
+  const fewer = clamp(round((back * RAD) / (long - fade)), 0, n - 1);
+  const until = open - fewer * (long - fade);
+  const all = [{ from: 0, to: fade, way: right, runs: -1 }, ...parts.slice(0, n - fewer), { from: until - fade, to: open, way: left + open - until + fade, runs: -1 }];
   const gently = Math.min(16 * RAD, 0.9 * (long - fade));
   const rim = Math.min(EDGE, fade);
   const seen = (x, q) => { const way = x.way + (q - x.from) * x.runs; return way < left ? [2 * left - way, -x.runs] : way > right ? [2 * right - way, -x.runs] : [way, x.runs]; };
   const turns = all.slice(1).map((x, k) => {
     const middle = (x.from + all[k].to) / 2;
-    const during = (long) => (k === 0 ? [0, long] : k === all.length - 2 ? [open - long, open] : [middle - long / 2, middle + long / 2]);
-    return { quick: during(k === 0 || k === all.length - 2 ? rim : fade), slow: during(gently), sky: during(Math.min(CLOUDS, gently)) };
+    const atEdge = k === 0 || (k === all.length - 2 && !fewer);
+    const during = (long) => (k === 0 ? [0, long] : atEdge ? [open - long, open] : [middle - long / 2, middle + long / 2]);
+    return { quick: during(atEdge ? rim : fade), slow: during(gently), sky: during(Math.min(CLOUDS, gently)) };
   });
   const list = new Float32Array(TURNS * 12);
   const lineAt = (way, k) => { const x = clamp(((way - left) / own) * COLUMNS - 0.5, 0, COLUMNS - 1.001); return mix(columns[Math.floor(x)].lines[k], columns[Math.floor(x) + 1].lines[k], x - Math.floor(x)); };
@@ -544,8 +549,8 @@ export function wayAround({ left, right }, columns) {
 }
 
 // ---------- Everything of one background ----------
-// small: a small copy of all of it, near: its lower part as large as it is. Both as bytes, see above.
-export function surroundings(small, near, at, both = false) {
+// small: a small copy of all of it, near: its lower part as large as it is. Both as bytes, see above. back: see wayAround.
+export function surroundings(small, near, at, both = false, back = 0) {
   const reach = 0.075 * at.begin;
   const tones = tonesOf(small, at);
   const ground = softGround(small, at, reach);
@@ -554,7 +559,7 @@ export function surroundings(small, near, at, both = false) {
   const lookUp = (list) => (u, v) => list[clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)];
   const pieces = near ? (share ? [0, 1].map((k) => pieceOf(near, at, ((g) => (u, v) => (k ? g(u, v) : 1 - g(u, v)))(lookUp(share)), reach, k ? [...colours].reverse() : colours)) : [pieceOf(near, at, () => 1, reach)]) : [];
   const columns = columnsOf(small, tones, at);
-  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
+  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns, back), plain: back ? wayAround(at, columns) : null, lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
 }
 
 // ---------- The shader ----------
@@ -579,6 +584,7 @@ export const AROUND_FRAGMENT = `
   uniform float above; // 1 when they were painted by somebody who looked down at the ground, see above.js
   uniform vec2 kinds; // how green the ground is in the middle between both pieces, and how much greener the second one, see kindsAre
   uniform float reach; // how far away the ground is where the picture ends at the top, when that is still below the horizon
+  uniform float told; // 1 when its alpha says how much of the ground is grass, for the shoes that stand in it, see in-the-grass.js
   uniform float even; // for whoever paints the place anew from here, see nearer.js: only what is large is left of the ground
   varying vec3 ray;
   const float FAR = ${FAR.toFixed(1)}, ROUND = 6.2831853, LOWEST = ${LOWEST.toFixed(4)};
@@ -855,7 +861,8 @@ ${NEARER}${WIND}
   void main() {
     if (screen.x > 0.) {
       vec2 p = gl_FragCoord.xy / screen;
-      gl_FragColor = vec4(toLight(texture2D(place, uvOf(vec2(p.x, 1. - p.y))).rgb), 1.);
+      vec2 uv = uvOf(vec2(p.x, 1. - p.y));
+      gl_FragColor = vec4(toLight(texture2D(place, uv).rgb), mix(1., textureLod(leaf, uv, 0.).r, told));
       return;
     }
     float t = from.y / max(1e-5, -ray.y);
@@ -864,12 +871,13 @@ ${NEARER}${WIND}
     bool below = ray.y < -1e-5 && dot(g, g) < FAR * FAR;
     Seen s;
     vec3 look = ray;
-    float light = 1.;
-    if (wind.x > 0. && below) {
+    float light = 1., grass = 0.;
+    if ((wind.x > 0. || told > 0.) && below) {
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
       float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
       if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), vec3(g.x, 0., -g.y));
+      grass = much;
       g -= blown(g, much, light);
       light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
     } else if (wind.x > 0.) look = drifted(ray);
@@ -895,8 +903,16 @@ ${NEARER}${WIND}
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
-      c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
+      // How it suits the end of the way, and how much of it is shown yet as it suits the beginning.
+      float early = 1. - judgeLate;
+      vec3 own = c;
+      for (int n = 0; n < 2; n += 1) {
+        if (n == 0 ? early >= 1. : early <= 0.) continue;
+        vec4 judge = judgeOf(at, float(n));
+        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, at, judge, atX, atY, grain);
+        c = n == 0 ? so : mix(c, so, early);
+      }
     }
-    gl_FragColor = vec4(c * light, 1.);
+    gl_FragColor = vec4(c * light, mix(1., grass, told));
   }
 `;

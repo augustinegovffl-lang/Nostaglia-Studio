@@ -251,6 +251,15 @@ test('the first moment stays as it was painted, also where the head moves a litt
   let [most, blue] = [0, 0];
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w - 4; x += 1) for (const e of [0, 1, 2]) { const i = (y * w + x) * 3 + e; most = Math.max(most, Math.abs(alone[i] - both[i])); if (e === 2) blue += alone[i]; }
   assert.ok(blue > 0 && most <= 1, `a point differs by ${most}`);
+  // The same when its picture runs back for longer beyond its left edge, see edges in place.json. Whoever looks there sees that, and the mirror stays as it was.
+  const there = (much) => { const a = project.kit[plain.background.asset]; if (much) a.edges = { left: much, of: viewKey(plain) }; else delete a.edges; return planOf(project, scene.composite).background.edges?.left ?? 0; };
+  const left = { camera: { kind: 'own', keys: [0, 4].map((t) => ({ t, x: 0, y: 0, z: 0, yaw: -50, pitch: 0, roll: 0 })) } };
+  const [aside, usual] = [await draw(left, 'place'), there(45)];
+  assert.equal(usual, 45);
+  const [longer, still] = [await draw(left, 'place'), await draw(car)];
+  assert.ok(aside.some((v, i) => Math.abs(v - longer[i]) > 12), 'something else is seen beyond the edge');
+  assert.ok(alone.equals(still), 'and out of the car, in its mirror and on its door it is the same picture point by point');
+  assert.equal(there(0), 0);
 });
 
 test('whoever paints the place anew gets a soft view of it, without the streaks that upright grass leaves on the ground', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
@@ -364,18 +373,20 @@ test('a video that was made with less of a place gets the rest when it is opened
   const project = getProject(id);
   const [asset] = Object.values(project.kit).filter((a) => a.place === 'evening-hill');
   const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', asset.id);
-  const whole = JSON.stringify([asset.nearer, asset.road]);
+  const whole = JSON.stringify([asset.nearer, asset.road, asset.edges]);
+  assert.ok(asset.edges.left > 0);
   // As an older version of the app left it: the picture alone. And somebody has moved something in the scene since.
   for (const n of asset.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) fs.rmSync(path.join(folder, file));
   delete asset.nearer;
   delete asset.road;
+  delete asset.edges;
   project.scenes[0].composite.light = { ...project.scenes[0].composite.light, haze: 0.123 };
   saveProject(project);
   const [picture, scene] = [fs.readFileSync(path.join(folder, asset.original[0].file)), JSON.stringify(getProject(id).scenes)];
   const opened = await call('GET', `/api/projects/${id}`);
   const now = getProject(id);
   const has = now.kit[asset.id];
-  assert.equal(JSON.stringify([has.nearer, has.road]), whole);
+  assert.equal(JSON.stringify([has.nearer, has.road, has.edges]), whole);
   for (const n of has.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) assert.ok(fs.existsSync(path.join(folder, file)), file);
   assert.equal(JSON.stringify(now.scenes), scene, 'the scenes are as they were');
   assert.ok(fs.readFileSync(path.join(folder, asset.original[0].file)).equals(picture), 'and so is the picture');
@@ -388,7 +399,7 @@ test('a video that was made with less of a place gets the rest when it is opened
   const { drawnKey } = await import('../src/composite/film.js');
   const key = drawnKey(now, now.scenes[0]);
   assert.equal(bringMore(now), true);
-  assert.equal(JSON.stringify([has.nearer, has.road]), whole);
+  assert.equal(JSON.stringify([has.nearer, has.road, has.edges]), whole);
   assert.ok(fs.existsSync(path.join(folder, last.file)));
   assert.equal(drawnKey(now, now.scenes[0]), key);
   // One of them was painted better since, or the app knows by now that it is only for the ground: that reaches a video that has the older one.
@@ -396,7 +407,7 @@ test('a video that was made with less of a place gets the rest when it is opened
   assert.equal(bringMore(now), true);
   assert.ok(fs.readFileSync(path.join(folder, last.file)).equals(fs.readFileSync(new URL(`../public/composite/places/evening-hill/${last.file}`, import.meta.url))));
   delete has.nearer.find((n) => n.above === false).above;
-  assert.deepEqual([bringMore(now), JSON.stringify([has.nearer, has.road]) === whole, bringMore(now)], [true, true, false]);
+  assert.deepEqual([bringMore(now), JSON.stringify([has.nearer, has.road, has.edges]) === whole, bringMore(now)], [true, true, false]);
   // With another picture of the place, as an older version had one, none of them would fit. And a place of somebody's own is left alone.
   has.nearer.splice(-1);
   fs.appendFileSync(path.join(folder, asset.original[0].file), 'another one');

@@ -160,6 +160,27 @@ export function sideEye(seed) {
   const click = [truth.x + sx / n + Math.cos(angle) * off * r, truth.y + sy / n + Math.sin(angle) * off * r];
   return { scene, eye, truth, click, share: n / (Math.PI * 144 * eye.iris.tall) };
 }
+// The same one as in many cartoons: with a thick black outline in front, and a pupil that touches it. dot: there is only a black dot in the white, without a
+// colour around it.
+export function inkedEye(seed, dot) {
+  const { scene } = sideEye(seed);
+  const d = chance(seed * 331 + 7);
+  const between = (a, b) => a + (b - a) * d();
+  const [eye] = scene.eyes;
+  const { way } = scene.front;
+  scene.front.line = eye.line * between(1.4, 2.8);
+  if (dot) {
+    const r = eye.b * between(0.35, 0.6);
+    Object.assign(eye, { pupil: 0, shine: null, iris: { ...eye.iris, r, x: way * (eye.a - r * between(0.35, 0.95)) }, colours: { ...eye.colours, iris: '#14100e', line: '#1b1412' } });
+  } else {
+    Object.assign(eye, { pupil: between(0.42, 0.66), ahead: way * between(0.05, 0.35) });
+    if (d() < 0.6) eye.colours.iris = ['#3f6796', '#2a7f8f', '#4a86b8'][Math.floor(d() * 3)];
+  }
+  const truth = truthOf(eye);
+  let [n, x, y] = [0, 0, 0];
+  for (let v = -1; v <= 1; v += 0.08) for (let u = -1; u <= 1; u += 0.08) { const [px, py] = [truth.x + u * truth.r, truth.y + v * truth.tall]; if (Math.hypot(u, v) < 1 && truth.open(px, py)) { n += 1; x += px; y += py; } }
+  return { scene, eye, truth, click: [x / n, y / n] };
+}
 // The same one, only small, as in the picture of a whole body: drawn large, and then every point is the average of all that fall on it. a: half as wide as the eye
 // is then, in points.
 export function smallEye(seed, a) {

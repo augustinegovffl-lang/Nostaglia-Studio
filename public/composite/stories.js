@@ -5,29 +5,35 @@
 // page they can be changed like those of any other scene. Only numbers, no page and no server.
 import { usedTo } from './dark.js';
 import { RAD } from './moves.js';
-import { onwardFrom } from './onward.js';
+import { onwardFrom, spotOf } from './onward.js';
 import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
-import { endsOf, youOf } from './you.js';
+import { isShort, turnsOf } from './steady.js';
+import { endsOf, eyesOf, youOf } from './you.js';
 
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
 // A scene that needs something which isn't there gives none. Nobody dawdles in it: each of these scenes is over as soon as everything in it has happened, and
 // the next one begins from there, so all of them together are one single movement.
 //
 // say: here the words of the viewer have their place, if there are any in this scene. As long as somebody has written none, it takes no time. upTo: what comes
-// next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js.
+// next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js. when: what that moment is called when somebody
+// is asked for their words.
 const REST = 0.1; // seconds before the first step, and after the last one
 const USUAL_REST = 0.6; // what a scene has after its last step otherwise, see you.js
 const SLOW = 1; // metres in a second, for somebody who can hardly believe whom they see there
 const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
 const POURS = 2.4; // seconds that the can is held tipped, long enough to look up at who sits there
 const SAY = { what: 'say', wait: false };
+// The eyes are on whoever is met, from the car on and all the way. They only go down for a moment where a hand needs it: to the handle of the door, to what is
+// picked up, and once to what one carries.
+const UP = { glance: false };
+const GETS_OUT = 4.2; // seconds
 const STORIES = {
   stranded: [
-    { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
-    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW }] },
+    { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out', seconds: GETS_OUT, ...UP }] },
+    { name: 'Walking over', key: 'walk', when: 'On your way over', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP }] },
     // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
-    { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
-    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS }] },
+    { name: 'The can', key: 'take', when: 'When you see what is missing, and what stands in the grass', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can, ...UP }] },
+    { name: 'Filling it up', key: 'pour', when: 'While it runs into the tank', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS, glance: 0.8 }] },
     // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
     // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
     {
@@ -51,6 +57,17 @@ function partsOf(project) {
   const { car } = last.you ?? {};
   return { who: thing(vehicle) ?? thing(driver), can: thing(fuel), road: !!project.kit?.[last.background?.asset]?.road, sits: !!car && !car.out };
 }
+// The moments of a story in which the viewer can say something, in the order of the film: { key, when, scene }. scene: the one that is this moment, or null as long
+// as it isn't there. What was left out on the way isn't in it.
+const OPENING = { key: 'opening', when: 'In your car, when you see who is over there' };
+export const SPOKEN = [OPENING, ...Object.values(STORIES).flat()].filter((s) => s.when).map((s) => s.key);
+export function momentsToSpeak(project) {
+  const story = STORIES[project?.direction?.id];
+  if (!story || !project.scenes?.at(-1)?.composite) return [];
+  const next = whatIsNext(project)?.at ?? story.length;
+  const is = (key) => project.scenes.find((s) => s.composite?.you?.does?.some((d) => d.what === key)) ?? null;
+  return [{ ...OPENING, scene: project.scenes[0] }, ...story.map(({ key, when, does }, i) => ({ key, when, scene: is(key), comes: i >= next && !!does({ ...partsOf(project), near: 3 }) })).filter((m) => m.when && (m.scene || m.comes)).map(({ comes, ...m }) => m)];
+}
 // The scene that comes next in the story of a video, or null when all of them are there: { name, n }.
 export function whatIsNext(project) {
   const story = STORIES[project?.direction?.id];
@@ -61,8 +78,8 @@ export function whatIsNext(project) {
   const at = story.findIndex((s, i) => i > last && s.does({ ...parts, near: 3 }));
   return at < 0 ? null : { name: story[at].name, n: project.scenes.length + 1, at };
 }
-// The same scene with everything in it: { title, composite }. It is as long as what happens in it.
-export function nextOfStory(project) {
+// The same scene with everything in it: { title, composite }. It is as long as what happens in it. alone: without a look at the scenes after it.
+export function nextOfStory(project, alone = false) {
   const next = whatIsNext(project);
   if (!next) return null;
   const { does, fade } = STORIES[project.direction.id][next.at];
@@ -73,14 +90,49 @@ export function nextOfStory(project) {
   composite.you.stay += turnsFor(planOf(project, composite));
   const { seconds, says } = planOf(project, composite).you;
   composite.seconds = Math.ceil(seconds * 20) / 20;
-  return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+  return { title: next.name, composite: alone ? cleanScene(composite) : leadsOn(project, cleanScene(composite)), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+}
+// The ground is shown the way it suits a whole calm way, see steady.js. When the scenes that come next go on with the one at the end of a scene, it has to know where
+// that leads: up to their first quick turn, as long as all of it is short enough. composite: the scene that comes after all of the project.
+function leadsOn(project, composite) {
+  const from = turnsOf(planOf(project, composite)).at(-1)?.begins;
+  let to;
+  for (let scenes = [...project.scenes, { composite }]; from;) {
+    const then = nextOfStory({ ...project, scenes }, true);
+    if (!then) break;
+    const plan = planOf(project, then.composite);
+    const [turn] = turnsOf(plan);
+    const there = eyesOf(plan, turn?.from ?? plan.seconds);
+    if (!isShort(from, there)) break;
+    to = there;
+    if (turn) break;
+    scenes = [...scenes, then];
+  }
+  const { ground, ...you } = composite.you;
+  return cleanScene({ ...composite, you: { ...you, ground: { from: ground?.from, to: to && spotOf(to) } } });
+}
+// The beginning of a film in one short scene, played exactly like its scenes, so that somebody sees how everything moves before any of them is made, see
+// src/motion-test.js. It begins with the opening picture: the viewer sits there for a moment, gets out, walks over, takes what stands in the grass, and looks back at
+// whoever is met. Nobody speaks. fits(seconds): how long it may be, when not every length will do.
+const SITS = 1.3; // seconds
+const RESTS = 0.8; // for how long that last look stays before the film ends
+export function shortOf(project, { fits = (s) => Math.ceil(s * 20) / 20 } = {}) {
+  const opening = { ...project, scenes: project.scenes.slice(0, 1) };
+  const from = cleanScene(opening.scenes[0].composite);
+  const story = STORIES[project.direction.id];
+  const steps = (key, more) => (story.find((s) => s.key === key).does({ ...partsOf(opening), ...more }) || []).filter((d) => d.what !== 'say');
+  const made = (does, more = {}) => cleanScene({ ...from, seconds: 60, ...more, camera: { ...from.camera, kind: 'you' }, you: { ...from.you, does: does.map((d, i) => ({ id: `s${i + 1}`, ...d })) } });
+  const first = [{ what: 'wait', seconds: SITS }, ...steps('out')];
+  const walks = (near) => [...first, ...steps('walk', { near })];
+  const does = [...walks(stopsAt(opening, ({ near }) => made(walks(near)))), ...steps('take'), { what: 'wait', seconds: RESTS }];
+  return made(does, { seconds: fits(restsAt(opening, made(does))) });
 }
 // For how many seconds the head still turns when everything in a scene has happened. The next scene begins with a head that is at rest, so without these seconds
 // what one sees would stand still for a moment in the middle of a look, and then start again.
 const CALM = 4; // degrees in a second
 function turnsFor(plan) {
   const { eyes } = youOf(plan);
-  const turns = (t) => { const [a, b] = [eyes(t - 0.02), eyes(t + 0.02)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.04; };
+  const turns = (t) => { const [a, b] = [eyes(t - 0.02, false), eyes(t + 0.02, false)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.04; };
   let more = 0;
   while (more < 1 && turns(plan.you.seconds + more) > CALM) more = Math.round((more + 0.05) * 100) / 100;
   return more;
@@ -120,10 +172,13 @@ export function goOnAgain(project, i) {
     return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
   });
   const { does, wait, stay } = own.you;
-  return inTime(project, i, {
+  const again = cleanScene({
     ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
     things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
   });
+  // A scene after it that was made without knowing it begins with the ground as it is seen from there.
+  const next = project.scenes[i + 1]?.composite;
+  return inTime(project, i, next && !next.you?.ground?.from ? again : leadsOn({ ...project, scenes: project.scenes.slice(0, i) }, again));
 }
 // Where the scene after scene i begins, when that one is there already and goes on from it, or null: its start, see you.js.
 export function nextStart(project, i) {

@@ -71,7 +71,12 @@ test('In a clip of the video AI somebody may move, so only what lasts and cannot
   const away = { fits: 0.3, firm: 0.05, same: 0.2 };
   const moved = readAlike(clip([{}, {}, away, away, away]));
   assert.deepEqual([moved.state, moved.what], ['unsure', 'other']);
-  assert.match(moved.text, /^From 1 seconds on your picture of Pip doesn't fit over it any more\. It has moved or turned, or it looks different\.$/);
+  assert.equal(moved.text, 'From 1 seconds on the app doesn\'t find your picture of Pip in it any more. It is out of the picture or turned, or it looks different.');
+  // The head looks down and up again, and then somebody else sits there. As in the first film of a movement test on a Mac, on 30 December 2026.
+  assert.equal(readAlike(clip([{}, {}, away, away, {}, {}, away, away, away])).text, 'Pip looks like your picture from 0 to 0.5 and from 2 to 2.5 seconds. After that the app doesn\'t find it any more. It is out of the picture or turned, or it looks different.');
+  assert.equal(readAlike(clip([{}, {}, away, away, {}, {}])).text, 'Pip looks like your picture from 0 to 0.5 and from 2 to 2.5 seconds. In between the app doesn\'t find it: it was out of the picture or turned, or it looked different.');
+  assert.equal(readAlike(clip([away, away, {}, {}, {}])).text, 'Pip looks like your picture from 1 to 2 seconds. Before that the app doesn\'t find it: it was out of the picture or turned, or it looked different.');
+  assert.equal(readAlike(clip([away, away, away])).text, 'The app doesn\'t find your picture of Pip in it at two moments in a row. It is out of the picture or turned, or it looks different.');
   assert.equal(readAlike(clip([{}, {}, away, away, away]), { still: true }).state, 'changed', 'whoever has to sit still may not');
   assert.equal(readAlike(clip([{}, {}, { colours: 0.5 }, { colours: 0.5 }])).state, 'changed', 'nobody changes their colours by moving');
   // The light of the whole of it, next to its own first moment.
@@ -466,6 +471,9 @@ test('A finished film out of own files is compared with these files, and the rep
   const beside = await besideScene(p, s, still, 0.5);
   assert.deepEqual(beside.map((r) => [r.name, r.state, r.text]), [['Wren', 'same', 'Wren looks like your picture: the same lines, proportions and colours.']]);
   assert.deepEqual(await besideScene(p, { composite: null }, still), []);
+  // The whole film of it, as for the versions of the movement test that the app has drawn or laid their files over.
+  const over8 = await besideScene(p, s, path.join(projectDir(made.id), 'exports', film.file), 0, { seconds: film.durationSec });
+  assert.deepEqual(over8.map((r) => [r.name, r.state, r.kept === r.of && r.of >= 9]), [['Wren', 'same', true]], JSON.stringify(over8));
   const report = async () => { const { job } = await ok('POST', `/api/projects/${made.id}/inspect`, {}); const { state, error, result } = await over(job.id); assert.equal(state, 'done', error); return inspectionOf(result.inspection); };
   const first = await report();
   assert.equal(first.report.findings.alike.state, 'fine');

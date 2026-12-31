@@ -2,7 +2,10 @@
 
 The film never lies exactly on the drawing. All of it drifts by a few points, and single places move against each other. A car that is laid over it where the
 drawing has it would slide on the ground. So in every picture it is measured how far the ground around each file has moved, and the file goes along with that:
-it is only moved, turned and made a little larger or smaller, and never bent. It gets the light that lies there in the film.
+it is only moved, turned and made a little larger or smaller, and never bent.
+
+Its colours go their own way as well, and they change while it runs. So the film gets the light and the colours of the drawing, which are the same in every scene,
+and only its lines stay its own. The files over it are drawn in that light already.
 
 One JSON goes in:
   film, guide   the film and the drawing that it followed, picture by picture, 24 a second, both without those files
@@ -13,9 +16,10 @@ One JSON goes in:
   things        [{"id", "at": [[left, top, right, bottom] or null, ...]}]: where each of them is in every picture of the drawing, from 0 to 1
   shown         how bright each finished picture is, from 0 to 1, when it gets dark in it, or nothing
   width, height, fps (of the layer and of what comes out), codec, target, ffmpeg
-One comes out: { "pictures", "follows", "least", "things": [{ "id", "moved", "most", "same", "light" }] }. moved, most: how far a file goes along, usually and
-at most, in parts of the width. same: how well the lines of the film are those of the drawing around it, from 0 to 1. light: how much brighter it is there than
-in the drawing. follows, least: the same as "same" for the whole picture, usually and in the moments in which it follows the least."""
+One comes out: { "pictures", "follows", "least", "light", "things": [{ "id", "moved", "most", "same" }] }. moved, most: how far a file goes along, usually and at
+most, in parts of the width. same: how well the lines of the film are those of the drawing around it, from 0 to 1. follows, least: the same for the whole picture,
+usually and in the moments in which it follows the least. light: how much brighter than the drawing the film was in most places, in red, green and blue,
+before it got its colours."""
 import json
 import subprocess
 import sys
@@ -30,6 +34,7 @@ CALM = 3.0  # pictures: over so many everything is evened out while the viewer s
 QUICK = 0.017  # parts of the width: when a picture goes by so far from one to the next, it is evened out over half as many
 FEW = 0.05
 HOLD = np.array([12.0, 12.0, 3.0, 3.0])  # how much the way of the picture before counts, in the same measure as the lines of a picture. Good ones have hundreds of it
+NEW, SURE = 0.02, 0.3  # nothing is known before the first picture, so it is hardly held to anything, until so many of its lines are those of the drawing
 ENOUGH = 4.0  # in the same measure: with so much around it, the way of a file is known half
 FAR = 0.06  # parts of the width: nothing that follows a drawing is ever so far away from it
 EACH = np.triu_indices(4)
@@ -42,9 +47,10 @@ def size_of(ffmpeg, file):
 
 
 def pictures(ffmpeg, file, wide, high, pixels):
-    """Every picture of a film, one after the other, in the size and the kind of points that is asked for."""
+    """Every picture of a film, one after the other, in the size and the kind of points that is asked for. What the page has drawn is in another system of colours
+    than what the video AI has filmed, and every file says itself in which one."""
     many = {"gray": 1, "bgr24": 3, "bgra": 4}[pixels]
-    scale = f"scale={wide}:{high}:flags={'area' if pixels == 'gray' else 'lanczos+accurate_rnd+full_chroma_int'}:in_color_matrix=bt709:in_range=tv:out_range=pc"
+    scale = f"scale={wide}:{high}:flags={'area' if pixels == 'gray' else 'lanczos+accurate_rnd+full_chroma_int'}:out_range=pc"
     child = subprocess.Popen([ffmpeg, "-v", "error", "-i", file, "-an", "-vf", scale, "-f", "rawvideo", "-pix_fmt", pixels, "-"], stdout=subprocess.PIPE)
     try:
         while True:
@@ -121,7 +127,7 @@ class Following:
         self.x, self.y = xs.ravel().astype(np.float64), ys.ravel().astype(np.float64)
         full = np.mgrid[0:high, 0:wide].astype(np.float32)
         self.fy, self.fx = full[0], full[1]
-        self.last = np.zeros(4)
+        self.last, self.known = np.zeros(4), False
         self.fast = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
         self.before = None
 
@@ -146,13 +152,15 @@ class Following:
             counts = agreeing(a, cv2.remap(back, self.fx + moved[..., 0], self.fy + moved[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel().astype(np.float64) ** 2
             m = [k * counts for k in ways((a + back) / 2)]
             dx, dy = [(moved[..., k] + by[k])[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel().astype(np.float64) for k in (0, 1)]
-            got = fit(x, y, dx, dy, m, self.last, HOLD)
+            got = fit(x, y, dx, dy, m, self.last, HOLD if self.known else HOLD * NEW)
             if np.hypot(got[2], got[3]) + np.hypot(got[0], got[1]) * self.high / 2 / UNIT > FAR * self.wide:
                 got = self.last  # that can't be, so nothing is known here
                 m = [k * 0 for k in m]
                 break
-        self.last = got
         small = lambda p: p[STEP // 2 :: STEP, STEP // 2 :: STEP].ravel()
+        same = alike(small(a), small(back), np.ones(len(self.x)))
+        self.known = self.known or same > SURE
+        self.last = got if self.known else np.zeros(4)
         each = []
         for box in boxes:
             if not box:
@@ -169,7 +177,7 @@ class Following:
             own = fit((self.x[k] - cx) / UNIT, (self.y[k] - cy) / UNIT, dx[k], dy[k], told, all_, np.array([6.0, 6.0, 0.4, 0.4]))
             enough = (told[0] + told[2]).sum() / 2
             each.append((cx, cy, *own, alike(small(a)[k], small(back)[k], near[k]), enough / (enough + ENOUGH)))
-        return alike(small(a), small(back), np.ones(len(self.x))), each
+        return same, each
 
 
 def evened(values, sure, quick, calm=CALM):
@@ -195,25 +203,46 @@ def evened(values, sure, quick, calm=CALM):
     return out
 
 
-# ---------- The light ----------
+# ---------- The light and the colours ----------
+CELLS = (72, 128)  # it is compared in so many parts across and down
 DARK = 6.0  # so much is added to both, or in a black corner any light would be a hundred times as bright
-LIGHT = (0.72, 1.4)
+AROUND = 7.0  # cells: so far around it something counts
+ELSE = 0.35  # what differs much more than everything around it is something else, such as a hand that is not in the drawing. It counts little
+WHOLE = 0.02  # how much a place has to differ in itself, until its bright and its dark parts are told apart
+MOST = (0.5, 2.2)
+GREY = np.float32([0.114, 0.587, 0.299])
 
 
-def light(guide, film, boxes):
-    """How much brighter the film is than the drawing around each file, for each of the three colours, from small pictures of both."""
+def tint(guide, film, way):
+    """What has to be done with the colours of a film, so that it gets those of the drawing: (much, plus) for blue, green and red in every cell. There it gets
+    exp(much * how bright it is + plus) times as bright. So a sky and the meadow under it are told apart up to the line between them, and nothing glows there.
+    way: how the film has moved. Gives also how much brighter it is in most places."""
     high, wide = guide.shape[:2]
-    ys, xs = np.mgrid[0:high, 0:wide]
-    out = []
-    for box in boxes:
-        if not box:
-            out.append(None)
-            continue
-        cx, cy = np.clip((box[0] + box[2]) / 2, 0, 1) * wide, np.clip((box[1] + box[3]) / 2, 0, 1) * high
-        half = max(0.6 * (box[2] - box[0]) * wide, 0.6 * (box[3] - box[1]) * high, 0.14 * wide)
-        near = np.exp(-((xs - cx) ** 2 + (ys - cy) ** 2) / half ** 2)[..., None]
-        out.append(tuple(((film * near).sum((0, 1)) / near.sum() + DARK) / ((guide * near).sum((0, 1)) / near.sum() + DARK)))
-    return out
+    a, b, u, v = way
+    mx, my = wide / 2, high / 2
+    back = np.float64([[1 + a / UNIT, -b / UNIT, u - (a * mx - b * my) / UNIT], [b / UNIT, 1 + a / UNIT, v - (b * mx + a * my) / UNIT]])
+    film = cv2.warpAffine(film, back, (wide, high), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    g, f = [cv2.resize(p, CELLS, interpolation=cv2.INTER_AREA).astype(np.float32) for p in (guide, film)]
+    wants, bright = np.log(g + DARK) - np.log(f + DARK), np.log(f @ GREY + DARK)[..., None]
+    usual = np.median(wants.reshape(-1, 3), 0)
+    off = wants - usual
+    counts = (1 / (1 + (off / ELSE) ** 2) ** 2).min(-1, keepdims=True) + 0.02
+    even = lambda p, far=AROUND: cv2.GaussianBlur(p, (0, 0), far, borderType=cv2.BORDER_REFLECT).reshape(*p.shape[:2], -1)
+    n = even(counts)
+    mean, want = even(counts * bright) / n, even(counts * wants) / n
+    much = np.clip((even(counts * bright * wants) / n - mean * want) / (even(counts * bright * bright) / n - mean * mean + WHOLE), -0.6, 0.6)
+    both = np.dstack([even(much, AROUND / 2), even(want - much * mean, AROUND / 2)])
+    return cv2.resize(both, (CELLS[0] // 2, CELLS[1] // 2), interpolation=cv2.INTER_AREA).astype(np.float32), np.exp(-usual)
+
+
+def coloured(picture, tint):
+    """A picture of the film in the colours of the drawing."""
+    high, wide = picture.shape[:2]
+    half = wide // 2, high // 2
+    even = cv2.resize(tint, half, interpolation=cv2.INTER_LINEAR)
+    bright = cv2.log(cv2.GaussianBlur(cv2.resize(picture, half, interpolation=cv2.INTER_AREA), (0, 0), 0.8).astype(np.float32) @ GREY + DARK)[..., None]
+    times = cv2.resize(np.clip(cv2.exp(even[..., :3] * bright + even[..., 3:]), *MOST), (wide, high), interpolation=cv2.INTER_LINEAR)
+    return ((picture + np.float32(DARK)) * times - np.float32(DARK - 0.5)).clip(0, 255).astype(np.uint8)
 
 
 # ---------- Laying it over ----------
@@ -225,7 +254,7 @@ def main():
     fw, fh = size_of(ffmpeg, job["film"])
     small = (WIDE, max(2, round(WIDE * fh / fw)))
     follow = Following(*small)
-    known, lit, how, quick = [[] for _ in things], [[] for _ in things], [], []
+    known, how, quick, tints, lit = [[] for _ in things], [], [], [], []
     for n, (g, f) in enumerate(zip(pictures(ffmpeg, job["guide"], *small, "bgr24"), pictures(ffmpeg, job["film"], *small, "bgr24"))):
         if n % 2 and not job.get("layer"):
             continue
@@ -234,10 +263,12 @@ def main():
         quick.append(follow.quick(grey))
         same, each = follow.look(grey, cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), boxes)
         how.append(same)
-        shines = light(*(cv2.resize(p, (72, 128), interpolation=cv2.INTER_AREA).astype(np.float32) for p in (g, f)), boxes)
         for k in range(len(things)):
             known[k].append(each[k])
-            lit[k].append(shines[k])
+        if job.get("layer"):
+            of, was = tint(g, f, follow.last)
+            tints.append(of)
+            lit.append(was[::-1])
         print(json.dumps({"seen": n + 1}), file=sys.stderr, flush=True)
     many = len(how)
     if not many:
@@ -248,23 +279,28 @@ def main():
         return
     wide, high = job["width"], job["height"]
     quick = np.array(quick)
-    # For every file: where it is, how it moves there, and its light, evened out. In parts of the picture, so that they count in every size.
+    # What is measured in one picture trembles a little, so the ones beside it count as well.
+    tints = np.stack(tints)
+    beside = np.concatenate([tints[:1], tints, tints[-1:]])
+    tints = 0.6 * tints + 0.2 * beside[:-2] + 0.2 * beside[2:]
+    # For every file: where it is and how it moves there, evened out. In parts of the picture, so that they count in every size.
     paths = []
-    for one, shine in zip(known, lit):
+    for one in known:
         there = np.array([o is not None for o in one])
         rows = np.array([[*o[:6]] if o else [0] * 6 for o in one], float) / [small[0], small[1], UNIT, UNIT, small[0], small[0]]
-        paths.append({"there": there, "rows": evened(rows, np.array([o[7] * max(0.05, o[6]) if o and o[7] > 0.1 else 0 for o in one]), quick),
-                      "light": np.clip(evened(np.array([c if c else (1, 1, 1) for c in shine], float), there.astype(float), quick * 0, 3 * CALM), *LIGHT)})
+        paths.append({"there": there, "rows": evened(rows, np.array([o[7] * max(0.05, o[6]) if o and o[7] > 0.1 else 0 for o in one]), quick)})
     fps, total, lead, shown = job["fps"], 0, job.get("lead", 0), job.get("shown")
     out = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{wide}x{high}", "-r", str(fps), "-i", "-", "-an", "-vf",
                             "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p", *job["codec"], "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", job["target"]], stdin=subprocess.PIPE)
     # The film is smaller than what comes out, so it is a little soft. Files with sharper lines than everything around them would look as if they were cut out.
     soft = SOFT * wide / fw if wide > 1.1 * fw else 0
     films, picture, had = pictures(ffmpeg, job["base"], wide, high, "bgr24"), None, 0
+    between = lambda rows, at: rows[int(at)] * (1 - at % 1) + rows[min(many - 1, int(at) + 1)] * (at % 1)
     for n, files in enumerate(pictures(ffmpeg, job["layer"], wide, high, "bgra")):
         while had <= n * job["pace"] / fps + 1e-6:
             picture, had = next(films, picture), had + 1  # its last picture stays until the files are through
-        done = over(picture, files, things, paths, min(many - 1, lead + n * 24 / fps), soft)
+        now = min(many - 1, lead + n * 24 / fps)
+        done = over(coloured(picture, between(tints, now)), files, things, paths, now, soft)
         if shown and shown[min(n, len(shown) - 1)] < 1:
             done = (done * shown[min(n, len(shown) - 1)] + 0.5).astype(np.uint8)
         out.stdin.write(done.tobytes())
@@ -278,8 +314,8 @@ def main():
     for thing, path, one in zip(things, paths, known):
         there = path["there"]
         far = np.hypot(path["rows"][there, 4], path["rows"][there, 5])
-        said.append({"id": thing["id"], **({"moved": round(float(np.median(far)), 5), "most": round(float(far.max()), 5), "same": round(float(np.median([o[6] for o in one if o])), 3), "light": [round(float(v), 3) for v in np.median(path["light"][there], axis=0)]} if there.any() else {"moved": None, "most": None, "same": None, "light": None})})
-    print(json.dumps({"pictures": total, **follows, "things": said}))
+        said.append({"id": thing["id"], **({"moved": round(float(np.median(far)), 5), "most": round(float(far.max()), 5), "same": round(float(np.median([o[6] for o in one if o])), 3)} if there.any() else {"moved": None, "most": None, "same": None, "light": None})})
+    print(json.dumps({"pictures": total, **follows, "light": [round(float(v), 3) for v in np.median(np.array(lit), axis=0)], "things": said}))
 
 
 # From what a point says, 0 to 255, to the amount of light, 0 to 1, and back in finer steps. A layer of the app is laid over something as amounts of light,
@@ -310,7 +346,7 @@ def over(picture, files, things, paths, at, soft):
     gy, gx = np.mgrid[top : bottom + CELL : CELL, left : right + CELL : CELL].astype(np.float64)
     # Whoever is nearest decides how it goes there. Within one file that is always the same way, so its shape stays as it is. What is far from all of them,
     # such as the viewer's own legs or the frame of their car, stays where it was drawn.
-    total, dx, dy, colour = np.full_like(gx, STAYS), np.zeros_like(gx), np.zeros_like(gx), np.full((*gx.shape, 3), STAYS)
+    total, dx, dy = np.full_like(gx, STAYS), np.zeros_like(gx), np.zeros_like(gx)
     grow = wide / WIDE  # the way it goes is told in points of the small picture
     for path, thing in zip(paths, things):
         if not (path["there"][lo] or path["there"][hi]):
@@ -319,16 +355,14 @@ def over(picture, files, things, paths, at, soft):
         if not box:
             continue
         x, y, a, b, u, v = path["rows"][lo] * (1 - part) + path["rows"][hi] * part
-        shine = path["light"][lo] * (1 - part) + path["light"][hi] * part
         ox, oy = np.maximum(0, np.maximum(box[0] * wide - gx, gx - box[2] * wide)), np.maximum(0, np.maximum(box[1] * high - gy, gy - box[3] * high))
         px, py = (gx - x * wide) / grow, (gy - y * high) / grow
         near = np.exp(-(ox ** 2 + oy ** 2) / (0.12 * wide) ** 2)
         total += near
         dx += near * ((a * px - b * py) * grow + u * wide)
         dy += near * ((b * px + a * py) * grow + v * wide)
-        colour += near[..., None] * shine
     even = lambda field: cv2.warpAffine(field.astype(np.float32), np.float32([[1 / CELL, 0, 0], [0, 1 / CELL, 0]]), (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-    dx, dy, colour = even(dx / total), even(dy / total), even(colour / total[..., None])
+    dx, dy = even(dx / total), even(dy / total)
     piece = files[top:bottom, left:right]
     covers = piece[..., 3:].astype(np.float32) / 255
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -337,7 +371,7 @@ def over(picture, files, things, paths, at, soft):
         own = cv2.GaussianBlur(own, (0, 0), soft)
     done = picture.copy()
     below = done[top:bottom, left:right]
-    light = TO_LIGHT[below] * (1 - own[..., 3:]) + own[..., :3] * colour ** 2.2  # so much brighter as it is seen, in amounts of light
+    light = TO_LIGHT[below] * (1 - own[..., 3:]) + own[..., :3]
     done[top:bottom, left:right] = np.where(own[..., 3:] > 0, TO_SHOWN[(light.clip(0, 1) * FINE + 0.5).astype(np.uint16)], below)
     return done
 

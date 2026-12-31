@@ -21,8 +21,12 @@ export const showsVehicle = (asset, wheels) => wheels.length > 1 && wheels.every
 // A name that the app has given, because the name of the file said nothing, see saysNothing in src/imports.js.
 export const isNamed = (name) => !/^My (character|vehicle|object|place)( \d+)?$/.test(name);
 // The one to begin with: from whoever was in a video the last time, and otherwise the first there is. Two that were put together already come last, because
-// somebody who opens this window wants to choose.
-export function firstOf(choices, profile) {
+// somebody who opens this window wants to choose. shapes: how much higher than wide the pictures are, by the key of their choice. Those that the AI copies from often
+// show the same one from several sides, and a face alone can't sit in a vehicle. So the first one that shows somebody whole, or a vehicle from the side, comes before
+// the others. A file that was made for scenes is what somebody has chosen already.
+const FITS = { character: (shape) => shape >= 1.4, vehicle: (shape) => shape <= 0.85 };
+export function firstOf(choices, profile, shapes = new Map()) {
   const single = choices.filter((c) => !c.joined);
-  return single.find((c) => c.profile.id === profile) ?? single[0] ?? choices[0] ?? null;
+  const first = single.find((c) => c.profile.id === profile) ?? single[0] ?? choices[0] ?? null;
+  return (first?.picture && single.find((c) => c.profile.id === first.profile.id && FITS[c.profile.type]?.(shapes.get(c.key)))) || first;
 }

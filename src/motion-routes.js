@@ -47,26 +47,33 @@ async function upload(req, name) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-function prepare(uses, opening) {
+const tools = (run) => ({
+  check: check(run), step: (words) => { run.step = words; }, follows: () => engineThatFollows(run), patience: followPatience,
+  generate: (build, target, more) => generate(run, build, target, more),
+});
+// real: whether the real gas can of the app is brought in the short test. draw: the app draws that test right away, because its first picture is the opening picture that
+// somebody has said yes to already.
+function prepare({ uses, opening, real, draw }) {
   if (testing) throw fail('The test is running already.', 409);
   let me;
-  testing = takeTurn({ title: 'The first picture of the movement test' }, (run) => { me = run; return prepareMotionTest({ uses, opening }, { check: check(run), step: (words) => { run.step = words; } }); }).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => { testing = null; });
+  testing = takeTurn({ title: opening ? 'The short test of your film' : 'The first picture of the movement test' }, async (run) => {
+    me = run;
+    await prepareMotionTest({ uses, opening, real }, { check: check(run), step: (words) => { run.step = words; } });
+    if (opening && draw) await makeMotionTest(tools(run), { only: 'd' });
+  }).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => { testing = null; });
   stop = () => { if (me) me.stopping = true; };
 }
 function begin(options) {
   const { approved } = describeMotionTest();
   if (!approved) throw fail('Say yes to the first picture before anything is filmed.', 409);
-  const why = whyNoMotionTest();
+  const why = options.only === 'd' ? null : whyNoMotionTest(); // what the app draws alone needs nothing of that
   if (why) throw fail(why, 409);
   if (testing) throw fail('The test is running already.', 409);
   let me;
   testing = takeTurn({ title: 'The movement test' }, (run) => {
     me = run;
     run.kill = null;
-    return makeMotionTest({
-      check: check(run), step: (words) => { run.step = words; }, follows: () => engineThatFollows(run), patience: followPatience,
-      generate: (build, target, more) => generate(run, build, target, more),
-    }, options);
+    return makeMotionTest(tools(run), options);
   }).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => { testing = null; });
   stop = () => { if (me) { me.stopping = true; me.kill?.(); } };
 }
@@ -89,11 +96,11 @@ export async function motionRoute(m, [a, b], query, read, req) {
     return describeMove();
   }
   if (a === 'test' && m === 'POST') {
-    const { what, id, stars, about, bring, uses, opening } = await read();
+    const { what, id, stars, about, bring, uses, opening, real, draw } = await read();
     if (what === 'stop') stop();
     else if (what === 'rate') rateMotionTest(id, { what: about, stars });
-    else if (what === 'keep') keepMotionTest(id);
-    else if (what === 'prepare') prepare(uses && typeof uses === 'object' ? Object.fromEntries(Object.entries(uses).filter(([, v]) => typeof v === 'string' && v).map(([k, profile]) => [k, { profile }])) : null, opening === true);
+    else if (what === 'keep') await keepMotionTest(id);
+    else if (what === 'prepare') prepare({ uses: uses && typeof uses === 'object' ? Object.fromEntries(Object.entries(uses).filter(([, v]) => typeof v === 'string' && v).map(([k, profile]) => [k, { profile }])) : null, opening: opening === true, real: real === true, draw: draw === true });
     else if (what === 'approve') approveMotionTest();
     else if (what === 'start') begin({ only: Object.hasOwn(VERSIONS, id ?? '') ? id : null, bring: (Array.isArray(bring) ? bring : []).filter((x) => Object.values(VERSIONS).some((v) => v.addon === x)) });
     else throw fail('unknown change');

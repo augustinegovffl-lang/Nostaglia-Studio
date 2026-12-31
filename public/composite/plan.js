@@ -13,6 +13,7 @@ import { bodyFor, DOES, tell } from './you.js';
 export { widthOf };
 export const MOST_SECONDS = 60;
 export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
+export const MOST_SWAY = 10; // how much more than a calm one the viewer's head can sway, see swayOf in you.js
 export const LIGHT = { side: 40, high: 35, shadow: 0.5, blur: 0.5, much: 0.65, bright: 0, warm: 0, haze: 0.15, grain: 1 };
 export const blankScene = () => ({ seconds: 8, background: { colour: '#7d8790' }, view: { ...VIEW }, light: { ...LIGHT }, camera: { kind: 'breath', much: 1 }, things: [], front: [] });
 
@@ -68,7 +69,7 @@ function cleanThing(t) {
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), haze: number(t.look.haze, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
-    sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
+    sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), grass: t.grass === true || undefined, rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
     ignores: t.ignores === true || undefined, // it doesn't turn along with the viewer
     flat: t.flat === true || undefined, // and whoever sits in it is seen as flat as its picture, also from the side, see towards.js
@@ -86,7 +87,7 @@ function cleanYou(y, seconds) {
   const does = (Array.isArray(y.does) ? y.does : []).slice(0, 40).map((a) => (id(a?.id) && !seen.has(a.id) && seen.add(a.id) && Object.hasOwn(DOES, a.what) ? only({
     id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
     spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
-    at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
+    at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : number(a.glance, 0.3, 3, undefined), lid: number(a.lid, 0, 1, undefined),
     pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined, runs: (a.what === 'say' && a.runs === true) || undefined, upTo: a.what === 'say' ? number(a.upTo, 0, 1, undefined) || undefined : undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
@@ -98,7 +99,10 @@ function cleanYou(y, seconds) {
   const runs = (number(y.until, 0, 3600, NaN) - (start?.since ?? 0)) / seconds;
   const until = runs >= 0.5 && runs <= 2 && Math.abs(runs - 1) * seconds > 0.02 ? y.until : undefined;
   const lands = ['yaw', 'pitch', 'used'].every((k) => Number.isFinite(y.lands?.[k])) ? { yaw: number(y.lands.yaw, -540, 540, 0), pitch: number(y.lands.pitch, -90, 90, 0), used: number(y.lands.used, 0, 1, 0) } : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, lands });
+  // From where to where the eyes are on a calm way that the scene before has begun, or the next one ends, see steady.js.
+  const spot = (p) => (['x', 'y', 'z', 'yaw', 'pitch'].every((k) => Number.isFinite(p?.[k])) ? { x: number(p.x, -80, 80, 0), y: number(p.y, -3, 3, 0), z: number(p.z, -80, 80, 0), yaw: number(p.yaw, -540, 540, 0), pitch: number(p.pitch, -90, 90, 0) } : undefined);
+  const ground = only({ from: spot(y.ground?.from), to: spot(y.ground?.to) });
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, lands, ground: Object.keys(ground).length ? ground : undefined });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {
@@ -148,7 +152,7 @@ export function cleanScene(s) {
     light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1),
       // The viewer's own car can get more or less of it than everybody outside.
       ...(l.car && typeof l.car === 'object' && { car: { much: number(l.car.much, 0, 1, 0.65), bright: number(l.car.bright, -1, 1, 0) } }) },
-    camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
+    camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, c.kind === 'you' ? MOST_SWAY : 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
@@ -177,8 +181,8 @@ export function farOf(f, { background, view }, size, aspect = 9 / 16) {
 }
 
 const MOST_STANDS = 8; // things that stand at a place by themselves, see stands.js
-// What else is known about its place: further pictures of it, those of this scene and those that came with the place, the road through it, and what stands there. All of that
-// only fits the place as it was seen when it was measured, see viewKey.
+// What else is known about its place: further pictures of it, those of this scene and those that came with the place, the road through it, what stands there, and how its picture
+// goes on beyond its left edge. All of that only fits the place as it was seen when it was measured, see viewKey.
 function beyond(video, scene, back, at) {
   const key = viewKey(scene);
   const [own, came] = [scene.background.nearer, back?.nearer].map((list) => (list ?? []).filter((n) => n.of === key));
@@ -187,7 +191,7 @@ function beyond(video, scene, back, at) {
     ...came.map((n) => ({ ...n, url: at(back.id, n.file), ...(n.front && { front: { ...n.front, url: at(back.id, n.front.file) } }) })),
   ].slice(0, MOST_NEARER);
   const stands = (back?.stands ?? []).filter((x) => x.of === key).slice(0, MOST_STANDS).map((x) => ({ ...x, url: at(back.id, x.file) }));
-  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }) };
+  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }), ...(back?.edges?.of === key && { edges: back.edges }) };
 }
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
 // older: with the head as it was moved before clips said where they end. Only for whoever wants to know where such a clip ends, see src/composite/begins.js.

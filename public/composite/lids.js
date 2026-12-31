@@ -68,7 +68,7 @@ function stream() {
       w.copy(from).multiplyScalar(-2 * (1 - k)).addScaledVector(bend, 2 - 4 * k).addScaledVector(to, 2 * k).normalize();
       u.set(1, 0, 0).addScaledVector(w, -w.x).normalize();
       v.crossVectors(w, u);
-      const tip = Math.sqrt(Math.max(0, Math.min(1, (begin > 0 ? j / 4 : 1), (end < 1 ? (ALONG - j) / 3 : 1))));
+      const tip = Math.sqrt(Math.max(0, Math.min(1, j / (begin > 0 ? 4 : 2), (end < 1 ? (ALONG - j) / 3 : 1)))); // it is closed where it begins, and has no hole there
       const r = s * tip * (0.0064 - 0.0022 * k) * (1 + 0.11 * Math.sin(k * 23 - t * 37) + 0.08 * Math.sin(k * 41 - t * 53 + 1));
       for (let i = 0; i < SIDES; i += 1) {
         const a = (i / SIDES) * 2 * Math.PI;

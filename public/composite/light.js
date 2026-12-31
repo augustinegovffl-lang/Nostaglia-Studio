@@ -68,6 +68,8 @@ export function guessLight(place, view) {
   };
 }
 
+const STEP = 1.5; // `bright` of 1 is 2 ** 1.5 times the light
+export const brighter = (more) => Math.log2(1 + more) / STEP; // which `bright` gives so much more light. more: 1 for twice as much, 2 for three times as much
 // The light that falls onto somebody at one spot. box: where they are in the picture, [x, y, w, h]. much: how strongly the place colours them,
 // from 0 (as in the file) to 1. Gives three factors for the whole, for what the ground gives back, and for the sky above, and the colour of
 // the air behind.
@@ -87,7 +89,7 @@ export function lightAt(place, view, box, { much = 0.65, bright: more = 0, warm 
   const tint = hue.map((v) => clamp(Math.max(0.02, v) ** (much * 0.8), 0.35, 2.2));
   const back = bright(tint);
   const warmth = [1 + 0.35 * warm, 1 + 0.03 * warm, 1 - 0.35 * warm];
-  const all = tint.map((v, c) => (v / back) * gain * 2 ** (more * 1.5) * warmth[c]);
+  const all = tint.map((v, c) => (v / back) * gain * 2 ** (more * STEP) * warmth[c]);
   // What is almost black has no colour that anybody could name, so it doesn't colour much either.
   const share = (from) => { const l = Math.max(1e-5, bright(from)); const k = l / (l + 0.02); return from.map((v) => clamp(1 + ((v / l) ** (much * 0.7) - 1) * k, 0.4, 2)); };
   const horizon = place.part(0, view.horizon - 0.06, 1, view.horizon + 0.01);

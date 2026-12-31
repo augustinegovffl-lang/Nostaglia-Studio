@@ -38,8 +38,8 @@ export const PARTS = [
     pretend: null, real: 'A browser without a window drew a film of seven scenes out of plain figures, 54 seconds: your own car, the way there, the can, the fuel, the glance, and how it drives away. After every scene it waited for a yes.' },
   { id: 'along', name: 'The video AI films your scenes, and your own files are laid over that', tests: ['along', 'along-more', 'along-next', 'which-film', 'lay-over', 'movement-own'], station: null,
     pretend: 'Films that go away from their drawing by as much as the one that your Mac made on December 29, 2 to 5 of 1080 points. Your files went along with them: they were off by half a point to 1 point usually, and by 1 to 2 when all of the ground was painted anew. A film that shows something else was thrown away, and the scene stayed as the app draws it.', real: null },
-  { id: 'direction', name: 'Your direction, checked after every scene', tests: ['direction'], station: 'film', shows: 'All scenes are joined to one film, and it keeps its direction', only: true,
-    pretend: 'A film out of plain shapes that keeps 17 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
+  { id: 'direction', name: 'Your direction, checked after every scene', tests: ['direction', 'shown', 'sounding'], station: 'film', shows: 'All scenes are joined to one film, and it keeps its direction', only: true,
+    pretend: 'A film out of plain shapes that keeps 22 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];

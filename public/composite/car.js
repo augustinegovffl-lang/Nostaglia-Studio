@@ -49,7 +49,9 @@ export const THROUGH = `
   float cBox(vec2 q, vec4 b) { return min(min(q.x - b.x, b.y - q.x), min(q.y - b.z, b.w - q.y)); }
   float cThrough(vec3 p, vec3 r, float rough) {
     float wide = .01 + 2. * rough * rough, seen = 0., free = 1.;
-    if (r.z > 1e-3) { float t = max(0., (-.05 - p.z) / r.z); free = 1. - cSharp(cBox(p.xy + r.xy * t, vec4(-2., 2.75, -.86, .72)), wide * t + .02); }
+    // How much of what a rough surface throws back goes towards the car. Along its side that changes slowly, not from one point to the next.
+    float lean = smoothstep(-wide, wide, r.z);
+    if (lean > 0.) { float t = max(0., (-.05 - p.z) / max(r.z, .5 * wide)); free = 1. - lean * cSharp(cBox(p.xy + r.xy * t, vec4(-2., 2.75, -.86, .72)), wide * t + .02); }
     if (r.z < -1e-3) {
       float t = max(0., p.z / -r.z), s = wide * t + .004;
       vec2 q = p.xy + r.xy * t;
@@ -129,7 +131,7 @@ const LIGHT = `
 const MIRRORED = `
   uniform vec4 cBall; // the middle of the ball, and its radius
   uniform vec3 cGlass, cAhead; // the middle of the glass, and where it looks
-  varying vec3 cOn; // where on the glass it is seen
+  varying vec3 cSeems; // where it seems to be, behind the glass
   varying float cBefore;
 `;
 const MIRRORED_MAIN = `
@@ -145,19 +147,39 @@ const MIRRORED_MAIN = `
     cN = normalize(mix(cN, normalize(a / la + b / lb), 1. / (1. + .5 * cBall.w * (1. / la + 1. / lb))));
   }
   cM = cBall.xyz + cN * cBall.w;
-  cOn = cM - cGlass;
+  // In a glass like that everything seems to stand behind it, within half of the radius of the ball. There a straight edge stays nearly straight, and what
+  // is in the middle between two points of a long part stays in the middle of it.
   float cFar = distance(cPoint, cM);
-  // Right in front of the glass, and what is further away further back.
-  mvPosition = viewMatrix * vec4(cM + normalize(cameraPosition - cM) * .004 * (1. - .85 * cFar / (cFar + 1.5)), 1.);
+  cSeems = cM - normalize(cameraPosition - cM) * cFar * cBall.w / (cBall.w + 2. * cFar);
+  mvPosition = viewMatrix * vec4(cSeems, 1.);
   gl_Position = projectionMatrix * mvPosition;
 `;
+// The edge of the glass is ground a little aslant, and a dark seal is around it. Where it is close to the frame, the frame is seen in it.
+const GROUND = [0.957, 0.984]; // from where to where, in parts of the way from its middle to its edge
 const ON_GLASS = `
-  uniform vec3 cAcross, cUp;
+  uniform mat4 projectionMatrix;
+  uniform vec4 cBall;
+  uniform vec3 cGlass, cAcross, cUp;
   uniform float cSquare;
-  varying vec3 cOn;
+  varying vec3 cSeems;
   varying float cBefore;
-  float cBeyond() { return pow(pow(abs(dot(cOn, cUp)), cSquare) + pow(abs(dot(cOn, cAcross)), cSquare), 1. / cSquare); } // cAcross and cUp are as long as one part of its width and height
+  float cBeyond(vec3 on) { return pow(pow(abs(dot(on, cUp)), cSquare) + pow(abs(dot(on, cAcross)), cSquare), 1. / cSquare); } // cAcross and cUp are as long as one part of its width and height
 `;
+// Every point of it is drawn right in front of the glass, and what is further away further back. That is worked out for each point of the picture: between the
+// corners of a long part the glass bulges further than two parts of a car are apart, so one would come through the other with a ragged edge.
+const ON_GLASS_MAIN = `
+  if (cBefore < 0.) discard;
+  {
+    vec3 way = normalize(cSeems - cameraPosition), to = cameraPosition - cBall.xyz;
+    float b = dot(to, way), d = b * b - dot(to, to) + cBall.w * cBall.w;
+    if (d < 0.) discard;
+    vec3 on = cameraPosition - way * (b + sqrt(d));
+    if (cBeyond(on - cGlass) > ${GROUND[0].toFixed(3)}) discard;
+    vec4 at = projectionMatrix * viewMatrix * vec4(on - way * .004 * (1. - 1.9 * distance(cSeems, on) / cBall.w), 1.);
+    gl_FragDepth = .5 + .5 * at.z / at.w;
+  }
+`;
+export const IN_MIRROR = { vertex: MIRRORED, vertexMain: MIRRORED_MAIN, fragment: ON_GLASS, fragmentMain: ON_GLASS_MAIN };
 const GLASS_VERTEX = 'varying vec3 at_, normal_; void main() { vec4 w = modelMatrix * vec4(position, 1.); at_ = w.xyz; normal_ = (modelMatrix * vec4(normal, 0.)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 // The place in a direction, for the glass and for what the paint and the handles throw back. start: where the ray begins and where it goes.
 const placeFragment = (colour, more, start, end) => {
@@ -174,8 +196,6 @@ const LEVEL = 20;
 const ASIDE = -3.9;
 const LESS = 0.16;
 const SEAM = 0.037; // how far inside of the window the seam along the door is
-// Its edge is ground a little aslant, and a dark seal is around it. Where it is close to the frame, the frame is seen in it.
-const GROUND = [0.957, 0.984]; // from where to where, in parts of the way from its middle to its edge
 const HIGH = 0.0115; // how far the frame stands out in front of it, in metres
 const glassFragment = (colour) => placeFragment(colour, 'varying vec3 at_, normal_; uniform float dim, cLevel, cAside, cSquare; uniform vec3 cGlass, cAhead, cAcross, cUp; float out_; vec2 on_; float cEdge(vec2 p) { p = abs(p); return pow(pow(p.x, cSquare) + pow(p.y, cSquare), 1. / cSquare); }', `
   vec3 o = at_ - cGlass; on_ = vec2(dot(o, cAcross), dot(o, cUp)); out_ = cEdge(on_);
@@ -303,7 +323,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${VERTEX}${mirrored ? MIRRORED : ''}`).replace('#include <project_vertex>', main);
       if (mirrored) shader.vertexShader = shader.vertexShader.replace('vViewPosition = - mvPosition.xyz;', 'vViewPosition = (viewMatrix * vec4(cM - cPoint, 0.)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${FRAGMENT}${mirrored ? ON_GLASS : ''}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${PATTERN}`).replace('#include <lights_fragment_maps>', LIGHT);
-      if (mirrored) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `if (cBefore < 0. || cBeyond() > ${GROUND[0].toFixed(3)}) discard;\n#include <clipping_planes_fragment>`);
+      if (mirrored) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `${ON_GLASS_MAIN}\n#include <clipping_planes_fragment>`);
     };
     made.push(m);
     return m;

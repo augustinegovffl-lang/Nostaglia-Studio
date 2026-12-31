@@ -133,6 +133,17 @@ function lightOn(told) {
   const [bright, red] = [usual('bright'), usual('red')];
   return [bright < 0.7 ? 'darker' : bright > 1.4 ? 'brighter' : null, red > 1.5 ? 'redder' : red < 0.67 ? 'bluer' : null].filter(Boolean).join(' and ') || null;
 }
+// A film of the video AI goes its own way, so nobody knows when something of theirs should be seen in it. told: the moments that can be told. Says when it is seen
+// as in its picture, and when it isn't any more.
+const inWords = (all) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join(''));
+function comesAndGoes(name, told, since) {
+  const fits = stretches(told, (i) => !told[i].wrong).map((s) => s.map((i) => told[i].at));
+  const why = 'It is out of the picture or turned, or it looks different.';
+  if (!fits.length) return `The app doesn't find your picture of ${name} in it at two moments in a row. ${why}`;
+  if (fits.length === 1 && fits[0][0] < since) return `From ${once(since)} seconds on the app doesn't find your picture of ${name} in it any more. ${why}`;
+  const seen = `${large(name)} looks like your picture ${inWords(fits.map(([a, b]) => `from ${once(a)} to ${once(b)}`))} seconds.`;
+  return `${seen} ${fits.at(-1)[1] === told.at(-1).at ? `${fits.length > 1 ? 'In between' : 'Before that'} the app doesn't find it: it was out of the picture or turned, or it looked different.` : `After that the app doesn't find it any more. ${why}`}`;
+}
 // one: what sumUp gives. sure: whether the scene knows where it should be, because the app put it there itself. Then a moment in which it can't be found is
 // a fault, and in a clip of the video AI (made) it may only have moved. still: whether nothing of it may move, not even a hand. single: whether it is one picture
 // and no clip, so that there are no seconds in it.
@@ -152,8 +163,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
     const { what, value, high } = wrong.wrong;
     // Whoever walks, turns or bends down in a clip has other lines and other proportions than in the picture, and that is no fault.
     if (sure || still || what === 'colours') return answer('changed', what, wrong.at, say(what, wrong.at, value, high));
-    return answer('unsure', what, wrong.at, single ? `Your picture of ${name} doesn't fit over this one. ${Who} is seen in another way here, or looks different.`
-      : `From ${once(wrong.at)} seconds on your picture of ${name} doesn't fit over it any more. It has moved or turned, or it looks different.`);
+    return answer('unsure', what, wrong.at, single ? `Your picture of ${name} doesn't fit over this one. ${Who} is seen in another way here, or looks different.` : comesAndGoes(name, told, wrong.at));
   }
   const light = lasting((m) => m.then?.tint > LIMITS.tint && m.now.seen >= LIMITS.most);
   if (light) return answer('changed', 'light', light.at, `The colour of ${name} changes at ${once(light.at)} seconds.`);

@@ -94,17 +94,18 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
 }
 
 // The question about one scene. asks: { n, name, url, given, rows, then, byAi, compares, text }, see asksOf in src/autopilot/index.js. then: what comes after a
-// yes, { n } for the next scene, { join } for the whole film, or null.   goesOn: whether that happens by itself.   compare(): opens the AI Lab with this scene.
+// yes, { n } for the next scene, { n, name } for one that has to be put together first, { join } for the whole film, or null.   goesOn: whether that happens by
+// itself. Putting a scene together never does.   compare(): opens the AI Lab with this scene.
 export function askAboutScene(asks, { goesOn, answer, compare }) {
   const { n, name, url, given, rows, then, byAi, compares, text } = asks;
-  const next = then && (then.join ? 'join all scenes' : `make scene ${then.n}`);
-  const more = next && !goesOn;
+  const next = then && (then.join ? 'join all scenes' : then.name ? `make the next one: ${then.name}` : `make scene ${then.n}`);
+  const more = next && (!goesOn || !!then.name);
   const quiet = [
     more ? button('Only keep it', () => answer({ yes: true }), { class: 'text' }) : null,
     compares ? button('Not sure? Compare other versions of it', () => compare(), { class: 'text', title: 'In the AI Lab: you walk slower or faster, you look for a longer or a shorter moment, and more. Your film stays as it is until you take one of them.' }) : null,
   ].filter(Boolean);
   return sideBySide({
-    question: `Is scene ${n} right? "${name}"`, says: [text, ...(next && goesOn ? [`After your yes it goes on by itself: ${next}.`] : [])],
+    question: `Is scene ${n} right? "${name}"`, says: [text, ...(next && !more ? [`After your yes it goes on by itself: ${next}.`] : [])],
     made: byAi ? 'generated' : 'composited', originals: given, result: { url, kind: 'clip' }, checks: sceneChecks(rows),
     names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
     onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),

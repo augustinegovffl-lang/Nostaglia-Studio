@@ -24,6 +24,8 @@ import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
 import { checkScene, scenesNow } from './scene.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
+import { asApproved } from './shown.js';
+import { soundsIn } from './sounding.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
@@ -54,12 +56,16 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const film = filmIn(look(), name);
   const planned = plannedFor(look(), film);
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
-    cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
+    cuts: planned.cuts, spoken: film.spoken, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
   // Nothing else is known when this can't be told, so it never holds up the report.
   const alike = await time('alike', () => hands.think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Next to the given pictures: ${err.message}`); return null; });
-  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }) };
+  const shown = await time('shown', () => hands.think(`Comparing "${planned.title}" with its scenes`, (run) => asApproved(look(), fileOf(look(), film), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
+    .catch((err) => { hands.check(); console.error(`Next to its scenes: ${err.message}`); return null; });
+  const sounds = await time('sounds', () => hands.think(`Listening for every sound of "${planned.title}"`, (run, letBy) => soundsIn(look(), fileOf(look(), film), planned, { spoken: film.spoken, check: letBy }), { alone: false }))
+    .catch((err) => { hands.check(); console.error(`Every sound in the film: ${err.message}`); return null; });
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }), ...(shown && { shown }), ...(sounds && { sounds }) };
   e.opening = opening(e);
 
   const project = look();

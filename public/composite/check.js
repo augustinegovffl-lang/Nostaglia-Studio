@@ -89,7 +89,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
       if (asset && asset.kind !== 'model') {
         const has = (asset.box?.[3] ?? 1) * asset.height;
         const needs = highAt(plan.view, a.tall, Math.max(0.35, mine || along ? Math.hypot(a.far - eyes.z, a.side - eyes.x) : a.far - eyes.z)) * height;
-        if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
+        if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here. The lines of a drawing stay sharp, but small things in it get soft, and so does a photograph. A larger file, or a spot further away, keeps all of it sharp.`);
       }
       // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts, and what is in a hand doesn't stand.
       for (const b of here) if (b.thing.id > thing.id && hasIt(a) !== b.thing.id && hasIt(b) !== thing.id) {

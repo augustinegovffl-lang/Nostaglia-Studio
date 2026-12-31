@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { whatIsNext } from '../../public/composite/stories.js';
 import { stepsOf } from '../composite/steps.js';
+import { putNext } from '../composite/next.js';
 import { onlyForWords } from '../composite/words.js';
 import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
@@ -82,7 +83,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
     return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job) }, sent: sent && sent.text, ...(longer && { longer }) };
   });
   const [why, ends, voice] = [whyNotYet(project), hasItsEnd(project), linesOf(project)];
-  const comes = !why && !ends && scenes.length && scenes.every((s) => s.state === 'kept') ? whatIsNext(project) : null;
+  const comes = scenes.length ? comesNext(project, scenes.some((s) => s.state !== 'kept')) : null;
   const films = filmsOf(project);
   const next = nextOf(project, scenes, jobs, films, voice);
   // About how long the video AI takes for it, in minutes, or null as long as nobody can know that on this Mac.
@@ -94,6 +95,8 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
     ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films,
   };
 }
+// The scene that has to be put together next: { name, n }, or null. open: whether one that is there still waits for a yes.
+export const comesNext = (project, open) => (open || whyNotYet(project) || hasItsEnd(project) ? null : whatIsNext(project));
 // What is said when every scene so far has its yes, and the film isn't over yet.
 export const soFar = (comes) => `Every scene so far has your yes. ${comes ? `The next one is "${comes.name}". It` : 'The next one'} has to be put together first.`;
 const AT_IT = ['working', 'waiting', 'asking'];
@@ -153,7 +156,10 @@ const sceneOk = {
     const project = projectOf(me);
     const { n, rows } = scenesNow(project).find((s) => s.scene === me.job.wants.scene);
     const found = rows.filter((r) => r.state === 'found').length;
-    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'} Only you can say whether it is right.`;
+    const scene = sceneOf(me);
+    // Whoever has written something for it would wait for it, and think that it is missing.
+    const quiet = hasWords(scene) && !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : '';
+    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${quiet} Only you can say whether it is right.`;
   },
 };
 const keep = {
@@ -165,8 +171,11 @@ const keep = {
     if (stateOf(project, scene).files.clip !== me.gave('look').file) return me.back('film', 'The scene was changed after you looked at it');
     if (stateOf(project, scene).state !== 'kept') { say(project, scene, { state: 'kept' }); store.saveProject(project); }
     me.set({ result: { scene: scene.id, n: numberOf(project, scene.id) } });
-    // Whoever wants the next one right away has pressed that button.
-    const next = me.gave('scene-ok').pick === 'next' && nextJobOf(store.getProject(project.id));
+    // Whoever wants the next one right away has pressed that button. When it isn't there yet, it is put together first, the same way as on the page of the film.
+    // Nobody has said yes to that one by it: they see it as soon as it is made.
+    const pick = me.gave('scene-ok').pick === 'next';
+    if (pick && comesNext(project, scenesNow(project).some((s) => s.state !== 'kept'))) { putNext(project); store.saveProject(project); }
+    const next = pick && nextJobOf(store.getProject(project.id));
     if (next) addJob(next);
     return { kept: true };
   },

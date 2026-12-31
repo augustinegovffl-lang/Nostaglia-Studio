@@ -51,6 +51,7 @@ export async function bringFilm(project, file, { name = 'Film', hushed = true } 
 }
 // The places that came with the app, see public/composite/places. Each is a folder with its pictures and place.json: its name, that an AI model has painted
 // it (painted), its light, its sound, how strong the wind in its grass is (wind), how somebody sees it (view), and spots where a vehicle or something small can stand.
+// before: the pictures of it with which it came in older versions of the app. Everything else that is known about the place fits them too, see newerPlaces.
 const PLACES = fileURLToPath(new URL('../../public/composite/places/', import.meta.url));
 export const placesHere = () => fs.readdirSync(PLACES).map((id) => { const place = readJson(path.join(PLACES, id, 'place.json'), null); return place && { id, ...place }; }).filter(Boolean);
 // One of them for a video. It is a picture like any other there, and can be exchanged for one from the library. Gives { asset, place }.
@@ -72,10 +73,11 @@ export async function bringPlace(project, name) {
   return { asset, place };
 }
 // What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
-// the road that runs through it (road, see public/composite/drive.js), and what stands there (stands, see public/composite/stands.js). It belongs to the view in which the place came.
-function known({ view, nearer = [], road = null, stands = [] }, asset) {
+// the road that runs through it (road, see public/composite/drive.js), what stands there (stands, see public/composite/stands.js), and for how many degrees its picture runs back
+// beyond its left edge (edges.left, see wayAround in public/composite/surroundings.js). It belongs to the view in which the place came.
+function known({ view, nearer = [], road = null, stands = [], edges = null }, asset) {
   const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
-  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }), ...(edges && { edges: { ...edges, of } }) };
 }
 const along = ({ nearer = [], stands = [] }) => [...nearer.flatMap((n) => [n.file, n.front?.file]), ...stands.map((x) => x.file)].filter(Boolean);
 function alongWith(place, dir, asset) {
@@ -89,9 +91,31 @@ function knowsLess(project, a, place) {
   const [dir, now] = [kitDir(projectDir(project.id), a.id), path.join(PLACES, place.id)];
   const told = Object.entries(known(place, a.id)).every(([key, what]) => JSON.stringify(a[key]) === JSON.stringify(what));
   if (told && along(place).every((file) => bytesOf(path.join(dir, file)) === bytesOf(path.join(now, file)))) return false;
-  const mine = path.join(dir, a.original?.[0]?.file ?? '');
-  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(now, place.picture)));
+  return isAppsOwn(a, dir, place);
 }
+// Whether its picture is one with which the app has brought the place, today or before, and not one that somebody has put there instead.
+function isAppsOwn(a, dir, place) {
+  const name = path.basename(a.original?.[0]?.file ?? '');
+  const mine = path.join(dir, name);
+  return [place.picture, ...(place.before ?? [])].includes(name) && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(path.join(PLACES, place.id, name)));
+}
+// Of some places the app has a better picture by now than a video does. A video keeps the one that it began with, because the yes to its opening picture belongs to it. This
+// brings the better ones there and gives what has to be written about them, [{ asset, is }], but doesn't use them yet: see withNewer.
+export async function newerPlaces(project) {
+  const list = [];
+  for (const a of Object.values(project.kit ?? {})) {
+    const place = a.place && placesHere().find((p) => p.id === a.place);
+    const dir = kitDir(projectDir(project.id), a.id);
+    if (!place || a.original?.[0]?.file === place.picture || !isAppsOwn(a, dir, place)) continue;
+    const file = path.join(dir, place.picture);
+    fs.copyFileSync(path.join(PLACES, place.id, place.picture), file, fs.constants.COPYFILE_FICLONE);
+    await thumbOf(['-i', file], path.join(dir, 'thumb-2.png'));
+    const { sheet, turned, ...found } = await measurePicture(file);
+    list.push({ asset: a.id, is: { original: [{ file: place.picture, name: place.picture, bytes: fs.statSync(file).size }], ...found, thumb: 'thumb-2.png' } });
+  }
+  return list;
+}
+export const withNewer = (project, list) => { for (const { asset, is } of list) if (project.kit?.[asset]) Object.assign(project.kit[asset], is); };
 // A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
 // somebody has changed in a scene. Says whether there was anything.
 export function bringMore(project) {
@@ -177,7 +201,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: Math.round(from * fps), width, height, ...(clear && { png: true }), measured }, target,
     { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
-  return { seconds, fps };
+  return { seconds, fps, width, height };
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
@@ -195,6 +219,14 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   return target;
 }
 
+// How well the app draws the viewer's own hands and clothes. The number goes up when it has learned to draw them better: since 2 cloth has folds and a shoe has laces,
+// and the evening lies on both. A finished scene stays as somebody has said yes to it, also when the app is a newer one. Its clip keeps this number, so the page can
+// say that the hands from before are in it, and somebody can have it drawn once more. Otherwise a film would show two kinds of sleeves.
+export const BODY = 2;
+const BY_HAND = ['walk', 'take', 'give', 'pour', 'put', 'touch', 'wave', 'back', 'out']; // what somebody does with a body that is seen
+export const showsBody = ({ composite: c }) => c?.camera?.kind === 'you' && !!c.you?.does?.some((d) => BY_HAND.includes(d.what));
+export const hasOldBody = (scene, clip) => !!clip && showsBody(scene) && (clip.body ?? 1) < BODY;
+
 // Every finished film of a scene is a version of its clip, with everything that it was made with, so nothing that was made before is written
 // over and every one can be brought back.
 // ended: where the viewer stands and looks at its end. A newer version may work that out a little otherwise, and the next scene has to begin where this clip ends.
@@ -202,10 +234,23 @@ const endOf = (project, c) => (c.camera.kind === 'you' ? onwardFrom(project, c).
 export const madeWith = (project, scene) => {
   const c = cleanScene(scene.composite);
   const kit = Object.fromEntries(filesOf(project, c).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }]));
-  return { way: 'manual', settings: structuredClone(c), kit, ended: endOf(project, c) };
+  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), settings: structuredClone(c), kit, ended: endOf(project, c) };
 };
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
+}
+// Something is another one now that nobody can see in this scene, such as what stands outside of the view. So its clips are still those of the scene as it is.
+export function staysDrawn(project, scene, change) {
+  const keys = () => ({ drawn: drawnKey(project, scene), key: compositeKey(project, scene) });
+  const was = keys();
+  change();
+  const now = keys();
+  for (const v of project.media?.[scene.id]?.clips ?? []) {
+    for (const k of ['drawn', 'key']) if (v[k] === was[k]) v[k] = now[k];
+    if (v.along?.of === was.drawn) v.along.of = now.drawn;
+  }
+  const said = project.along?.[scene.id];
+  if (said?.of === was.drawn) said.of = now.drawn;
 }
 // Back to the way a scene was when one of its films was made.
 export function bringVersionBack(project, scene, file) {

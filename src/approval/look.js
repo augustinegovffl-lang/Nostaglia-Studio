@@ -339,13 +339,15 @@ export function oddIn(project, scene) {
   const plan = planNow(project, scene);
   const { never, unseen } = momentsOf(plan);
   const { found } = checkPlan(plan, { aspect: ASPECT, height: FILM.height });
-  // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js.
+  // In a video that follows a plan, what the viewer only finds later stands there from the beginning, outside of what is seen, see src/composite/meeting.js. Once
+  // they have it, it goes with them, and nobody expects to see it in every scene.
   const later = project.direction ? plan.things.find((x) => x.asset === project.direction.fuel)?.name : null;
+  const isTheirs = project.scenes.slice(0, Math.max(0, project.scenes.indexOf(scene))).some((s) => s.composite?.you?.does?.some((d) => d.what === 'take'));
   const narrow = found.filter((f) => f.kind === 'narrow').map((f) => ({ level: 'warn', text: f.text }));
   return [
     ...olderIn(project, plan),
     ...(narrow.length ? narrow : besideLater(project, scene, plan)),
-    ...never.map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
+    ...never.filter((name) => name !== later || !isTheirs).map((name) => (name === later ? { level: 'info', text: `${name} is there already, outside of this view. You find it in a later scene.` }
       : { level: 'warn', text: `${name} is hardly seen anywhere in this scene. Move it into the picture, or make it larger.` })),
     ...unseen.filter((name) => !never.includes(name)).map((name) => ({ level: 'warn', text: `The eyes of ${name} look elsewhere in this scene, but they are outside of the picture then, so nobody sees it.` })),
     ...found.filter((f) => ['soft', 'floating', 'sinking', 'collision'].includes(f.kind) && f.at < 0.5 && f.bad >= 0.3).slice(0, 3).map((f) => ({ level: 'warn', text: f.text })),

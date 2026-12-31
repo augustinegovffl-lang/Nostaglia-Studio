@@ -146,7 +146,7 @@ test('The three versions get the same words, and nobody else\'s character is in 
   }
 });
 
-test('The same eight seconds three times, and a movement out of a video', { skip: opencv.skip || (!BROWSER && 'there is no browser here that could draw the scene'), timeout: 900000 }, async (t) => {
+test('The same eight seconds three times, and a movement out of a video', { skip: opencv.skip || (!BROWSER && 'there is no browser here that could draw the scene'), timeout: 1800000 }, async (t) => {
   pretend('real');
   comfy.film = (inputs, target) => {
     const frames = String(inputs.num_frames);
@@ -188,10 +188,15 @@ test('The same eight seconds three times, and a movement out of a video', { skip
     assert.ok(c.measured.seconds > 0);
     assert.equal(c.cost, 0);
     const clips = comfy.log.flatMap((g) => Object.values(g)).filter((n) => n.inputs.num_frames);
-    assert.deepEqual(clips.map((n) => n.inputs.num_frames), [97, 97, 97, 105]);
+    assert.deepEqual(clips.map((n) => n.inputs.num_frames), [97, 105, 97, 97], 'C first, because the scenes can only use that one');
+    // Beside them stands what the app draws alone, as large as every scene, and nobody has to wait for the others to see it.
+    const { drawn: d } = said;
+    assert.deepEqual([said.versions.length, d.letter, d.drawn, d.addon, d.size], [3, 'D', true, null, { width: 180, height: 320, fps: 24 }]);
+    assert.ok(d.film && d.measured.seconds > 0 && fs.statSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', path.basename(d.film))).mtimeMs < fs.statSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', path.basename(c.film))).mtimeMs);
+    assert.deepEqual(d.problems, [], 'nothing stands still in it, jumps or is too dark');
     const [first, second] = clips.filter((n) => n.class_type === 'NostalgiaFollow').map((n) => JSON.parse(n.inputs.plan));
     assert.ok(first.pictures.length === 1 && !first.before && second.before && !second.pictures.length);
-    for (const v of [a, c]) assert.equal(Number(spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', path.basename(v.film))], { encoding: 'utf8' }).stdout.trim().replace(',', '')), FRAMES);
+    for (const v of [a, c, d]) assert.equal(Number(spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', path.basename(v.film))], { encoding: 'utf8' }).stdout.trim().replace(',', '')), FRAMES);
   });
   await t.test('Stars and the saved way stay', async () => {
     assert.equal((await call('POST', '/api/move/test', { what: 'rate', id: 'c', about: 'same', stars: 4 })).body.test.versions[2].rated.same, 4);
@@ -199,6 +204,27 @@ test('The same eight seconds three times, and a movement out of a video', { skip
     const { body } = await call('POST', '/api/move/test', { what: 'keep', id: 'c' });
     assert.deepEqual(body.test.saved, { id: 'c', way: 'real' });
     assert.equal(body.motions.find((m) => m.id === 'step-down').worked.real.liked, 1);
+  });
+  await t.test('A test from before gets the film that the app draws alone, and what was filmed and said there stays', async () => {
+    const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'roadside.json');
+    const { d: _, ...older } = JSON.parse(fs.readFileSync(file)).versions;
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), versions: older }));
+    const before = await until(shown);
+    assert.ok(before.approved && before.versions[0].film && !before.drawn.film);
+    assert.equal((await call('POST', '/api/move/test', { what: 'keep', id: 'd' })).status, 409, 'it isn\'t there yet');
+    const filmed = comfy.log.length;
+    assert.equal((await call('POST', '/api/move/test', { what: 'start', id: 'd' })).status, 200);
+    const said = await until(shown);
+    assert.equal(said.failed, null);
+    assert.ok(said.drawn.film && said.approved);
+    assert.deepEqual([comfy.log.length, said.versions.map((v) => v.film), said.saved], [filmed, before.versions.map((v) => v.film), before.saved]);
+    // Whoever likes that one best has chosen as well. The scenes stay as the app draws them, and the video AI isn't offered for them.
+    const { body } = await call('POST', '/api/move/test', { what: 'keep', id: 'd' });
+    assert.deepEqual([body.test.saved, body.motions.find((m) => m.id === 'step-down').worked.real.liked], [{ id: 'd', way: null }, 1]);
+    const { whyNotAlong } = await import('../src/animate/along.js');
+    const film = { id: 'x', options: { kind: 'composite' }, direction: {}, scenes: [{ id: 'a', composite: cleanScene({}) }] };
+    assert.equal(whyNotAlong(film, film.scenes[0]), 'You chose version D in the movement test. With it your scenes stay as the app draws them.');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), saved: before.saved }));
   });
   await t.test('Out of a video come the way of the camera and the pauses, and only numbers go on', async () => {
     const rough = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'roadside.json'))).guides.rough);

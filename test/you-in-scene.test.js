@@ -127,10 +127,10 @@ test('whoever fills something up tips what is in their hand, hears it run in, an
   // The side on which the hand is goes down, or the one that somebody wants.
   const most = (does) => { const p = planned(does); return p.you.holds[0].acts.reduce((v, a) => (a.tilt ? a.tilt : v), 0); };
   assert.deepEqual([{}, { way: 'left' }, { way: 'right' }].flatMap((more) => ['right', 'left'].map((hand) => most([{ ...STORY[0], hand }, { ...pour, ...more }]))), [58, -58, -58, -58, 58, 58]);
-  // A 3D thing is turned first, so that one sees it from the side.
+  // A 3D thing is turned while it comes up, when it is past the knee, so that one sees it from the side. And it has turned back when it hangs again.
   const flask = planned([{ what: 'take', thing: 't4' }, { what: 'pour', thing: 't4', to: 't2' }], { things: [CASE, CART] });
   const now = flask.you.does.at(-1).from;
-  assert.deepEqual([now, now + TIMES.lifted, flask.seconds].map((t) => Math.round(turnedAt(flask.you.holds[0], t))), [0, -90, 0]);
+  assert.deepEqual([now + 0.2, now + TIMES.lifted, flask.seconds].map((t) => Math.round(turnedAt(flask.you.holds[0], t))), [0, -90, 0]);
   // And what can't be done is said.
   const said = (does) => planned(does).you.problems.map((p) => p.text);
   assert.deepEqual([said([{ what: 'pour', to: 't2' }]), said([STORY[0], { ...pour, to: 't9' }])], [['There is nothing in your hand that you could fill it up with.'], ['What you should fill up is not in the scene any more.']]);
@@ -375,7 +375,7 @@ test('the page offers what makes sense next, in short sentences', () => {
   assert.equal(ideasWith(planOf(video, sceneOf(holding, { things: [CAN, NED] })), holding, 't3')[0].does[0].then, 'stays');
   // Only what is possible: nothing can be picked up where nothing is.
   const nothing = Object.values(choicesFor(planOf(video, sceneOf([], { things: [] })), [])).flat().map((x) => x.what);
-  assert.deepEqual(nothing, ['walk', 'look', 'wave', 'back', 'say', 'wait']);
+  assert.deepEqual(nothing, ['walk', 'look', 'wave', 'back', 'say', 'closer', 'wait']);
   for (const group of Object.values(choicesFor(plan, []))) for (const { step } of group) assert.ok(sentenceOf(step, () => 'It').length > 3);
   near(secondsToSay('Hang on, I have got you'), 2.6, 0.01);
   assert.equal(secondsToSay('  '), 0);

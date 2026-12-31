@@ -397,6 +397,16 @@ dialog.compare { width: min(1080px, 96vw); }
 .report dd { margin: 0; }
 @media (max-width: 640px) { .tested, .report { grid-template-columns: minmax(0, 1fr); } }
 
+/* The film that somebody works on, on top of the start page. */
+.going { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 1.25rem; padding: 0.8rem 1.1rem; border-color: var(--accent); }
+.going[hidden] { display: none; }
+.going img { flex: none; width: 132px; height: 96px; object-fit: cover; object-position: 50% 47%; border-radius: 6px; } /* its middle, where the vehicle stands */
+.going > div { flex: 1; min-width: 0; }
+.going h2 { margin: 0; font-size: 1.1rem; }
+.going p { margin: 0.25rem 0 0; }
+.going button { flex: none; margin: 0; }
+@media (max-width: 640px) { .going { flex-wrap: wrap; } }
+
 /* The start page: moving examples to begin with. */
 .ideas { margin-top: 1.75rem; }
 .ideas h2 { margin: 0 0 0.75rem; }
@@ -413,6 +423,7 @@ dialog.compare { width: min(1080px, 96vw); }
 /* With room for it, they stand beside the box and are as tall as the window allows, so all four show at once. */
 @media (min-width: 1100px) {
   main:has(> .ideas:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.75rem; align-items: start; }
+  main > .going { grid-column: 1 / -1; margin: 0; }
   .ideas { --tall: clamp(230px, calc((100vh - 9.4rem) / 2), 380px); margin: 0; }
   .idea-wall { grid-template-columns: repeat(2, calc(var(--tall) * 9 / 16)); }
 }
@@ -420,6 +431,7 @@ dialog.compare { width: min(1080px, 96vw); }
 /* Checking a video scene by scene. While it is open, it takes the place of the finished video and of the next step. */
 .reviewing :is(#film, #actions, #speaker) { display: none; }
 #review { scroll-margin-top: 0.75rem; }
+#composer .primary { scroll-margin-block: 1.2rem; }
 #review h2 { margin: 0; }
 #review h3 { margin: 0.9rem 0 0.2rem; font-size: 0.9rem; }
 #review .counts { margin: 0 0 0 auto; }
@@ -675,9 +687,9 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .direction ul { list-style: none; margin: 0.4rem 0 0.6rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.5rem 1.6rem; }
 .direction li { display: grid; grid-template-columns: 1.4rem 1fr; font-size: 0.92rem; }
 .direction li :is(p, .hint) { margin: 0.1rem 0 0; font-size: 0.84rem; }
-.direction .mark { font-weight: 700; color: var(--muted); }
-.direction .fine .mark { color: var(--ok); }
-.direction .found .mark { color: var(--bad); }
+.direction .kept-sign { font-weight: 700; color: var(--muted); }
+.direction .fine .kept-sign { color: var(--ok); }
+.direction .found .kept-sign { color: var(--bad); }
 .your-word { margin-top: 1.4rem; padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
 .your-word input { flex: 1; margin: 0; }
 .numbers { gap: 0.3rem; }
@@ -937,6 +949,9 @@ dialog.card.brush p { margin: 0; }
 .composer-right h3 { margin: 0; }
 .composer-makes { margin-bottom: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
 .composer-makes p { margin: 0; }
+.composer-lines { margin-bottom: 1rem; }
+.composer-lines .fold { border-bottom: 1px solid var(--line); }
+.composer-lines textarea { field-sizing: content; }
 .filmed-by { display: grid; gap: 0.6rem; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .filmed-by .tick { margin: 0; }
 .who-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }
@@ -986,6 +1001,7 @@ dialog#meet { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; }
 .meet-slot { padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
 .meet-slot.over { border-color: var(--accent); }
 .meet-slot h3 { margin: 0 0 0.5rem; }
+.meet-slot > small { display: block; }
 .meet-large { --high: clamp(120px, 27vh, 240px); display: grid; place-items: center; height: var(--high); margin-bottom: 0.5rem; border-radius: 8px; overflow: hidden; }
 .meet-large img { max-width: 100%; max-height: var(--high); object-fit: contain; }
 .meet-small { display: flex; flex-wrap: wrap; gap: 0.35rem; min-height: 56px; max-height: 118px; margin: 0.5rem 0; overflow: auto; }
@@ -1012,9 +1028,17 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .move-page .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin: 0.6rem 0; }
 .move-ways .card { display: flex; flex-direction: column; align-items: flex-start; }
 .move-ways .card > button { margin-top: auto; }
+.move-page .three.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.move-page .apart > :last-child { padding-left: 0.9rem; border-left: 1px solid var(--edge); }
 .move-page .three h3 { margin: 0 0 0.4rem; font-size: 0.98rem; }
 .move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
+.move-film.large { width: auto; max-width: 100%; max-height: none; height: min(76vh, 48rem); }
+.move-film.small { max-height: 15rem; }
+.move-beside { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.move-beside > div > :first-child { margin-top: 0; }
+.move-came { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 13rem)); gap: 0.9rem; }
+.move-came .move-film { aspect-ratio: 4 / 3; background: #45474d; }
 .move-film.blank { display: grid; place-items: center; background: var(--blank); color: var(--muted); }
 .move-page figure { margin: 0; }
 .move-page figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.86rem; }
@@ -1031,7 +1055,7 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .motions .card { margin: 0; padding: 0.6rem 0.8rem; }
 .move-read { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; }
 .end-picture { display: block; width: 8rem; border-radius: 8px; }
-@media (max-width: 720px) { .move-page .three, .move-read { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .move-page .three, .move-page .three.four, .move-read, .move-beside { grid-template-columns: minmax(0, 1fr); } .move-page .apart > :last-child { padding-left: 0; border-left: 0; } }
 .move-page h1 { margin: 0; font-size: 1.3rem; }
 .motions { margin-top: 0.8rem; }
 .fields[hidden] { display: none; }

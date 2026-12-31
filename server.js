@@ -36,7 +36,7 @@ import { bringBack, filesNow, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
-import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
+import { addVersion, chooseVersion, couldSpeakBetter, currentClip, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
 import { beginWithTheirs, blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
@@ -50,9 +50,11 @@ import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { looksOf } from './public/composite/spoken.js';
 import { inTime } from './public/composite/stories.js';
-import { bringMore } from './src/composite/film.js';
+import { bringMore, isComposite } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
-import { lastTogether } from './src/composite/meeting.js';
+import { lastTogether, leanCloser } from './src/composite/meeting.js';
+import { showThings } from './src/composite/things.js';
+import { takeWords } from './src/composite/next.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { giveTime } from './src/composite/words.js';
@@ -503,7 +505,7 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
-    if (a === 'composites' && !b && m === 'GET') return send(res, 200, lastTogether());
+    if (a === 'composites' && !b && m === 'GET') return send(res, 200, { ...lastTogether(), things: showThings() });
     if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {
@@ -577,15 +579,22 @@ async function handle(req, res) {
           if (body.scenes !== undefined && activeRun(b)?.kind === 'write') throw new HttpError(409, 'The shots are still being written.');
           if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
-          if (body.scenes !== undefined) {
+          const wrote = body.words !== undefined && !!project.direction; // what the viewer says in their film
+          if (body.scenes !== undefined || wrote) {
             const before = new Map(project.scenes.map((s) => [s.id, s]));
             // The page only sends what somebody changed in a scene (part), because the work on the video can change the rest meanwhile.
-            project.scenes = sanitizeScenes(body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes);
+            const sent = body.scenes === undefined ? project.scenes : body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes;
+            // The next scene of a film may have been put together somewhere else in that time. The page doesn't know it yet (knows), so nobody has taken it away there.
+            if (isComposite(project.options) && Array.isArray(body.knows)) for (const [i, s] of project.scenes.entries()) if (!body.knows.includes(s.id) && !sent.some((x) => x?.id === s.id)) sent.splice(i, 0, s);
+            project.scenes = sanitizeScenes(sent);
+            if (wrote) takeWords(project, body.words);
             // The scene after one that has become longer or shorter may be there already.
             for (const [i, s] of project.scenes.entries()) {
               const was = before.get(s.id)?.composite;
               if (s.composite && was && looksOf(s.composite) !== looksOf(was)) s.composite = inTime(project, i); // another sound changes nothing that is seen
             }
+            // Words for a scene get their time in it before it is made. One that is finished stays as it is until a voice says them, because only then it is known how long they take.
+            for (const s of project.scenes) if (s.composite && before.has(s.id) && (s.narration ?? '') !== (before.get(s.id).narration ?? '') && !currentClip(project, s)) giveTime(project, s);
             // A scene that somebody kept and then changes by hand is open again.
             for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
@@ -1072,6 +1081,7 @@ async function goOn() {
   await endLeftovers().catch(console.error);
   await endForgottenDrawer().catch(console.error);
   await wakeTest().catch(console.error);
+  try { leanCloser(); } catch (err) { console.error(err); } // before anything is made of it
   openLine();
   begin();
   await shelf.mendColours().catch(console.error);
