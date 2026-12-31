@@ -27,6 +27,11 @@ const FINGERS = [...['index', 'middle', 'ring', 'pinky'].flatMap((f, i) => {
   const [palm, first, second, last, tip] = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map((n) => `${f}-finger-${n}`);
   return [[palm, first, 0.0125, 0.0115 * k], [first, second, 0.0098 * k, 0.0088 * k], [second, last, 0.0086 * k, 0.0076 * k], [last, tip, 0.0075 * k, 0.0062 * k]];
 }), ['thumb-metacarpal', 'thumb-phalanx-proximal', 0.0145, 0.0112], ['thumb-phalanx-proximal', 'thumb-phalanx-distal', 0.0106, 0.0098], ['thumb-phalanx-distal', 'thumb-tip', 0.0095, 0.0078]];
+// How a hand comes to what it takes from above. there: when it has arrived, as a part of its time. up: degrees that its wrist is bent up on the way, so that its
+// fingers point at what it takes and the eyes see them, and turns: when they turn down. above: how far over it the hand comes, in metres, and down: when it goes
+// down. bends: when the fingers curl over it, as far as half says, and shuts: when they close around it. Each of these is [begins, how long it takes].
+const TAKES = { there: 0.98, up: 62, turns: [0.6, 0.36], above: 0.17, down: [0.61, 0.38], bends: [0.62, 0.25], half: 0.7, shuts: [0.78, 0.1] };
+const RAD = Math.PI / 180;
 const EASY = 46; // degrees that a wrist bends at most while it holds up something heavy
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -133,6 +138,12 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     const dir = (a, up, front) => [cos * a + sin * front, up, sin * a - cos * front];
     return { along: dir(-0.1 * out, -0.55, 0.83), back: dir(0.45 * out, 0.72, 0.52) };
   };
+  // The wrist bent up by so many degrees, so that the fingers point forward instead of down.
+  const stretched = ({ along, back }, up) => {
+    const [a, b] = [along, back].map((v) => V(...v).normalize());
+    const axis = V().crossVectors(a, b).normalize();
+    return { along: a.applyAxisAngle(axis, up * RAD).toArray(), back: b.applyAxisAngle(axis, up * RAD).toArray() };
+  };
   const easyAt = (h, t) => ({ easy: EASY + (180 - EASY) * (1 - easedAt(h, t)) });
   const reaching = (h, p, w, size) => (p[1] > 0.55 * size ? heldOut(h.hand, w) : fromAbove(h.hand, w));
   // What is tipped takes the hand along. To the other side no arm turns that far, it would only lie before what it holds.
@@ -167,9 +178,12 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
       const last = h.acts.findLast((a) => t >= a.at);
       const hangs = last?.to === 'hang' && t >= last.at + last.over;
       if (t < h.from) {
-        // On its way there the hand opens, and it closes when it has arrived.
-        const u = reachEase((t - h.reach) / (h.from - h.reach));
-        jobs[h.hand] = { at: h.spot, ...fromAbove(h.hand, w), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, ease((u - 0.86) / 0.14)), close: ease(u * 1.6) };
+        // The hand comes over what it takes with its fingers stretched out, so that the eyes see all of them. Then they go down behind it and around it.
+        const k = (t - h.reach) / (h.from - h.reach);
+        const came = ([begins, takes]) => ease((k - begins) / takes);
+        const [u, shut, [x, y, z]] = [reachEase(k / TAKES.there), TAKES.half * came(TAKES.bends) + (1 - TAKES.half) * came(TAKES.shuts), h.spot];
+        const at = [x, y + TAKES.above * you.size * (1 - came(TAKES.down)), z];
+        jobs[h.hand] = { at, ...stretched(fromAbove(h.hand, w), TAKES.up * (1 - came(TAKES.turns))), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, shut), close: ease(u * 1.6) };
       } else if (t < (h.to ?? Infinity)) {
         const p = gripAt(you, h, t, w, free.toArray());
         held.set(h.thing, { hold: h, at: V(...p), hand: h.hand, hangs });
