@@ -542,3 +542,28 @@ test('in a real file it tells a zoomed picture from a moving one, sees where one
   const runs = await look('runs.mp4', ['-loop', '1', '-t', '3', '-r', '24', '-i', here, '-f', 'lavfi', '-i', 'color=0xf0f0f0:s=330x600:r=24:d=3', '-filter_complex', "[0:v][1:v]overlay=x='-330+760*(t-1)':y=120:shortest=1[v]", '-map', '[v]']);
   assert.deepEqual([runs.changes, runs.sudden, runs.shots.length], [[], [], 1]);
 });
+
+test('a voice that only says a few words is told from an engine that hums all the time', { skip: !able && 'this computer has no OpenCV 5' }, () => {
+  const [RATE, LONG] = [16000, 26];
+  const words = [2, 8, 14, 20].flatMap((at) => [0, 0.4, 0.8].map((later) => [at + later, at + later + 0.3]));
+  const data = Buffer.alloc(44 + 2 * RATE * LONG);
+  data.write('RIFF', 0); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(RATE, 24); data.writeUInt32LE(2 * RATE, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(data.length - 44, 40);
+  const tone = (turn, loud) => loud * (Math.sin(turn) + 0.5 * Math.sin(2 * turn) + 0.3 * Math.sin(3 * turn));
+  let [turn, seed] = [0, 7];
+  for (let i = 0; i < RATE * LONG; i += 1) {
+    const t = i / RATE;
+    seed = (seed * 48271) % 2147483647; // the wind
+    const word = words.find(([from, to]) => t >= from && t < to);
+    turn += (2 * Math.PI * (word ? 140 + 60 * Math.sin(3 * t) : 0)) / RATE; // a voice goes up and down
+    data.writeInt16LE(Math.round(32767 * (0.004 * (seed / 1073741823 - 1) + tone(2 * Math.PI * 95 * t, 0.006) + (word ? tone(turn, 0.18) : 0))), 44 + 2 * i);
+  }
+  const [sound, film] = ['hums.wav', 'hums.mp4'].map((f) => path.join(dir, f));
+  fs.writeFileSync(sound, data);
+  ffmpeg('-f', 'lavfi', '-i', 'color=0x406080:s=90x160:r=12:d=1', '-pix_fmt', 'yuv420p', film);
+  const heardAt = (said) => JSON.parse(spawnSync('python3', [new URL('../scripts/inspect_video.py', import.meta.url).pathname], { input: JSON.stringify({ file: film, ffmpeg: process.env.FFMPEG_PATH || 'ffmpeg', width: 90, height: 160, cuts: [], faces: null, sound, said }), encoding: 'utf8' }).stdout.trim().split('\n').pop()).voice;
+  const voice = heardAt(words);
+  assert.ok(voice.over > 20, `the voice is far above what is behind it, ${JSON.stringify(voice)}`);
+  assert.ok(voice.voiced > 3 && voice.voiced < 7, `only the words are the voice, ${JSON.stringify(voice)}`);
+  assert.ok(heardAt(null).voiced > 20, 'where nobody knows the words, everything with a tone counts');
+});
