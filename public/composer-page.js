@@ -1370,6 +1370,8 @@ export function composerPage(box, hooks) {
     // Before a scene is filmed its first picture stands above, with the question. That one comes first, whatever scene is looked at meanwhile.
     const asked = [now, open].find((s) => s && (project().asks ?? []).some((a) => a.scene === s.id));
     if (asked) return said(`Scene ${all.indexOf(asked) + 1}, "${asked.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
+    // A voice has said their words. What comes next goes by whether they like it.
+    if (project().linesWait) return said('Your words have a voice now. Listen to them, and say whether they sound right. After that the film goes on.', button('Listen to them', toPilot({ show: true }), { class: 'big primary' }), open === now && !project().shots?.[now.id]?.longer && !isMade && make('Make this scene'));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) {
       const m = all.indexOf(open) + 1;
