@@ -34,12 +34,17 @@ const V = (list) => list.map(round);
 const gently = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
 // Everything that can be in the list, in the words of the page. things: it happens to a thing, and the viewer watches.
 export const DOES = {
-  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car',
+  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car', closer: 'Lean closer',
   starts: 'Its engine starts', drives: 'It drives away', looks: 'It looks', comes: 'It appears', goes: 'It disappears',
 };
 const PICTURE = 9 / 16; // its width for one height
 export const TIMES = { grab: 1.15, take: 2.5, hang: 1.3, given: 1.3, give: 2.3, lifted: 0.95, tipped: 1.5, laid: 1.5, put: 2.9 }; // seconds after which something has happened
 const CLOSE = 1.5; // metres from where one stands after getting out, up to which the own car is shown
+// Coming closer with the head: seconds until what follows begins, seconds to go back, and how far the upper body bends, in degrees: to the front for whoever
+// stands, and to the window for whoever sits in their car.
+const CLOSER = { first: 0.4, back: 1.2, lean: 9, tilt: 4.5, twist: -4 };
+const SWINGS = 1.35; // how much further up empty hands swing while somebody walks with the eyes up, so that half of each hand comes into the lower corner in turn
+const GLANCE = 0.95; // seconds that somebody looks at the handle of their door who doesn't look at the ground: until the hand has it
 const FEET = new Set(['walk', 'back', 'take', 'give', 'pour', 'put', 'touch']); // what nobody can do from a car
 const REACH = 0.86; // metres from the middle of the body to what a hand can take, bending over a little
 const ARM = 0.535; // from the shoulder to the wrist of an arm that is almost straight, see encounter/body.js
@@ -181,7 +186,7 @@ export function tell(plan) {
   const down = (centre(plan.view) / RAD);
   const things = new Map(plan.things.map((x) => [x.id, x]));
   const assetOf = (id) => plan.assets[things.get(id)?.asset];
-  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: begins ? -0.001 : -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw }) }], back: [{ at: 0, crouch: 0, lean: 0 }], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [], ...(ride && { car: ride }) };
+  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: begins ? -0.001 : -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw }) }], back: [{ at: 0, crouch: 0, lean: 0 }], swings: [], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [], ...(ride && { car: ride }) };
   const state = { at: start, facing: seated ? 0 : (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
   if (state.facing) out.turns[0].to = round(state.facing);
   if (begins?.since) out.since = begins.since;
@@ -527,15 +532,16 @@ export function tell(plan) {
       const went = walk(a, stand, { arrive });
       if (!went) { if (!goal) { watch(t, `thing:${to}`); face(`thing:${to}`); } note(a, t, t + 0.3); t += 0.3; return; }
       if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
-      // On a longer way one looks where one steps, and sees the own feet and hands. And whoever carries something looks at that.
+      // On a longer way one looks where one steps, and sees the own feet and hands. And whoever carries something looks at that. glance: false keeps the eyes up
+      // all the way, and a number says for how many seconds they go down. Then the empty hands swing so high that one sees them in the lower corners.
       if (went.long > 2.2 && a.glance !== false) {
-        const [part, long] = plan.older ? [0.28, 1.2] : [0.22, 1.5]; // of the way, and seconds
+        const [part, long] = plan.older ? [0.28, 1.2] : [0.22, a.glance || 1.5]; // of the way, and seconds
         const at_ = went.from + part * (went.to - went.from);
         const full = ['right', 'left'].find((h) => state.hands[h] && where(state.hands[h], t).tall > 0.2);
         out.looks.push({ at: round(at_), to: 'path', down: full ? -63 : -60, over: 0.65, ...(full && { turn: (full === 'right' ? 1 : -1) * CARRIES }) });
         if (full) (out.holds.findLast((h) => h.thing === state.hands[full]).shows ??= []).push({ at: round(at_ - 0.1), shows: 1, over: 0.8 }, { at: round(at_ + long - 0.05), shows: 0, over: 0.9 });
         if (goal) ahead(at_ + long, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + long), to: `thing:${to}`, over: 0.8 });
-      }
+      } else if (went.long > 2.2) out.swings.push({ at: round(went.from), shows: SWINGS, over: 0.9 }, { at: round(went.to - 0.7), shows: 0, over: 0.9 });
       note(a, went.from, went.to);
       t = went.to;
     },
@@ -770,13 +776,27 @@ export function tell(plan) {
       seated = false;
       state.at = at;
       out.start = V(at);
-      // First to the handle, then to where the foot goes, and then to what one gets out for.
+      // First to the handle, then to where the foot goes, and then to what one gets out for. glance: false leaves the ground out: as soon as the hand has the
+      // handle, the eyes are on that again, and stay there while the door opens and one gets out.
       lookAt(from, V(leverAt(ride)));
-      lookAt(from + 1.55 * k, V([at[0], 0, at[1] - 0.7 * size]), { over: 0.9 * k });
-      onTo(from + 3.25 * k, { over: 1.2 * k });
+      if (a.glance === false) onTo(from + GLANCE * k, { over: 0.8 * k });
+      else {
+        lookAt(from + 1.55 * k, V([at[0], 0, at[1] - 0.7 * size]), { over: 0.9 * k });
+        onTo(from + 3.25 * k, { over: 1.2 * k });
+      }
       note(a, from, from + LONG * k);
       t = from + (LONG - 0.3) * k;
       return undefined;
+    },
+    // Whoever wants to see something better comes a little closer with the head, and goes back when that, or what is said meanwhile, is over.
+    closer(a) {
+      const next = queue[0];
+      const words = next?.what === 'say' && !next.runs ? next.seconds ?? 0 : 0;
+      const back = t + Math.max(a.seconds ?? 1.7, words && CLOSER.first + words + 0.2);
+      const [to, from] = seated ? [{ near: 1 }, { near: 0 }] : [{ lean: CLOSER.lean }, { lean: 0 }];
+      out.back.push({ at: round(t), ...to, over: 1.1 }, { at: round(back), ...from, over: CLOSER.back });
+      note(a, t, back + CLOSER.back - 0.6);
+      t = ['say', 'wait'].includes(next?.what) || !next ? t + CLOSER.first : back + CLOSER.back - 0.2;
     },
     wait(a) { const long = a.seconds ?? 1; note(a, t, t + long); t += long; },
     say(a) {
@@ -978,6 +998,8 @@ export const turnedAt = (hold, t) => tracked(hold.acts, t, 'turn');
 export const easedAt = (hold, t) => tracked(hold.acts, t, 'easy');
 // How much it is held to the front while it hangs from the hand, so the one who carries it sees it.
 export const shownAt = (hold, t) => tracked(hold.shows ?? [], t, 'shows');
+// How much empty hands swing up to the front while somebody walks and doesn't look down.
+export const swingsAt = (you, t) => tracked(you.swings ?? [], t, 'shows');
 // The hold of a thing at a moment, and where its grip is by then. free: the point of the hand that it hangs from, when somebody knows it better.
 export function holdAt(you, id, t) { return you.holds.findLast((h) => h.thing === id && t >= h.from) ?? null; }
 export function gripAt(you, hold, t, w, free = hanging(you, hold.hand, w, shownAt(hold, t))) {
@@ -1060,6 +1082,24 @@ const LANDS = 1; // seconds
 // a moment, from 0 to 1.
 export const landing = (plan, t) => gently((t - plan.seconds) / Math.min(LANDS, plan.seconds / 2) + 1);
 
+// How much the head sways while somebody walks and breathes. camera.much: 1 is as calm as somebody sees it who is there, because the eyes even most of it out. With
+// more of it a film looks as if it came from a camera in the hand. It is the same in all scenes of a film, and it goes by the time of the film, so nothing
+// jumps where one scene goes on from the other. In the first moment of a film the head is held as ever, so an opening picture that somebody said yes to stays.
+// Gives by how much it turns further at a moment than a calm one, in radians, or null.
+const HELD = planWalk({ walks: [], seconds: 1 }).at(0);
+const STEADY = 1.5; // seconds
+function swayOf(plan, walk) {
+  const much = plan.camera.much ?? 1;
+  if (much === 1) return () => null;
+  // Whoever looks after somebody who drives away stands there quite still.
+  const rests = much > 1 ? plan.things.find((x) => x.drive)?.drive.from ?? Infinity : Infinity;
+  return (t) => {
+    const by = (much - 1) * (1 - gently((t - rests) / STEADY));
+    const w = walk.at(t);
+    return by ? { yaw: by * (w.yaw - HELD.yaw), nod: by * (w.nod - HELD.nod), roll: by * (w.roll - HELD.roll) } : null;
+  };
+}
+
 const known = new WeakMap(); // the told story -> its functions
 // plan: from planOf, with camera.kind 'you'. Gives, for any moment:
 //   eyes(t)     from where it is seen, as eyesAt in moves.js says it
@@ -1080,7 +1120,14 @@ export function youOf(plan) {
   // In their own car they sit, until they have got out of it.
   const { car } = you;
   const ride = car && !car.out ? rideOf({ car, view: plan.view, look: { yaw: 0, pitch: centre(plan.view) }, life: stands(-(you.since ?? 0) / (you.runs ?? 1)), ...(car.leaves && { from: car.leaves.at, seconds: car.leaves.seconds, there: stands(car.leaves.at) }) }) : null;
-  const at0 = (t) => (ride && t < ride.until ? ride.at(t, stands(t)) : stands(t));
+  // Whoever sits there and wants to see something better bends to the window beside them, see closer above.
+  const nears = you.back.some((b) => b.near) ? (t) => tracked(you.back, t, 'near') : null;
+  const at0 = (t) => {
+    if (!ride || t >= ride.until) return stands(t);
+    const w = ride.at(t, stands(t));
+    const by = (nears?.(t) ?? 0) * (car.mirrored ? -1 : 1);
+    return by ? { ...w, tilt: w.tilt + CLOSER.tilt * RAD * by, twist: w.twist + CLOSER.twist * RAD * by } : w;
+  };
   const bent = (t) => [tracked(you.back, t, 'crouch'), tracked(you.back, t, 'lean') + (ride?.lean(t) ?? 0)];
   // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
   const lookAt = (t) => {
@@ -1108,9 +1155,13 @@ export function youOf(plan) {
     const w = at0(t);
     return (last = { t, walk: w, look: looksThen(t), crouch, lean, ...(ride && t < ride.until && { hands: ride.hands(t, w) }) });
   };
-  const eyes = (t) => {
-    const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...body(t), size: you.size });
-    return { x, y: y - plan.view.eye, z: -z, yaw: yaw / RAD, pitch: pitch / RAD - middle, roll: -roll / RAD };
+  const more = swayOf(plan, walk);
+  // sways: false gives where they look, without how the head sways meanwhile.
+  const eyes = (t, sways = true) => {
+    const now = body(t);
+    const by = sways ? more(t) : null;
+    const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...now, ...(by && { look: { yaw: now.look.yaw + by.yaw, pitch: now.look.pitch + by.nod } }), size: you.size });
+    return { x, y: y - plan.view.eye, z: -z, yaw: yaw / RAD, pitch: pitch / RAD - middle, roll: -(roll + (by?.roll ?? 0)) / RAD };
   };
   // A flat thing leans back a little for whoever looks down at it, so its handle is where it is seen in the moment in which the hand gets there, and
   // in the moment in which the hand lets it go.

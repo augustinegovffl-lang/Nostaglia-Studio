@@ -267,7 +267,10 @@ export function findingsIn(e, { story = null } = {}) {
   else {
     const goal = speech || e.speaks || e.speaks === undefined ? LIKE_OTHERS : ONLY_WORLD;
     const mixed = [];
-    if (goal === LIKE_OTHERS ? Math.abs(sound.loudness - goal) > 3 : sound.loudness - goal > 6) mixed.push(item(null, `It is ${sound.loudness < goal ? 'quieter' : 'louder'} than other videos on a phone (${Math.round(sound.loudness)} instead of about ${goal} LUFS).`));
+    // Somebody who only says something now and then is as loud as in other videos, and everything around the words may be as quiet as it likes.
+    const byWords = goal === LIKE_OTHERS && Number.isFinite(sound.words) && sound.loudness < goal;
+    const loud = byWords ? sound.words : sound.loudness;
+    if (goal === LIKE_OTHERS ? Math.abs(loud - goal) > 3 : loud - goal > 6) mixed.push(item(null, `${byWords ? 'The words are' : 'It is'} ${loud < goal ? 'quieter' : 'louder'} than ${byWords ? 'those in ' : ''}other videos on a phone (${Math.round(loud)} instead of about ${goal} LUFS).`));
     if (sound.peak > -0.3) mixed.push(item(null, 'The sound is so loud in places that it breaks up.'));
     if (speech && e.voice?.over != null && e.voice.over < 6) mixed.push(item(null, `What is heard behind the voice is almost as loud as the voice (${e.voice.over} dB apart).`));
     if (rules.gap && speech) for (const p of sound.silent.filter((q) => q.to - q.from > rules.gap + 1 && q.to < total - 0.5)) mixed.push(item(p.from, `Nothing can be heard from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to }));

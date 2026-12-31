@@ -14,7 +14,7 @@ const { cutOf, SHORTEST, spreadWords, wordsOnScreen } = await import('../src/pro
 const { DIRECTIONS } = await import('../src/production/direction.js');
 const { cutFilm, evenWhites, heightFor, moveOf, whiteOf } = await import('../src/cutting.js');
 const { joinFilm, loudnessOf, probe } = await import('../src/film.js');
-const { filmProblems, measure } = await import('../src/checks.js');
+const { filmProblems, loudnessDuring, measure } = await import('../src/checks.js');
 const { decode, RATE } = await import('../src/mix.js');
 const rules = (mode) => DIRECTIONS[mode].edit;
 const near = (a, b, by, why) => assert.ok(Math.abs(a - b) <= by, `${why ?? ''} ${a} is not ${b}`);
@@ -318,6 +318,28 @@ test('somebody who talks in a scene is as loud as in other videos, and only a na
   assert.ok(loud.sound.peak < 0);
   assert.deepEqual(filmProblems(loud, { speaks: false }).map((p) => p.what).filter((w) => w === 'loud'), []);
   assert.ok((await film(true)).sound.loudness < loud.sound.loudness - 5);
+});
+
+// A few words, and long stretches in which only the wind is heard. All of it together is quieter than other videos, and that is how it should be.
+test('in a long quiet film the words are as loud as in other videos, and the wind around them doesn\'t count', { timeout: 240000 }, async () => {
+  clip('field.mp4', '0x607080', 12, 0.1);
+  ff('-f', 'lavfi', '-i', 'anoisesrc=color=pink:a=0.1:d=24', '-ar', '48000', '-ac', '2', at('wind.wav'));
+  ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-6dB', '-ar', '44100', '-ac', '1', at('says.wav'));
+  const target = at('quiet.mp4');
+  const voices = [0, 1].map(() => ({ file: at('says.wav'), seconds: 1.2 }));
+  const { spoken } = await joinFilm({ shots: voices.map(() => ({ clip: at('field.mp4'), seconds: 12, narration: '' })), narrator: { voices, place: () => ({ at: [3, 17], last: 12 }) }, captions: false, fades: false, soundtrack: at('wind.wav'), workDir: at('join'), target });
+  assert.deepEqual(spoken, [[3, 4.2], [17, 18.2]]);
+  const seen = await measure(target, { cuts: [12] });
+  assert.ok(seen.sound.loudness < -17, `${seen.sound.loudness}`);
+  const loud = (sound) => filmProblems({ ...seen, sound: { ...seen.sound, ...sound } }, { speaks: false }).filter((p) => p.what === 'loud');
+  assert.equal(loud({}).length, 1, 'when nobody knows when something is said, only the whole of it can be judged');
+  const words = await loudnessDuring(target, spoken);
+  near(words, -14, 1.5);
+  assert.deepEqual(loud({ words }), []);
+  assert.deepEqual(loud({ words: -20 }), [{ what: 'loud', is: -20, should: -14, words: true }]);
+  assert.deepEqual(loud({ words, loudness: -9 }), [{ what: 'loud', is: -9, should: -14 }], 'an engine that is louder than any video is still found');
+  assert.ok(await loudnessDuring(target, [[7, 11]]) < -22, 'the wind alone');
+  assert.equal(await loudnessDuring(target, [[60, 70]]), null);
 });
 
 test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 240000 }, async () => {

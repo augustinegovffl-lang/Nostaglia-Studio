@@ -186,7 +186,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: Math.round(from * fps), width, height, ...(clear && { png: true }), measured }, target,
     { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
-  return { seconds, fps };
+  return { seconds, fps, width, height };
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
@@ -223,6 +223,19 @@ export const madeWith = (project, scene) => {
 };
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
+}
+// Something is another one now that nobody can see in this scene, such as what stands outside of the view. So its clips are still those of the scene as it is.
+export function staysDrawn(project, scene, change) {
+  const keys = () => ({ drawn: drawnKey(project, scene), key: compositeKey(project, scene) });
+  const was = keys();
+  change();
+  const now = keys();
+  for (const v of project.media?.[scene.id]?.clips ?? []) {
+    for (const k of ['drawn', 'key']) if (v[k] === was[k]) v[k] = now[k];
+    if (v.along?.of === was.drawn) v.along.of = now.drawn;
+  }
+  const said = project.along?.[scene.id];
+  if (said?.of === was.drawn) said.of = now.drawn;
 }
 // Back to the way a scene was when one of its films was made.
 export function bringVersionBack(project, scene, file) {

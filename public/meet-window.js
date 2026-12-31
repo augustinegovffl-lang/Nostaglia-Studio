@@ -23,12 +23,21 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
   let asked = null; // a question in the middle of it: { text, yes, no, answer }
   const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
 
+  // How much higher than wide each picture is.
+  const shapesOf = async (choices) => new Map(await Promise.all(choices.map(async (c) => {
+    const img = el('img', { src: c.url });
+    await img.decode().catch(() => {});
+    return [c.key, img.naturalHeight / img.naturalWidth];
+  })));
   async function load(last = null) {
     library = await api('/api/library');
     for (const { key, type } of SLOTS) {
       const choices = choicesOf(library, type);
       const same = chosen[key] && choices.find((c) => c.key === chosen[key].key);
-      if (same) chosen[key] = same; else if (chosen[key] !== null || last) chosen[key] = firstOf(choices, last?.[key]);
+      if (same) { chosen[key] = same; continue; }
+      if (chosen[key] === null && !last) continue;
+      chosen[key] = firstOf(choices, last?.[key]);
+      if (chosen[key]?.picture) chosen[key] = firstOf(choices, last?.[key], await shapesOf(choices.filter((c) => c.profile.id === chosen[key].profile.id)));
     }
   }
   async function add(slot, files) {

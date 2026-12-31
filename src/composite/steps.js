@@ -1,7 +1,7 @@
 // How far a video that follows a plan has come, see project.direction in meeting.js. It is read off what somebody has decided, and never written down a
 // second time, so it can't be out of date:
 //   opening    they have said yes to the first picture of its first scene, exactly as it is now, see src/approval/look.js
-//   movement   the way that they have kept in the movement test: 'a', 'b' or 'c', or null, see src/motion-test.js
+//   movement   the way that they have kept in the movement test: 'a', 'b', 'c', or 'd' for the app alone, or null, see src/motion-test.js
 //   ready      both. Before that nobody makes a scene of it by themselves, also not the Autopilot.
 import path from 'node:path';
 import { hasYes } from '../approval/look.js';

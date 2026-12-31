@@ -52,6 +52,18 @@ test('a video that slowly gets dark at its end was made like that, and everywher
   assert.deepEqual(found([comes, inside, goes], {}), [0, 21, 53.1], 'nobody planned any of it');
 });
 
+test('on a measured way the first picture stays as somebody has seen it, and only what is darker than that gets brighter', () => {
+  // Out over the road, down at the own feet, and up into the sky.
+  const pitch = (t) => (t < 1 ? -14 : t < 1.6 ? -14 - 44 * ((t - 1) / 0.6) : t < 4 ? -58 : t < 4.8 ? -58 + 58 * ((t - 4) / 0.8) : 0);
+  const plan = planOf(video, cleanScene({ ...blankScene(), background: { colour: '#402018' }, view: VIEW, seconds: 7, camera: { kind: 'led', eyes: Array.from({ length: 7 * 24 }, (_, i) => [0, 0, 0, 0, pitch(i / 24), 0]) } }));
+  const at = (t) => usedTo(plan, t);
+  assert.ok([0, 0.5, 1].every((t) => at(t) < 0.03), `the first picture, and as long as nothing is darker: ${[0, 0.5, 1].map(at).join()}`);
+  assert.ok(at(1.9) > 0.6 && at(3.9) > 0.97, [1.9, 3.9].map(at).join());
+  assert.ok(at(6) < 0.01 && at(7) < 0.01, 'the bright sky at the end is no brighter than it was painted');
+  let last = at(0);
+  for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.08, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
+});
+
 test('a camera is not the eyes of somebody', () => {
   const plan = planOf(video, sceneOf(DOWN, 7));
   assert.equal(usedTo({ ...plan, seen: { yaw: 0, pitch: -60, fov: 70 } }, 3), 0, 'whoever paints the place anew sees it as it is');

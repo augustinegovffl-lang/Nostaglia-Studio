@@ -115,6 +115,8 @@ const small = () => (process.env.NOSTALGIA_SCENES ? {} : { passes: 3 });
 export async function roughFilm(project, target, { width, height, check, onProgress }) {
   await drawScene(project, sceneOf(project), target, { width, height, fps: LED_FPS, ...small(), only: UNDER, check, onProgress });
 }
+// The same seconds as the app draws every scene of a film, with everybody in them and without any video AI. Gives { width, height, fps }.
+export const wholeFilm = (project, target, { check, onProgress }) => drawScene(project, sceneOf(project), target, { check, onProgress });
 // The files out of the library alone, with their shadows, for laying them over the film that comes out of the rough one, see src/animate/laid.js. And where each
 // of them is in every picture of it.
 export async function ownFilm(project, target, { width, height, check, onProgress }) {

@@ -131,21 +131,24 @@ export function composerPage(box, hooks) {
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
-  // The cap on the tank of a vehicle, and how whoever sits in it is seen from beside it, are the same in all scenes, so that nothing changes where one goes on
-  // from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
+  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, and how much the head of the viewer sways, are the same in all scenes, so
+  // that nothing changes where one goes on from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
   function alikeEverywhere(was) {
+    const also = (s, change) => {
+      change(s.composite);
+      // A step back in that scene doesn't bring the old one back.
+      const steps = past.get(s.id);
+      if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => { const d = JSON.parse(text); change(d); return JSON.stringify(d); });
+    };
+    const { kind, much } = c().camera;
+    if (kind === 'you' && was.camera.kind === 'you' && was.camera.much !== much) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') d.camera.much = much; });
     for (const x of c().things) {
       const before = was.things.find((y) => y.id === x.id);
       const other = before ? ['cap', 'flat'].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(x[k])) : [];
       for (const s of other.length ? project().scenes : []) {
         const same = s === scene() ? null : s.composite?.things.find((y) => y.id === x.id && y.asset === x.asset);
         const seen = same ? other.filter((k) => k !== 'flat' || isTurned(planOf(project(), s.composite), same)) : [];
-        const also = (d) => { const y = d.things.find((z) => z.id === x.id); for (const k of y ? seen : []) y[k] = x[k]; return d; };
-        if (!seen.length) continue;
-        also(s.composite);
-        // A step back in that scene doesn't bring the old one back.
-        const steps = past.get(s.id);
-        if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => JSON.stringify(also(JSON.parse(text))));
+        if (seen.length) also(s, (d) => { const y = d.things.find((z) => z.id === x.id); for (const k of y ? seen : []) y[k] = x[k]; });
       }
     }
   }
@@ -1231,7 +1234,7 @@ export function composerPage(box, hooks) {
     ])];
   }
   const theMovement = (busy) => [
-    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, made in three ways on this Mac, and you keep the best one. It costs nothing.' }),
+    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, filmed by the video AI in three ways and drawn once by the app alone. You keep the best one. It costs nothing.' }),
     el('div', { class: 'row' }, [
       button('Go to the movement test', () => hooks.movements(), { class: 'big primary' }),
       button('Make this scene now', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || !!project().shots?.[scene().id]?.ready || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here, without the video AI' }),
@@ -1329,7 +1332,7 @@ export function composerPage(box, hooks) {
   const STEPS = [
     ['Your pictures', 'Choose others with a click.'],
     ['Opening picture', 'Drag them in the picture. Size, place, perspective, light, shadow and depth are on the right. Nothing moves yet.'],
-    ['Movement test', 'The same 8 seconds, made in three ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
+    ['Movement test', 'The same 8 seconds, made in several ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
   ];
   const howFar = () => [stepNow(), whatIsNext(project())?.name, ...project().scenes.map(isKept)].join();
   let shownFar = null;

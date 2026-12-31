@@ -52,7 +52,7 @@ import { looksOf } from './public/composite/spoken.js';
 import { inTime } from './public/composite/stories.js';
 import { bringMore } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
-import { lastTogether } from './src/composite/meeting.js';
+import { lastTogether, leanCloser } from './src/composite/meeting.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { giveTime } from './src/composite/words.js';
@@ -1072,6 +1072,7 @@ async function goOn() {
   await endLeftovers().catch(console.error);
   await endForgottenDrawer().catch(console.error);
   await wakeTest().catch(console.error);
+  try { leanCloser(); } catch (err) { console.error(err); } // before anything is made of it
   openLine();
   begin();
   await shelf.mendColours().catch(console.error);

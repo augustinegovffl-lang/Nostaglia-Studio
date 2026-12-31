@@ -32,8 +32,10 @@ export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // the greens and blues of the film look come out too dark.
 export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
-// Pictures and clips of the AI models are in the older system too, without saying so. In a large video, a deep red would turn orange.
-export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
+// Clips that the page has drawn, and pictures and clips of the AI models are in the older system too, some without saying so. In a large video, a deep red would
+// turn orange. FFmpeg's quick way from one to the other makes everything about 2.5 of 255 darker, which takes a tenth of its light from a meadow in the evening. So
+// it is asked for the exact one. With FFmpeg 9 that takes no longer.
+export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p';
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {
@@ -299,7 +301,9 @@ export async function videoCodec(use = 'final') {
 // narrator: { voices: [{ file, seconds } or null for each shot], place, whispers } for one voice over all shots, see placeLines in narration.js.
 // whispers: it stays as quiet as it was said. Any other voice becomes as loud as in other videos.
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. frames: how many a clip has, when its sound is a
-// little longer than its pictures. Returns warnings for parts that had to be left out.
+// little longer than its pictures. Returns warnings for parts that had to be left out, and spoken: when a narrator says something, as [from, to] in seconds.
+// over of a shot: what lies over it for a moment and comes or goes softly: [{ file, from, lasts, comes }], another clip of the very same moments, from a second
+// of both on. comes: the shot goes over into it, and otherwise it comes out of it. Or { last, lasts }: the last picture of the clip before it. See src/animate/soft.js.
 // fades: whether it comes out of black and goes back into it. quick: only to look at for now.
 // fps: how many pictures a second it gets. A shot that has fewer says so in its own fps.
 // soundtrack: a sound for the whole film, as long as the film. Then none of the clips' own sound is heard.
@@ -329,9 +333,9 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
   const starts = []; // the second at which each shot begins
   if (narrator) {
     const lengths = [];
-    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - seen(shot)) * fps - 0.01) / fps);
+    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (shot.frames ? shot.frames / fps : (await probe(shot.clip)).seconds) - seen(shot)) * fps - 0.01) / fps);
     const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
-    spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
+    spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i], seconds: v.seconds || 0 }).filter(Boolean);
     shots.at(-1).least = last;
     // With words on screen, they appear when they are said.
     let from = 0;
@@ -380,6 +384,20 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames, fps)},setsar=1`
         : `[0:v]fps=${fps}${skip ? `,trim=start_frame=${Math.round(skip * fps)},setpts=PTS-STARTPTS` : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+      // What lies over it for a moment, so that it comes out of that or goes over into it softly. The page draws in the older system of colours, and what was laid over
+      // a film is in the newer one, so both are brought into that one first. Before, a red sky turned purple where the two met.
+      const same = `${NEWER},setparams=colorspace=bt709`;
+      if (shot.over?.length) picture += `,${same}`;
+      for (const [n, o] of (shot.over ?? []).entries()) {
+        const many = Math.max(1, Math.round(o.lasts * fps));
+        const rate = o.last ? 0 : (await probe(o.file)).fps;
+        const from = o.last ? 0 : Math.round((o.from ?? 0) * rate) / rate; // half a picture before the first one that is wanted, or the one after it would come
+        const input = o.last ? add('-sseof', '-0.5', '-i', o.last) : add(...(from ? ['-ss', (from - 0.5 / rate).toFixed(6)] : []), '-t', o.lasts.toFixed(3), '-i', o.file);
+        const begins = o.last ? `reverse,trim=end_frame=1,loop=loop=${many}:size=1,setpts=(N+1)/(${fps}*TB)` : `setpts=PTS-STARTPTS,fps=${fps}`;
+        const softly = o.comes ? `fade=t=in:st=0:d=${(Math.max(1, many - 3) / fps).toFixed(4)}:alpha=1` : `fade=t=out:st=0:d=${(many / fps).toFixed(4)}:alpha=1`;
+        picture += `[p${n}];[${input}:v]${begins},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,${same},format=yuva420p,${softly},setpts=${o.last ? `PTS-1/(${fps}*TB)` : `round(PTS+${from.toFixed(6)}/TB)`}[o${n}];`
+          + `[p${n}][o${n}]overlay=0:0:eof_action=${o.comes ? 'repeat' : 'pass'}`;
+      }
       if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway }, fps);
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
@@ -461,7 +479,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     await run(FFMPEG(), [...args, ...FINISH, target], { cwd: workDir, timeoutMs: 600000 });
     // The same video without the music, for adding a song in TikTok or YouTube while posting.
     if (tune && plain) await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-map', '0:v', '-map', '0:a', '-af', even, ...FINISH, plain], { cwd: workDir, timeoutMs: 600000 });
-    return { warnings: [...warnings], plain: !!(tune && plain), starts, seconds: Math.round(total * 10) / 10 };
+    return { warnings: [...warnings], plain: !!(tune && plain), starts, seconds: Math.round(total * 10) / 10, spoken: spokenAt.map((v) => [v.at, v.at + v.seconds]) };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

@@ -29,11 +29,14 @@ function workedOut(plan) {
   return list;
 }
 // How much the eyes of the viewer are used to the dark at a moment, from 0 to 1. A film as background was seen by a camera, and so was a place that is painted.
+// On a measured way (led.js) somebody has said yes to the first picture as it is, before anything moves. So there the eyes begin in its light, and only get used
+// to what is darker than that.
 export function usedTo(plan, t) {
-  if (!isYou(plan) || plan.you.led || plan.seen) return 0;
+  if (!isYou(plan) || plan.seen) return 0;
   if (!known.has(plan.you)) known.set(plan.you, workedOut(plan));
   const list = known.get(plan.you);
   const by = (s) => { const x = clamp(s / EVERY, 0, list.length - 1); const i = Math.min(list.length - 2, Math.floor(x)); return list[i] + (list[i + 1] - list[i]) * (x - i); };
+  if (plan.you.led) return clamp((by(t) - list[0]) / Math.max(0.01, 1 - list[0]));
   const { lands } = plan.you; // where the next scene begins, see you.js
   return lands ? clamp(by(t) + (lands.used - by(plan.seconds)) * landing(plan, t)) : by(t);
 }

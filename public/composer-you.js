@@ -5,6 +5,7 @@ import { skillsOf } from './composite/meetings.js';
 import { guessCap } from './composite/cap.js';
 import { PACE } from './composite/drive.js';
 import { clamp, widthOf } from './composite/moves.js';
+import { MOST_SWAY } from './composite/plan.js';
 import { LONG } from './composite/seat.js';
 import { firstPart, secondsToSay } from './composite/spoken.js';
 import { isSmall, isYou as isThere } from './composite/you.js';
@@ -35,6 +36,7 @@ export function sentenceOf(a, name = (id) => id) {
     case 'touch': return `Lay your hand on ${to}`;
     case 'wave': return to ? `Wave to ${to}` : 'Wave';
     case 'back': return 'Take a step back';
+    case 'closer': return 'Lean closer to see better';
     case 'wait': return 'Wait a moment';
     case 'say': return 'Say your words';
     case 'out': return 'Open the door and get out of your car';
@@ -46,6 +48,7 @@ export function sentenceOf(a, name = (id) => id) {
     default: return '';
   }
 }
+export const swayInWords = (v) => (v < 0.05 ? 'None' : v < 2 ? 'Calm' : v < 6 ? 'As when somebody films while walking' : 'A lot, like a camera in the hand');
 // ---------- What could come next ----------
 const kindOf = (asset) => (asset?.from?.type === 'vehicle' || asset?.figure?.can?.roll || (asset?.wheels?.length > 1 && asset?.from?.type !== 'character') ? 'vehicle' : asset?.from?.type === 'character' || asset?.figure?.moves?.length ? 'character' : 'thing');
 const canLook = (asset) => !!(asset?.eyes?.length || asset?.figure?.can?.look || asset?.figure?.can?.eyes);
@@ -129,7 +132,7 @@ export function choicesFor(plan, list = []) {
     ['walk', 'Walk to', any ? { to: (large ?? any).id } : { to: { side: 0, far: 4 } }], ['look', 'Look at', any ? { to: any.id } : { at: 'feet' }], ['take', 'Pick up', small && { thing: small.id }],
     ['give', 'Give', large && (hands[0] ?? small?.id) && { thing: hands[0] ?? small.id, to: large.id, ...(large.kind === 'character' && { then: 'stays' }) }], ['pour', 'Fill something up', large && (hands[0] ?? small?.id) && { thing: hands[0] ?? small.id, to: (vehicle ?? large).id }], ['put', 'Put down', hands[0] && { thing: hands[0] }],
     ['touch', 'Lay your hand on', (large ?? any) && { to: (large ?? any).id }], ['wave', 'Wave', { ...((large ?? any) && { to: (large ?? any).id }) }], ['back', 'Take a step back', {}],
-    ['out', 'Get out of your car', sitsInCar(plan) && {}], ['say', 'Say your words', !list.some((a) => a.what === 'say') && {}], ['wait', 'Wait', last?.what !== 'wait' && {}],
+    ['out', 'Get out of your car', sitsInCar(plan) && {}], ['say', 'Say your words', !list.some((a) => a.what === 'say') && {}], ['closer', 'Lean closer to see better', last?.what !== 'closer' && {}], ['wait', 'Wait', last?.what !== 'wait' && {}],
   ];
   const others = [['starts', 'An engine starts', vehicle && { thing: vehicle.id }], ['drives', 'Something drives away', vehicle && drivesAway(plan, vehicle.id)], ['looks', 'Somebody looks', looker && { thing: looker.id }], ['comes', 'Something appears', any && { thing: any.id }], ['goes', 'Something disappears', any && { thing: any.id }]];
   const usable = (group) => group.filter(([, , more]) => more).map(([what, label, more]) => ({ what, label, step: { what, ...more } }));
@@ -231,8 +234,9 @@ export function youPart(ui) {
       touch: () => [some(everybody, 'On what', 'to'), hand, last(2.4), spot(a.to, 'Click where you lay your hand.')],
       wave: () => [some(everybody, 'To whom', 'to'), hand, last(2.2, 8)],
       back: () => [slider('How far', a.near ?? 1.6, [0.4, 5, 0.1], set('near', 1.6), { as: (v) => `${two(v)} m` })],
+      closer: () => [last(1.7, 8, 0.6)],
       wait: () => [last(1)],
-      out: () => [last(LONG, 9.8, 3.5)],
+      out: () => [last(LONG, 9.8, 3.5), tick('You look where you put your foot', a.glance !== false, (on) => change(a.id, (x) => { x.glance = on ? undefined : false; }))],
       say: () => {
         const next = list()[list().findIndex((x) => x.id === a.id) + 1];
         return [ui.words(), next?.what === 'pour'
@@ -284,7 +288,7 @@ export function youPart(ui) {
 
   // How the scene begins for the viewer: they stand there, or sit in their own car, at one of its doors. When the scene goes on from the one before,
   // that is already so.
-  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
+  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: d.camera.kind === 'you' ? d.camera.much ?? 1 : 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
   function begins() {
     const { start, car } = ui.scene().composite.you ?? {};
     if (start) return car && !car.out ? el('p', { class: 'hint', textContent: 'You still sit in your car, as at the end of the scene before.' }) : null;
@@ -313,6 +317,7 @@ export function youPart(ui) {
       all.length ? slider('Before the first thing you wait', ui.scene().composite.you.wait ?? 0.6, [0, 5, 0.1], (v, hold) => edit((d) => { d.you.wait = Math.abs(v - 0.6) < 0.01 ? undefined : v; }, hold), { as: seconds }) : null,
       // In a film that is one single movement the next scene goes on at once, see stories.js.
       all.length ? slider('And after the last one', ui.scene().composite.you.stay ?? 0, [Math.min(0, ui.scene().composite.you.stay ?? 0), 8, 0.1], (v, hold) => edit((d) => { d.you.stay = Math.abs(v) < 0.01 ? undefined : v; }, hold), { as: (v) => (v > 0.01 ? `${seconds(v)} more` : v < -0.01 ? 'The next scene goes on at once' : 'It ends') }) : null,
+      slider('How your head sways, in all scenes', ui.scene().composite.camera.much ?? 1, [0, MOST_SWAY, 0.25], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: swayInWords }),
     ].filter(Boolean);
   }
   // What can be done with whoever is selected, as buttons.

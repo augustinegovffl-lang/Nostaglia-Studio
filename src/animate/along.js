@@ -77,6 +77,8 @@ export function tookOf(project, scene) {
   const clip = stateOf(project, scene).state === 'kept' ? currentClip(project, scene) : null;
   return clip?.along ? 'film' : clip && said === 'film' ? 'drawn' : said;
 }
+// Whether a film goes on from exactly the pictures of the clip that comes before it: from that film, or from the same one with another sound under it.
+export const goesOnFrom = (film, before) => !!before?.along && (film.along.from === before.file || (!!before.raw && film.along.after === before.raw));
 // How often a scene was filmed the way it is now.
 export const triesOf = (project, scene) => filmOf(project, scene)?.along.tries ?? 0;
 // The film that somebody can choose now, or null. One that shall be made once more is none.
@@ -124,6 +126,11 @@ export function framesAlong(project, scene) {
   const rest = (8 - ((lead + own - 1) % 8)) % 8;
   return { lead, own, rest, all: lead + own + rest };
 }
+// Whether scene i goes on in one movement from the scene before it, at the same place. Otherwise there is meant to be a cut between them.
+export function goesRightOn(project, i) {
+  const [before, own] = [project.scenes[i - 1]?.composite, project.scenes[i]?.composite];
+  return !!before && !!own?.you && own.background?.asset === before.background?.asset && goesOn(project, i);
+}
 // The film of the scene before, when this scene goes on where that one ends: { scene, version }. The one that they took, or the newest as long as nothing is
 // decided. None when they have chosen the one of the app there, because then that is what comes before this scene.
 function filmBefore(project, scene) {
@@ -132,7 +139,7 @@ function filmBefore(project, scene) {
   const took = before?.composite ? tookOf(project, before) : 'drawn';
   const version = took === 'drawn' ? null : took === 'film' ? currentClip(project, before) : filmOf(project, before);
   if (!version || version.along.way !== chosen(project)) return null;
-  if (!scene.composite.you || scene.composite.background?.asset !== before.composite.background?.asset || !goesOn(project, i)) return null; // it is meant as a cut
+  if (!goesRightOn(project, i)) return null; // it is meant as a cut
   return fs.existsSync(path.join(mediaDir(project.id), version.raw)) ? { scene: before, version } : null;
 }
 
@@ -298,7 +305,7 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
       addVersion(p, sceneId, 'clip', {
         ...is, file, raw, seconds: secondsOf(scene), seen, createdAt: new Date().toISOString(),
         along: {
-          of, way, size: made.size, frames: frames.own, from: before?.version.file ?? null, tries: tries + 1, follows: said.follows, least: said.least, things: said.things,
+          of, way, size: made.size, frames: frames.own, from: before?.version.file ?? null, after: before?.version.raw ?? null, tries: tries + 1, follows: said.follows, least: said.least, things: said.things,
           parts: pieces.map((x) => { const { seed, words, follows, seconds } = done[x.id]; return { seconds: [x.from + x.carry - frames.lead, x.to + 1 - frames.lead].map((f) => Math.round((Math.min(frames.own, Math.max(0, f)) / FPS) * 10) / 10), seed, words, follows, took: seconds }; }),
         },
       }, new Set([...neededFiles(p), drawn.file, had].filter(Boolean)));

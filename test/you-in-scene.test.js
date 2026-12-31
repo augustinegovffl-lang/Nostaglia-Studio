@@ -375,7 +375,7 @@ test('the page offers what makes sense next, in short sentences', () => {
   assert.equal(ideasWith(planOf(video, sceneOf(holding, { things: [CAN, NED] })), holding, 't3')[0].does[0].then, 'stays');
   // Only what is possible: nothing can be picked up where nothing is.
   const nothing = Object.values(choicesFor(planOf(video, sceneOf([], { things: [] })), [])).flat().map((x) => x.what);
-  assert.deepEqual(nothing, ['walk', 'look', 'wave', 'back', 'say', 'wait']);
+  assert.deepEqual(nothing, ['walk', 'look', 'wave', 'back', 'say', 'closer', 'wait']);
   for (const group of Object.values(choicesFor(plan, []))) for (const { step } of group) assert.ok(sentenceOf(step, () => 'It').length > 3);
   near(secondsToSay('Hang on, I have got you'), 2.6, 0.01);
   assert.equal(secondsToSay('  '), 0);
