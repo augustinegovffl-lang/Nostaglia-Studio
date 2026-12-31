@@ -199,24 +199,27 @@ test('the hand has the handle while it is pulled, the lock lets go of the door, 
   assert.ok(hits.filter((h) => /^step-/.test(h.name)).length >= 2);
 });
 
-test('the hand that comes for the handle shows its fingers, and they go neither through the handle nor through the door', () => {
+test('the hand that comes for the handle, and goes back, shows its fingers, and they go neither through the handle nor through the door', () => {
   const all = parts().filter((p) => p.sdf && p.group !== 'body');
   for (const [view, side] of [[VIEW, 'right'], [VIEWS[1], 'left'], [VIEWS[2], 'right']]) {
     const plan = planned(OUT, { view, side });
     const { body, car } = youOf(plan);
     const { size, car: { leaves } } = plan.you;
-    for (let u = 0.4; u < 0.66; u += 0.02) {
+    for (let u = 0.4; u < 2.5; u += 0.02) {
       const t = leaves.at + (u * leaves.seconds) / LONG;
       const [{ at, along, back, pose }, e, c] = [body(t).hands[side], eyesOf(plan, t), car(t)];
       const on = (far, aside) => at.map((v, k) => v + (along[k] * far + (along[(k + 1) % 3] * back[(k + 2) % 3] - along[(k + 2) % 3] * back[(k + 1) % 3]) * aside) * size);
       // Fingers that point away from the eyes are only round ends.
       const look = on(0.09, 0).map((v, k) => v - [e.x, view.eye + e.y, -e.z][k]);
       const seen = (Math.acos(look.reduce((sum, v, k) => sum + v * along[k], 0) / Math.hypot(...look)) * 180) / Math.PI;
-      assert.ok(seen > 50, `the fingers point away from the eyes, ${seen.toFixed(0)} degrees, at ${u.toFixed(2)}, ${side}`);
-      if (pose.hook > 0.15) continue; // from there on they are bent
+      if (u < 0.66) assert.ok(seen > 50, `the fingers point away from the eyes, ${seen.toFixed(0)} degrees, at ${u.toFixed(2)}, ${side}`);
+      if (pose.hook > 0.12) continue; // around the handle they are bent
+      if (u > 1.5) assert.ok(seen > 40, `the fingers point away from the eyes on their way back, ${seen.toFixed(0)} degrees, at ${u.toFixed(2)}, ${side}`);
       for (const far of [0.1, 0.13, 0.16, 0.18]) for (const aside of [-0.03, 0, 0.03]) {
         const [x, y, z] = on(far, aside);
-        const p = [((c.mirrored ? -1 : 1) * (x - c.at[0])) / c.size, (y - c.at[1]) / c.size, (z - c.at[2]) / c.size];
+        // Where that is in the door as it is when it is shut.
+        const [ahead, in_, turn] = [((c.mirrored ? -1 : 1) * (x - c.at[0])) / c.size - CAR.hinge[0], (z - c.at[2]) / c.size - CAR.hinge[1], (c.open * Math.PI) / 180];
+        const p = [CAR.hinge[0] + ahead * Math.cos(turn) - in_ * Math.sin(turn), (y - c.at[1]) / c.size, CAR.hinge[1] + ahead * Math.sin(turn) + in_ * Math.cos(turn)];
         for (const q of all) { const d = q.sdf(...p) * c.size; assert.ok(d > 0, `a finger is ${(-d * 1000).toFixed(0)} mm in the ${q.name} at ${u.toFixed(2)}, ${side}`); }
       }
     }
