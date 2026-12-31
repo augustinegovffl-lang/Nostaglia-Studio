@@ -249,7 +249,7 @@ test('Words that somebody writes while their scene is being drawn don\'t make th
   await ok('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: first, anew: true });
   await over();
   const [again, long, , clips, ready] = await now();
-  assert.deepEqual([again.seconds, long, clips, ready, film().review[first]?.state], [right, right, 2, true, undefined]);
+  assert.deepEqual([again.seconds, long, clips, ready, film().review[first]?.state], [right, right, 2, true, 'again'], 'and it asks them about the new one');
 
   // Only a voice says how long they really take. Whoever says them with their own needs more time than there is, and then it is another scene.
   const voice = spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=6,volume=0.8', '-f', 'wav', '-'], { maxBuffer: 1e8 }).stdout;

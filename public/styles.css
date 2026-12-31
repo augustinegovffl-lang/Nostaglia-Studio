@@ -765,7 +765,10 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 @media (max-width: 700px) { .which-one { grid-template-columns: minmax(0, 1fr); } }
 .lab-versions .row.tight { gap: 0.3rem 1rem; flex-wrap: wrap; }
 .lab-one .row input { flex: 1; margin: 0; }
-@media (max-width: 900px) { .pilot-now, .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
+/* Beside another app too, a film stands next to what is said about it. As wide as the window it would be higher than the window. */
+@media (max-width: 900px) { .pilot-now { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .inspected > .seen { width: min(100%, 300px); } }
 
 /* Your taste */
 .taste > .row { flex-wrap: wrap; margin: 0.6rem 0; }
