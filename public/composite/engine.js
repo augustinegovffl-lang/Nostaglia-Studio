@@ -24,6 +24,7 @@ import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ea
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { momentsOf } from './moments.js';
 import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
+import { judgedAt, stepOf } from './steady.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
 import { pointsIn } from './shrink.js';
@@ -378,7 +379,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
+  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -485,6 +486,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // The place itself, wherever one looks: see surroundings.js.
   const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
+  const [later, ONE] = [new THREE.Matrix4(), V3(1, 1, 1)];
   let nearer = { key: '[]', stack: null, squares: [] }; // the same place from other spots, see nearer.js and above.js
   // For what drives: what stands in front of it, see fronts.js, and the place alone as it is seen right now.
   const passing = {
@@ -1089,6 +1091,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       lookAround();
       own.points.value = height;
       own.from.value.copy(camera.position);
+      judgeFrom(judgedAt(plan, t, e));
       // The first moment is exactly the picture. So its lower edge gets soft only while the viewer moves away from there.
       own.soft.value = 0.14 * ease(Math.hypot(e.x, e.y, e.z) / 0.4 + Math.hypot(e.yaw, e.pitch) / 12);
       const { elements: m } = camera.projectionMatrix;
@@ -1358,6 +1361,17 @@ export async function createComposition(canvas, { width, height, clear = false }
     const high = where.held ? thingAt(thing, t).above ?? 0 : where.by ? 0 : above;
     const other = !where.held && !!plan.you?.holds?.some((h) => h.thing === thing.id && t >= (h.to ?? Infinity));
     return { up: above - high, tells: [high, thing.grass || other ? 1 : 0] };
+  }
+  // For which spots of the eyes the paintings of the place are chosen, see steady.js.
+  function judgeFrom({ a, begins, ends, much }) {
+    const at = (e) => [e.x, plan.view.eye + e.y, -e.z];
+    own.judgeA.value.set(...at(a));
+    own.judgeS.value.set(...at(begins));
+    own.judgeD.value.set(...at(ends));
+    own.judgeStep.value.set(...stepOf(ends));
+    own.judgeMuch.value = much;
+    later.compose(own.judgeD.value, new THREE.Quaternion().setFromEuler(new THREE.Euler(ends.pitch * RAD, -ends.yaw * RAD, -ends.roll * RAD, 'YXZ')), ONE);
+    own.judgeSees.value.multiplyMatrices(camera.projectionMatrix, later.invert());
   }
   // Whether any of it is so low, and on the screen.
   function standsInGrass(thing, where, t) {

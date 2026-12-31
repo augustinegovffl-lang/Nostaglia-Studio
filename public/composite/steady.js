@@ -1,0 +1,83 @@
+// The ground stays the same ground while somebody looks at it.
+//
+// A place is painted from several spots, and every point of it is shown by the painting that saw it most like the viewer does now, see nearer.js. But the blades
+// of two paintings are never the same ones. Whoever walked over to a gas can saw the meadow around it go from soft tufts to single blades within half a second,
+// and that right where they looked. So the paintings change places while the head turns quickly, when nobody can see it. As soon as somebody turns to something, every
+// point of the ground is shown the way it suits all of the way until the next quick turn: what they still see at its end as it looks from there, and what they have
+// passed by then as it looked from a step before it. Until then nothing changes any more.
+//
+// On a long way that would show paintings from too far away, so there they still change while one walks. And at the end of a way the ground looks as it does for
+// whoever stands there, so a scene that goes on from there begins with the same picture.
+import { clamp, focal, RAD, soft, turned } from './moves.js';
+import { eyesOf, isYou } from './you.js';
+
+const EACH = 1 / 30; // seconds from one look at the head to the next
+const [TURNS, QUICK] = [35, 50]; // degrees in a second: from where on it counts as a turn, and how quick it has to be at its quickest
+const SHORT = 5; // metres. A longer way is walked as before
+const RIM = 1.6; // so far beyond the edges of the picture that is seen at the end, one goes over into the other, where 1 is the edge
+const STEP = 1; // metres. From so far one sees a point of the ground as large as it gets, before it goes out of the picture at its lower edge
+
+// The quick turns of the head in a scene, and where the way after each of them ends: [{ from, to, begins, ends }], in seconds of the scene, and as eyes. ends: null on
+// a long way.
+const known = new WeakMap();
+export function turnsOf(plan) {
+  if (known.has(plan)) return known.get(plan);
+  const all = [];
+  const many = Math.ceil(plan.seconds / EACH - 1e-6);
+  const at = Array.from({ length: many + 1 }, (_, i) => Math.min(plan.seconds, i * EACH));
+  const eyes = isYou(plan) && !plan.seen ? at.map((t) => eyesOf(plan, t)) : [];
+  let turn = null;
+  for (let i = 1; i < eyes.length; i += 1) {
+    const [a, b] = [eyes[i - 1], eyes[i]];
+    const fast = Math.hypot((b.yaw - a.yaw) * Math.cos(b.pitch * RAD), b.pitch - a.pitch) / Math.max(1e-6, at[i] - at[i - 1]);
+    if (fast > TURNS) { if (!turn) all.push((turn = { from: at[i - 1], top: 0 })); turn.to = at[i]; turn.top = Math.max(turn.top, fast); } else turn = null;
+  }
+  const quick = all.filter((x) => x.top > QUICK).map(({ from, to }) => ({ from, to, begins: eyesOf(plan, to) }));
+  quick.forEach((x, i) => {
+    const end = eyesOf(plan, quick[i + 1]?.from ?? plan.seconds);
+    x.ends = Math.hypot(end.x - x.begins.x, end.z - x.begins.z) <= SHORT ? end : null;
+  });
+  known.set(plan, quick);
+  return quick;
+}
+// From where the ground is judged at a moment. much: from 0, all of it from a, to 1, all of it along the way from one spot to another. now: the eyes at that moment.
+export function judgedAt(plan, t, now = eyesOf(plan, t)) {
+  const turns = turnsOf(plan);
+  const last = turns.findLast((x) => x.from <= t);
+  if (!last) return { a: now, begins: now, ends: now, much: 0 };
+  const { begins, ends } = last.ends ? last : { begins: now, ends: now };
+  return { a: t < last.to ? eyesOf(plan, last.from) : now, begins, ends, much: soft(clamp((t - last.from) / (last.to - last.from), 0, 1)) };
+}
+// A step towards where the eyes look at the end of the way, in the axes of the drawing: to the right, and towards the viewer. Somebody who walks backwards looks the
+// other way than they go, so what they come past appears in front of their feet, and doesn't vanish there.
+export const stepOf = (e) => [STEP * Math.sin(e.yaw * RAD), -STEP * Math.cos(e.yaw * RAD)];
+// The same as in the shader, for one point in the axes of the drawing: to the right, up, and towards the viewer.
+export function judgeOf({ a, begins, ends, much }, view, at, aspect = 9 / 16) {
+  const spot = (e) => [e.x, view.eye + e.y, -e.z];
+  const [from, s, d] = [a, begins, ends].map(spot);
+  const [wx, wz] = [d[0] - s[0], d[2] - s[2]];
+  const goes = Math.hypot(wx, wz);
+  const [lx, lz] = stepOf(ends);
+  const k = goes < 0.05 ? 1 : clamp(((at[0] - lx - s[0]) * wx + (at[2] - lz - s[2]) * wz) / (goes * goes), 0, 1);
+  const q = turned(ends, at.map((v, i) => v - d[i]), true);
+  const f = focal(view);
+  const out = q[2] > -0.05 ? 9 : Math.max(Math.abs((q[0] / -q[2]) * 2 * (f / aspect)), Math.abs(2 * view.horizon - 1 - (q[1] / -q[2]) * 2 * f));
+  const seen = 1 - soft(clamp((out - 1.02) / (RIM - 1.02), 0, 1));
+  return from.map((v, i) => { const on = s[i] + (d[i] - s[i]) * k; return v + (on + (d[i] - on) * seen - v) * much; });
+}
+export const STEADY = `
+  uniform vec3 judgeA, judgeS, judgeD; // see judgedAt in steady.js: a, begins and ends
+  uniform vec2 judgeStep; // see stepOf
+  uniform float judgeMuch;
+  uniform mat4 judgeSees; // out of the world into the picture that is seen at the end
+  // As its fourth number: 1 halfway from what is still seen at the end to what isn't, and 0 where only one of both counts.
+  vec4 judgeOf(vec3 at) {
+    if (judgeMuch <= 0.) return vec4(judgeA, 0.);
+    vec2 way = judgeD.xz - judgeS.xz;
+    float goes = length(way);
+    vec3 on = goes < .05 ? judgeD : mix(judgeS, judgeD, clamp(dot(at.xz - judgeStep - judgeS.xz, way) / (goes * goes), 0., 1.));
+    vec4 q = judgeSees * vec4(at, 1.);
+    float seen = q.w < .05 ? 0. : 1. - smoothstep(1.02, ${RIM.toFixed(2)}, max(abs(q.x), abs(q.y)) / q.w);
+    return vec4(mix(judgeA, mix(on, judgeD, seen), judgeMuch), goes < .05 ? 0. : judgeMuch * 4. * seen * (1. - seen));
+  }
+`;

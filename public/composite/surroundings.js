@@ -898,7 +898,8 @@ ${NEARER}${WIND}
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
-      c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
+      vec4 judge = judgeOf(at);
+      c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, at, judge, atX, atY, grain);
     }
     gl_FragColor = vec4(c * light, mix(1., grass, told));
   }
