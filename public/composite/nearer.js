@@ -12,7 +12,7 @@ import { clamp, cropOf, FAR, focal, RAD, turned } from './moves.js';
 import { STEADY } from './steady.js';
 import { eyesOf } from './you.js';
 
-export const MOST_NEARER = 15;
+export const MOST_NEARER = 16;
 
 // How the eyes of a picture were turned: out of the directions of the world into theirs, row by row. Turned like a camera of three.js in the order YXZ.
 export function turnOf({ yaw = 0, pitch = 0 }) {
@@ -33,6 +33,10 @@ export function mirrorOf(n) {
   return [side * Math.cos(at), side * Math.sin(at), side];
 }
 
+// One of them can go on beside the left or the right edge of the first picture (joins): painted from the same spot, and at that edge it shows the same. Where the first
+// one only runs back as in a mirror, that one is seen instead, as if the first picture had been painted wider. Which one that is on the left and on the right, or -1.
+export const joinsOf = (list) => ['left', 'right'].map((side) => list.findIndex((n) => n.joins === side));
+
 // Which view of its place a scene has. A picture from another spot was painted for one of them, and with another one it doesn't fit any more.
 export const viewKey = ({ background: b, view: v }) => [b.asset, b.zoom ?? 1, b.x ?? 0.5, b.y ?? 0.5, v.horizon, v.eye, v.fov].join(' ');
 
@@ -46,6 +50,7 @@ export const NEARER = `
   uniform vec3 nearSpot[${MOST_NEARER}]; // where these were
   uniform vec2 nearLens[${MOST_NEARER}]; // see lensOf
   uniform vec3 nearMirror[${MOST_NEARER}]; // see mirrorOf
+  uniform vec2 joins; // see joinsOf
   ${STEADY}
   // Behind the mirror a point of the place lies where its image is. Back comes how far behind it, as an angle.
   float behind(int i, inout vec3 at) {
@@ -61,6 +66,9 @@ export const NEARER = `
   // The head of somebody who sits still moves a little all the time, and that shows a narrow strip there. Right beside its edge the picture goes on as it
   // is, so nobody sees where it ends. With another picture there, one would see a line from the hills down to the grass.
   float goesOn(float over) { return smoothstep(0., .07, over); }
+  // The one that goes on beside that edge (joins) shows the same there, so it comes after half a degree. side: less than nothing to the left. As x how much of it
+  // is seen that far beyond the edge, and as y which one it is.
+  vec2 besideIt(float over, float side) { float i = side < 0. ? joins.x : joins.y; return vec2(i < 0. ? 0. : goesOn(8. * over), i); }
   // How far off a point of the place looks that was seen from the spot eyes: from how much another side, and by how much it is enlarged. judge: the spot
   // for which that counts, see judgeOf. px, py: how many points of the picture go by from one point of the screen to the next, for whoever sees it now.
   float amiss(vec3 at, vec3 eyes, vec3 judge, vec2 px, vec2 py) {
@@ -89,15 +97,19 @@ export const NEARER = `
     return mix(c, low * max(vec3(.04), 1. + missing(vec2(at.x, -at.z), vec4(gx, gy), vec4(u * had.x, w * had.y), 1., second)), flat_);
   }
   // c: how the first picture shows a point of the place, off: how far off that is, own: how much of it that picture really shows, and doesn't only go on
-  // beyond it. at: where the point is, atX, atY: how that changes from one point of the screen to the next. judge: see amiss. grain: a little unevenness, so
+  // beyond it. beside: see besideIt. at: where the point is, atX, atY: how that changes from one point of the screen to the next. judge: see amiss. grain: a little unevenness, so
   // that two pictures don't meet along a line.
-  vec3 fromNearer(vec3 c, float off, float own, vec3 at, vec4 judge, vec3 atX, vec3 atY, float grain) {
+  vec3 fromNearer(vec3 c, float off, float own, vec2 beside, vec3 at, vec4 judge, vec3 atX, vec3 atY, float grain) {
     // Where it was painted, the first picture stays alone, and what it really shows it only gives away step by step.
-    float gone = max(1. - own, smoothstep(.15, 1.8, length(judge.xyz - vec3(0., lens.w, 0.))));
+    float away = smoothstep(.15, 1.8, length(judge.xyz - vec3(0., lens.w, 0.))), gone = max(1. - own, away), alone = off - .8;
     vec3 size = vec3(textureSize(nearer, 0));
-    off = mix(off + ${NOT_SEEN.toFixed(1)}, off - .8, own);
-    for (int i = 0; i < ${MOST_NEARER}; i += 1) {
-      if (i >= many) break;
+    off = mix(off + ${NOT_SEEN.toFixed(1)}, alone, own);
+    // The one beside its edge comes before all others, and stays alone there just as long.
+    int joined = int(beside.y);
+    for (int n = beside.x > 0. ? -1 : 0; n < ${MOST_NEARER}; n += 1) {
+      if (n >= many) break;
+      if (n == joined) continue;
+      int i = n < 0 ? joined : n;
       vec3 its_ = at, itsX = atX, itsY = atY;
       float past = behind(i, its_);
       if (past > 0.) { itsX = turnedBack(i, atX); itsY = turnedBack(i, atY); }
@@ -113,10 +125,12 @@ export const NEARER = `
       float its = amiss(at, nearSpot[i], judge.xyz, px * size.xy, py * size.xy) - 3. * min(rim.x, rim.y) + .6 * grain + 4. * smoothstep(0., .08, past);
       // Where no picture fits any more and only one that fits badly meets another, they go over into each other over a longer way.
       float slow = 1. + .4 * judge.w * (max(0., its) + max(0., off));
-      float much = gone * smoothstep(0., 1., inside + .35 * grain * inside * (1. - min(1., inside))) / (1. + exp(clamp(1.8 * (its - off) / slow, -30., 30.)));
+      float much = (n < 0 ? beside.x : gone) * smoothstep(0., 1., inside + .35 * grain * inside * (1. - min(1., inside)));
+      if (n >= 0) much /= 1. + exp(clamp(1.8 * (its - off) / slow, -30., 30.));
       if (much < .002) continue;
       vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);
       if (at.y == 0. && even <= 0. && piece.z > .5) seen = fromAbove(seen, i, p, its_, itsX, itsY);
+      if (n < 0) { c = mix(c, seen, much); much *= 1. - away; off = mix(off, alone, much); gone = max(gone - much, away); continue; }
       // The blades of one reach over into the other there, and its blades into the gaps between them. Otherwise one would see a line where they meet.
       much = clamp(much + 2.5 * judge.w * (seen.g - c.g) / (seen.g + c.g + .002) * much * (1. - much), 0., 1.);
       c = mix(c, seen, much);

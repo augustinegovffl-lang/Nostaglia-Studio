@@ -876,7 +876,7 @@ ${NEARER}${WIND}
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
       float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
-      if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), vec3(g.x, 0., -g.y));
+      if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), besideIt(s.beyond, g.x), vec3(g.x, 0., -g.y));
       grass = much;
       g -= blown(g, much, light);
       light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
@@ -902,6 +902,7 @@ ${NEARER}${WIND}
       }
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
+      vec2 beside = besideIt(s.beyond, below ? g.x : look.x);
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       // How it suits the end of the way, and how much of it is shown yet as it suits the beginning.
       float early = 1. - judgeLate;
@@ -909,7 +910,7 @@ ${NEARER}${WIND}
       for (int n = 0; n < 2; n += 1) {
         if (n == 0 ? early >= 1. : early <= 0.) continue;
         vec4 judge = judgeOf(at, float(n));
-        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, at, judge, atX, atY, grain);
+        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, beside, at, judge, atX, atY, grain);
         c = n == 0 ? so : mix(c, so, early);
       }
     }

@@ -24,7 +24,7 @@ import { brighter, grainOf, guessHorizon, guessLight, lightAt, readPlace } from 
 import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom, widthOf } from './moves.js';
 import { behindDoor, BRIGHTER, duskOf, usedTo } from './dark.js';
 import { momentsOf } from './moments.js';
-import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
+import { joinsOf, lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { judgedAt, stepOf } from './steady.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
@@ -385,7 +385,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
+  return { nearer: { value: none, none }, many: { value: 0 }, joins: { value: V2(-1, -1) }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -631,6 +631,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       own.nearMirror.value[i].set(...mirrorOf(n));
     });
     own.many.value = nearer.stack ? list.length : 0;
+    own.joins.value.set(...joinsOf(list));
   }
   // How the place goes on beyond the picture, and its ground from close by. It is worked out when the viewer moves for the first time, and again when
   // somebody has changed the background or where its horizon is.

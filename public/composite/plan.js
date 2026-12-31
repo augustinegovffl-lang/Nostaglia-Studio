@@ -128,6 +128,7 @@ function cleanNearer(list) {
     file: n.file, x: number(n.x, -60, 60, 0), y: number(n.y, -6, 6, 0), z: number(n.z, -20, 78, 0), yaw: number(n.yaw, -180, 180, 0), pitch: number(n.pitch, -89, 89, 0),
     fov: number(n.fov, 12, 120, VIEW.fov), width: number(n.width, 16, 8192, 832), height: number(n.height, 16, 8192, 1472), of: text(n.of, 200),
     ...(['left', 'right'].includes(n.on) && { on: n.on }), // it is the outermost one on that side, and goes on beyond its edge
+    ...(['left', 'right'].includes(n.joins) && { joins: n.joins }), // it goes on beside that edge of the first picture, see joinsOf
     ...(n.above === false && { above: false }), // it gives no ground to the others, see above.js
   }));
   return kept.length ? kept : undefined;

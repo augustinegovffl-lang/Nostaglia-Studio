@@ -259,6 +259,28 @@ test('the first moment stays as it was painted, also where the head moves a litt
   const [longer, still] = [await draw(left, 'place'), await draw(car)];
   assert.ok(aside.some((v, i) => Math.abs(v - longer[i]) > 12), 'something else is seen beyond the edge');
   assert.ok(alone.equals(still), 'and out of the car, in its mirror and on its door it is the same picture point by point');
+  // One that was painted from the same spot and goes on beside such an edge (joins) is seen there after half a degree, so nobody sees how the first picture runs back
+  // as in a mirror. In front of the edge nothing changes, and from another spot one still sees what was painted there, and in the car and its mirror the same as before.
+  for (const [side, name] of [[-1, 'left'], [1, 'right']]) {
+    const paint = (file, at, blue) => { picture(path.join(media, file), 360, 640, seenFrom({ horizon: 0.5, eye: VIEW.eye, fov: 84 }, at, 9 / 16, blue)); return { ...at, fov: 84, width: 360, height: 640, file, of: viewKey(plain) }; };
+    const beside = paint(`nearer-beside-${name}.png`, { x: 0, y: 0, z: 0, yaw: side * 35, pitch: -8 }, 200);
+    const over = paint(`nearer-over-${name}.png`, { x: side * 2.5, y: 0, z: 1.5, yaw: side * 25, pitch: -15 }, 120);
+    const looks = ({ x, z }, yaw, list) => draw({ camera: { kind: 'own', keys: [0, 4].map((t) => ({ t, x, y: 0, z, yaw: side * yaw, pitch: 0, roll: 0 })) }, background: { nearer: list } }, 'place');
+    const [slow, quick] = [await looks(beside, 9, [beside]), await looks(beside, 9, [{ ...beside, joins: name }])];
+    for (const [what, rows] of [['the sky', [20, 190]], ['the ground', [240, 380]]]) {
+      const [late, soon] = [slow, quick].map((pixels) => { const all = columns(pixels, rows); return side < 0 ? all.reverse() : all; }); // from the middle of the screen outwards, its edge is at 211
+      assert.ok(soon[222] > 150 && late[216] < 100, `${name}, ${what}: it is seen beside the edge, ${Math.round(soon[222])}, and otherwise only further out, ${Math.round(late[216])}`);
+      assert.ok(soon.slice(0, 208).every((v, i) => Math.abs(v - late[i]) < 0.5), `${name}, ${what}: in front of the edge nothing changes`);
+    }
+    const [without, with_] = [await looks(over, 25, [over]), await looks(over, 25, [over, { ...beside, joins: name }])];
+    let off = 0; // On the ground close by. Far away it looks the same from both spots, and right at the sides of the screen that one ends.
+    for (let y = 290; y < 440; y += 1) for (let x = 60; x < 210; x += 1) for (const e of [0, 1, 2]) { const i = (y * w + x) * 3 + e; off = Math.max(off, Math.abs(without[i] - with_[i])); }
+    assert.ok(off <= 2, `${name}: from another spot one sees what was painted there, ${off}`);
+    const now = await draw({ ...car, background: { nearer: [{ ...beside, joins: name }] } });
+    let most_ = 0; // but not in the outermost columns, where the edge itself is
+    for (let y = 0; y < h; y += 1) for (let x = 4; x < w - 4; x += 1) for (const e of [0, 1, 2]) { const i = (y * w + x) * 3 + e; most_ = Math.max(most_, Math.abs(alone[i] - now[i])); }
+    assert.ok(most_ <= 1, `${name}: and out of the car it is the same picture, a point differs by ${most_}`);
+  }
   assert.equal(there(0), 0);
 });
 
