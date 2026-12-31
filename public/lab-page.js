@@ -125,7 +125,7 @@ export function labWindow(box, { api, open, pilot, at = null, take = null }) {
 
   const lines = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', {}, all.map((e) => el('li', {}, [
     el('div', {}, [el('strong', { textContent: e.title }), hint([when(e.at), e.state === 'done' ? (e.mine === null ? 'Ready. Which one is best?' : e.mine === NONE ? 'You saw no difference' : `You chose ${e.minesLetter}${e.picked ? (e.pickedLetter === e.minesLetter ? ', and so did the app' : `, the app chose ${e.pickedLetter}`) : ''}`) : e.job?.error ?? STATE[e.state] ?? e.state].filter(Boolean).join(' \u00b7 '))]),
-    button(e.state === 'done' && e.mine === null ? 'Watch and choose' : 'Open', show(e.id), { class: e.state === 'done' && e.mine === null ? 'primary' : '' }),
+    button(e.state === 'done' && e.mine === null ? 'Watch and choose' : 'Open', show(e.id), { class: e === all.find((x) => x.state === 'done' && x.mine === null) ? 'primary' : '' }), // one after the other
   ])))] : []);
   // Whatever is not over yet stands above everything else: what waits for a choice, and what is being made.
   const isOpen = (e) => (e.state === 'done' ? e.mine === null : e.state !== 'stopped');
