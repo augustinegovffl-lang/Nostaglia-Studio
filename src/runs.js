@@ -2252,7 +2252,7 @@ async function composeScene(run, sceneId) {
     if (now && run.anew) openAgain(p, sceneId);
     // same: its pictures show the hands that they showed before, and end where they ended, also when an older version of the app has drawn them, see endOf in
     // src/composite/begins.js.
-    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ground: same.ground, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ground: same.ground, eyes: same.eyes, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
     if (now) staysAsDrawn(p, now); // whoever has written its words meanwhile doesn't want it to be drawn a second time for them
   });

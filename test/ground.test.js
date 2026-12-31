@@ -2,6 +2,7 @@
 // with soil that stands still, with blades that sway on it, and once so that all of it goes from side to side.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
@@ -11,6 +12,11 @@ const { besideItself, carHides, groundIn, isShaking, LIMITS, momentsIn } = await
 const { toGroundFrom, toPictureFrom } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const { carAt, eyesOf } = await import('../public/composite/you.js');
+const { keepClip } = await import('../src/composite/film.js');
+const { checkScene } = await import('../src/inspect/scene.js');
+const { mediaDir } = await import('../src/media.js');
+const { getProject, saveProject } = await import('../src/storage.js');
+const { sanitizeOptions } = await import('../src/storyboard.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 
 const ASPECT = 9 / 16;
@@ -119,4 +125,22 @@ test('what can\'t be told is not said', async () => {
   const dark = path.join(dir, 'dark.mp4');
   assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=304x540:r=4:d=3', '-pix_fmt', 'yuv420p', dark]).status, 0);
   assert.equal(await groundIn(stands, dark), null, 'nothing is seen in the dark');
+});
+
+test('a clip that shows a scene from elsewhere than the app would draw it now is never told that its ground moves', async () => {
+  const scene = { id: 'only', title: 'It waits', durationSec: 3, composite: cleanScene({ ...blankScene(), background: { asset: 'hill' }, view: VIEW, seconds: 3, camera: { kind: 'you', much: 1 }, you: { does: [{ id: 'a', what: 'wait' }] } }) };
+  const project = { ...video, title: 'A meadow', options: sanitizeOptions({ kind: 'composite' }), scenes: [scene], media: {} };
+  fs.mkdirSync(mediaDir(project.id), { recursive: true });
+  fs.copyFileSync(filmed(stands, QUAKES, 'kept'), path.join(mediaDir(project.id), 'kept.mp4'));
+  keepClip(project, scene, { file: 'kept.mp4', seconds: 3 }, new Set());
+  const says = async (eyes) => {
+    project.media[scene.id].clips[0].eyes = eyes;
+    saveProject(project);
+    return (await checkScene(getProject(project.id), scene.id, { keep: false })).filter((r) => r.id === 'ground').map((r) => r.state);
+  };
+  const now = project.media[scene.id].clips[0].eyes;
+  assert.ok(now > 1, 'every clip keeps from where it was drawn');
+  assert.deepEqual(await says(now), ['found']);
+  // The plan tells where the viewer looks today. In a clip from before that every spot may lie somewhere else, although nothing in it moves.
+  assert.deepEqual([await says(now - 1), await says(undefined)], [[], []]);
 });
