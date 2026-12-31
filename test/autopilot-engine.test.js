@@ -233,6 +233,10 @@ test('what stands in the way is said in one sentence', () => {
   assert.deepEqual([why({}, { plugged: false }, { light: true }), why({}, { plugged: false, pressure: 'full' }, { light: true, here: true })], ['power', null]);
   assert.equal(why({ hours: { from: '22:00', to: '08:00' } }, {}, { light: true, here: true }), null);
   assert.equal(why({}, { free: 19 * guard.GB }, { here: true }), 'disk');
+  // What a model only looks at: eight gigabytes, and whoever has ordered it doesn't wait for the socket or the night, but always for the memory.
+  assert.deepEqual([19, 8, 7.9].map((n) => why({}, { free: n * guard.GB }, { looks: true })), [null, null, 'disk']);
+  assert.deepEqual([{}, { here: true }].map((more) => why({ hours: { from: '22:00', to: '08:00' } }, { plugged: false }, { looks: true, ...more })), ['power', null]);
+  assert.equal(why({}, { plugged: false, pressure: 'full' }, { looks: true, here: true }), 'memory');
   assert.deepEqual([guard.pressureIn('1\n'), guard.pressureIn('4\n'), guard.pressureIn('')], ['normal', 'full', null]);
   assert.deepEqual(guard.powerIn("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t90%; discharging; 6:32 remaining"), { plugged: false, charge: 90 });
   assert.deepEqual(guard.powerIn("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining"), { plugged: true, charge: 100 });

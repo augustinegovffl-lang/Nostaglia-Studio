@@ -1,5 +1,5 @@
 // Whether a voice said what was written, and nothing twice. A voice that acts sometimes says the last word once more after a pause:
-// "Wait... Bill? ... Bill?" was heard in a finished film, and nothing had compared what was said with what was written.
+// "Wait... Otto? ... Otto?" was heard in a finished film, and nothing had compared what was said with what was written.
 // So the moments at which somebody speaks are laid beside the written words, and what belongs to no word is cut out. No take is paid for again.
 import { wordsOf } from '../public/film/timing.js';
 import { RATE } from './mix.js';

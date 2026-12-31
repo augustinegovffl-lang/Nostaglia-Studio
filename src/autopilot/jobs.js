@@ -9,7 +9,7 @@ const videoOf = (me) => store.getProject(me.job.project) ?? (() => { throw me.fi
 
 // Somebody wants to know what is wrong with a finished video. Nothing in it is changed.
 register('inspect', {
-  name: 'Check',
+  name: 'Check', looks: true,
   steps: [{
     id: 'look', name: 'Check the video', says: 'Looking at the finished video',
     async does(me) {

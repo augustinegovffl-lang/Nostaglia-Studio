@@ -2,8 +2,9 @@
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
 import { askAboutLines, askAboutScene, askWhichOne, filmCard } from './film-part.js';
+import { askForLines } from './lines-first.js';
 import { otherwise } from './otherwise.js';
-import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, inSentences, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
 import { OWN_IDEA, ownChoice, ownSettings, ownWhy, ownWords } from './own-part.js';
@@ -37,7 +38,19 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   // Every press gives the new state of everything, so the page never has to guess.
   // The answer to a question about a scene. It is a long one, and what comes next stands at the top.
   // A second press while the first is still on its way does nothing.
-  const answered = (job) => { let sent = false; return async (told) => { if (sent) return; sent = true; await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); sent = false; body.scrollTop = 0; }; };
+  // makes: whether the next scene is made after a yes. Before that they are asked once what they say in their film.
+  const answered = (job, makes = false) => {
+    let sent = false;
+    return async (told) => {
+      if (sent) return;
+      sent = true;
+      const tell = async () => { await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); body.scrollTop = 0; };
+      await (makes && told.pick === 'next' ? wordsFirst(tell) : tell());
+      sent = false;
+    };
+  };
+  // work: what they have pressed. It is only done when they have answered.
+  const wordsFirst = async (work) => { if (await askForLines(data?.film, api)) await work(); };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
   const go = (project, scene, how) => { box.close(); open(project, scene, how); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
@@ -68,9 +81,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
-  const again = async () => { await act('/film', { better: true }, 'POST')(); body.scrollTop = 0; };
+  const again = () => wordsFirst(async () => { await act('/film', { better: true }, 'POST')(); body.scrollTop = 0; });
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }), again, changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job, !asks.then?.look), compare: () => lab(null, { base: job.project, scene: asks.scene }), again, changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
     'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
@@ -156,7 +169,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, again, put: putNext, open: go, only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => (data.film.next?.does === 'look' ? act('/film', { scene }, 'POST')() : wordsFirst(act('/film', { scene }, 'POST'))), film: (scene) => act('/film', { film: scene }, 'POST')(), join: () => wordsFirst(act('/film', { join: true }, 'POST')), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, again, put: (project) => wordsFirst(() => putNext(project)), open: go, only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {
@@ -175,7 +188,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   const queue = part({ class: 'queued' }, (jobs) => (jobs.length ? [
     el('h3', { textContent: 'Next' }),
     el('ul', {}, jobs.map((j, i) => el('li', {}, [
-      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : `${STATE[j.state]}${j.note && j.state !== 'waiting' ? `: ${j.note}` : j.note ? `. ${j.note}` : ''}${j.left ? `. ${upper(j.left)} of work.` : ''}`)]),
+      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : inSentences(...(j.note && j.state !== 'waiting' ? [`${STATE[j.state]}: ${j.note}`] : [STATE[j.state], j.note]), j.left && `${upper(j.left)} of work`))]),
       el('div', { class: 'row tight' }, [
         j.state === 'paused' || j.idle ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
         button('Take out', act(`/jobs/${j.id}`, { what: 'stop' }), { class: 'quiet' }),

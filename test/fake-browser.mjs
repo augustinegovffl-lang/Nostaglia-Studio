@@ -38,6 +38,7 @@ if (what !== 'silent') {
         const some = Array.from({ length: Math.min(8, job.frames - from) }, (_, i) => all[((job.first ?? 0) + from + i) % MANY]);
         await ask(`/api/draw/${job.id}/frames?page=alone&from=${from}&count=${some.length}`, Buffer.concat(some), job.png ? 'image/png' : 'image/jpeg');
         if (what === 'falls' && nth <= Number(times)) process.exit(3);
+        if (what === 'calm') await new Promise((r) => { setTimeout(r, 300); });
       }
     }
   }

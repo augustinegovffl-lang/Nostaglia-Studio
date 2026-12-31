@@ -12,7 +12,7 @@ import { inMegabytes } from '../bring.js';
 import { flickers, runsAway } from '../checks.js';
 import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
-import { readAlike } from '../sight/alike.js';
+import { readAlike, saying } from '../sight/alike.js';
 import { readNumbers } from '../sight/index.js';
 import { bytesOf, hasTool, TOOLS } from '../sight/tools.js';
 import { cutList } from '../story/index.js';
@@ -113,7 +113,7 @@ export function findingsIn(e, { story = null } = {}) {
 
   // Somebody's own characters, vehicles and things next to the pictures that they gave: in the finished film where the app drew the scenes itself, and in
   // each clip of the video AI. In a clip somebody may turn or walk, and then it is for a person to look at.
-  const next = [...(e.alike ?? []).map((a) => ({ r: readAlike(a), from: 0 })), ...scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ r: readAlike(a), from: s.from })))];
+  const next = saying([...(e.alike ?? []).map((a) => ({ a, r: readAlike(a), from: 0 })), ...scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, r: readAlike(a), from: s.from })))]);
   if (next.length) {
     const [bad, unsure] = ['changed', 'unsure'].map((state) => next.filter(({ r }) => r.state === state));
     const all = (list) => [...new Set(list.map(({ r }) => r.text))].join(' ');
@@ -327,7 +327,10 @@ export function findingsIn(e, { story = null } = {}) {
       if (!scenes.length || !kept.length || answers[id].state !== 'found') continue;
       // Whoever kept a scene has seen it, so Gemma or the tool was wrong about it.
       const left = answers[id].items.filter((i) => !kept.some((s) => s.id === i.scene));
-      if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${answers[id].counted || by === 'person' ? 'the app' : 'Gemma'} was not sure about.`), said: true };
+      if (left.length < answers[id].items.length) {
+        const its = answers[id].counted || answers[id].by === 'ruler' || by === 'person'; // whose doubt it was
+        answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${its ? 'the app' : 'Gemma'} was not sure about.`), said: true, by: 'person' };
+      }
     }
   }
   return Object.fromEntries(Object.entries(CHECKS).filter(([id]) => answers[id]).map(([id, c]) => [id, { id, name: c.name, by: c.by === 'tool' ? 'person' : c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));

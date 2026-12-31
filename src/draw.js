@@ -5,9 +5,10 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { drawerDrew, drawerFailed, drawerIsOpen, drawsAlone, isDrawer, knowsDrawing, openDrawer } from './drawer.js';
-import { atMost } from './ends.js';
+import { after, atMost } from './ends.js';
 import { newId } from './storage.js';
 import { FILM, videoCodec } from './film.js';
+import { workClock } from './local.js';
 import { FFMPEG } from './video.js';
 
 const WAIT_MS = 20000; // how long the page's question stays open when there is nothing to draw
@@ -17,6 +18,7 @@ const GIVE_UP_MS = () => Number(process.env.NOSTALGIA_DRAW_WAIT_MS) || 5 * 60 * 
 
 const SAVING = () => Number(process.env.NOSTALGIA_SAVE_MS) || 60000; // more than FFmpeg ever needs for the pictures that it was given
 
+// job.seen is a time of workClock(), which stands still while the Mac sleeps. With its lid closed the page sleeps too, and draws on afterwards.
 let job = null;
 let waiting = []; // pages asking for work
 let asked = 0; // when a page last wanted something from the app
@@ -43,12 +45,12 @@ export async function drawClip({ measured = null, ...shot }, target, { check, on
   try {
     await new Promise((resolve, reject) => {
       job = {
-        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode || shot.encounter || shot.composition ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, measured, resolve, reject,
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: workClock(), handover: shot.episode || shot.encounter || shot.composition ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, measured, resolve, reject,
       };
       job.timer = setInterval(() => {
         try {
           check();
-          const quiet = Date.now() - job.seen;
+          const quiet = workClock() - job.seen;
           if (!drawerIsOpen() && (job.page ? quiet > job.handover : drawsAlone() === 'yes' || quiet > ALONE_MS())) openDrawer(); // the page may have fallen asleep in the middle of it
           if (quiet > GIVE_UP_MS()) throw Object.assign(new Error('The shots are drawn by this page, so it has to stay open.'), { page: true });
         } catch (err) {
@@ -71,8 +73,8 @@ function offer(page, alone) {
   if (job?.got === job?.frames) return null; // nothing to draw, or FFmpeg is saving the last frames
   if (alone && !isDrawer(page)) return null; // it was closed while it waited
   if (!alone && (!job.page || isDrawer(job.page)) && drawsAlone() === 'yes') return null; // the app does it itself, and the open page has its hands free
-  if ((job.page && job.page !== page && Date.now() - job.seen < job.handover)) return null;
-  Object.assign(job, { page, seen: Date.now(), got: 0, first: null });
+  if ((job.page && job.page !== page && workClock() - job.seen < job.handover)) return null;
+  Object.assign(job, { page, seen: workClock(), got: 0, first: null });
   // Always from the first frame, also when a page was reloaded halfway.
   job.ffmpeg?.kill('SIGKILL');
   const fps = String(job.public.fps);
@@ -91,7 +93,7 @@ function offer(page, alone) {
     }
     else if (ffmpeg.late && !mine.again) {
       // It hung, which happens once in a few thousand times. The shot is drawn once more.
-      Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: Date.now() });
+      Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: workClock() });
       for (const wake of waiting.splice(0)) wake();
     }
     else mine.reject(new Error(err.trim().split('\n').pop() || 'FFmpeg could not save the drawn shot.'));
@@ -125,15 +127,15 @@ export async function nextDrawing(page, gone, { alone = false } = {}) {
 export async function takeFrames({ id, page, from, count, bytes }) {
   if (!job || job.id !== id || job.page !== page || job.got !== from || from + count > job.frames || !(count > 0)) throw problem(409, 'That shot is no longer being drawn.');
   job.got += count;
-  job.seen = Date.now();
+  job.seen = workClock();
   job.first ??= { at: job.seen, got: job.got }; // how fast it draws is counted from here on, without the time that the town takes to stand
   job.onProgress(job.got / job.frames);
   const { ffmpeg, frames, got } = job;
   if (!ffmpeg.stdin.write(bytes)) {
     await new Promise((resolve) => {
-      const stuck = setTimeout(() => { ffmpeg.late = true; ffmpeg.kill('SIGKILL'); }, SAVING());
+      const inTime = after(SAVING(), () => { ffmpeg.late = true; ffmpeg.kill('SIGKILL'); });
       const done = () => {
-        clearTimeout(stuck);
+        inTime();
         ffmpeg.stdin.off('drain', done);
         ffmpeg.off('close', done);
         resolve();
@@ -148,7 +150,7 @@ export async function takeFrames({ id, page, from, count, bytes }) {
 // What the page found out about the positions in the 3D scene, see measurePart in public/film/check.js. Only what is needed is kept.
 export function takeMeasured({ id, page, facts }) {
   if (!job || job.id !== id || job.page !== page) throw problem(409, 'That shot is no longer being drawn.');
-  job.seen = Date.now();
+  job.seen = workClock();
   const number = (v) => (Number.isFinite(v) ? v : 0);
   const word = (v) => String(v ?? '').slice(0, 160);
   const list = (v, most) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').slice(0, most) : []);
@@ -173,6 +175,6 @@ export function pageLeft(page, { alone = false } = {}) {
 }
 knowsDrawing({
   // The next browser gets its own time, and an open page may take the shot when there is none.
-  gone: (page) => { if (!job) return; if (drawsAlone() !== 'no') job.seen = Date.now(); if (page && job.page === page) job.page = null; for (const wake of waiting.splice(0)) wake(); },
+  gone: (page) => { if (!job) return; if (drawsAlone() !== 'no') job.seen = workClock(); if (page && job.page === page) job.page = null; for (const wake of waiting.splice(0)) wake(); },
   seen: (page) => (page !== null && job?.page === page && job.got < job.frames ? job.seen : null),
 });

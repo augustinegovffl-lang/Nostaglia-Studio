@@ -14,7 +14,7 @@ function take(seconds, moments, { loud = 0.3 } = {}) {
   }
   return s;
 }
-const LINE = '[quietly, unsure] Wait... [softly, hopeful] Bill?';
+const LINE = '[quietly, unsure] Wait... [softly, hopeful] Otto?';
 const near = (a, b, by = 0.06) => assert.ok(Math.abs(a - b) <= by, `${a} is not near ${b}`);
 
 test('every moment at which somebody speaks is found, and a short hole in a word is no pause', () => {
@@ -42,9 +42,9 @@ test('the times of the letters say which one of the two was written', () => {
   const sound = take(3.2, [[0.3, 0.6], [1.25, 1.6], [2.3, 2.7]]);
   const wait = { text: 'Wait...', start: 0.3, end: 0.7 };
   // both in one word
-  near(tooMuch(sound, { text: LINE, letters: [wait, { text: 'Bill?', start: 1.2, end: 2.7 }] })[0].from, 2.3);
+  near(tooMuch(sound, { text: LINE, letters: [wait, { text: 'Otto?', start: 1.2, end: 2.7 }] })[0].from, 2.3);
   // only the second one has the word: the first goes, and the pause before the word stays
-  const extra = tooMuch(sound, { text: LINE, letters: [wait, { text: 'Bill?', start: 2.3, end: 2.7 }] });
+  const extra = tooMuch(sound, { text: LINE, letters: [wait, { text: 'Otto?', start: 2.3, end: 2.7 }] });
   near(extra[0].from, 1.25);
   const once = burstsIn(without(sound, extra));
   assert.equal(once.length, 2);
@@ -57,14 +57,14 @@ test('what is right stays as it is', () => {
   assert.equal(without(right, []), right);
   const long = take(4, [[0.2, 1.1], [1.5, 2.4], [2.9, 3.6]]);
   assert.deepEqual(tooMuch(long, { text: "Hey. I haven't seen you in years." }), []);
-  assert.deepEqual(tooMuch(take(3, [[0.3, 0.6], [1.2, 1.5], [2.2, 2.6]]), { text: '[sighs] Oh, Bill.' }), [], 'a sigh was asked for');
+  assert.deepEqual(tooMuch(take(3, [[0.3, 0.6], [1.2, 1.5], [2.2, 2.6]]), { text: '[sighs] Oh, Otto.' }), [], 'a sigh was asked for');
 });
 
 test('somebody who listens hears a repeated end in a longer line as well', () => {
   const sound = take(4, [[0.2, 1.6], [2.6, 3]]);
-  const words = ['Is', 'that', 'you,', 'Bill?'].map((text, i) => ({ text, start: 0.2 + i * 0.35, end: 0.5 + i * 0.35 }));
-  const twice = [...words, { text: 'Bill', start: 2.6, end: 3 }];
-  near(tooMuch(sound, { text: 'Is that you, Bill?', listened: twice })[0].from, 2.6);
-  assert.deepEqual(tooMuch(sound, { text: 'Is that you, Bill?', listened: words }), []);
-  assert.deepEqual(tooMuch(sound, { text: 'Is that you, Bill?', listened: [...words, { text: 'yeah', start: 2.6, end: 3 }] }), [], 'another word may be misheard, so it stays');
+  const words = ['Is', 'that', 'you,', 'Otto?'].map((text, i) => ({ text, start: 0.2 + i * 0.35, end: 0.5 + i * 0.35 }));
+  const twice = [...words, { text: 'Otto', start: 2.6, end: 3 }];
+  near(tooMuch(sound, { text: 'Is that you, Otto?', listened: twice })[0].from, 2.6);
+  assert.deepEqual(tooMuch(sound, { text: 'Is that you, Otto?', listened: words }), []);
+  assert.deepEqual(tooMuch(sound, { text: 'Is that you, Otto?', listened: [...words, { text: 'yeah', start: 2.6, end: 3 }] }), [], 'another word may be misheard, so it stays');
 });

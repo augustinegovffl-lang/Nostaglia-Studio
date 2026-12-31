@@ -55,7 +55,12 @@ export function newIn(scene, video = null) {
 function ownMeasured(e, item) {
   const moments = e.scenes.reduce((n, x) => n + x.measured.moments, 0);
   const bad = {};
+  // Whoever looks around sees one thing now and another one later, and everything stays where it is. So in a film without cuts, what is out of sight in one scene is only
+  // missing when no other scene shows it either.
+  const isOut = (scene, who) => scene.measured.found.some((f) => f.kind === 'hidden' && f.who === who);
+  const isSeen = (who) => !!e.oneGo && e.scenes.some((x) => x.has?.includes(who) && !isOut(x, who));
   for (const scene of e.scenes) for (const f of scene.measured.found) {
+    if (f.kind === 'hidden' && isSeen(f.who)) continue;
     const [id, least, times, sure] = OWN[f.kind] ?? [];
     if (id && f.bad >= least && f.times >= times) (bad[id] ??= []).push({ ...item(scene.from + f.at, f.text), sure });
   }

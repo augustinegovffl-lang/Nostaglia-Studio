@@ -18,7 +18,7 @@ import { planNow } from '../approval/does.js';
 import { hasOldBody, olderIn, secondsOf, showsBody } from '../composite/film.js';
 import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
-import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
+import { isOf, looksIn, looksThen, readAlike, saying } from '../sight/alike.js';
 import { fingerprint, isComposite } from '../storyboard.js';
 import { wrongIn } from './shown.js';
 import { soundsHeard, soundsPlanned } from './sounding.js';
@@ -66,6 +66,14 @@ function playedIn(project) {
 const thingsOf = ({ plan }, asset) => (asset ? plan.things.filter((x) => x.asset === asset) : []);
 // What happens in the scenes, one after the other, with when it really does: the list says what and with whom, and the plan has worked out the seconds.
 const doesIn = (scenes, ...what) => scenes.flatMap((s) => (isYou(s.plan) ? s.plan.you.does : []).filter((d) => what.includes(d.what)).map((d) => ({ ...s.scene.composite.you?.does?.find((x) => x.id === d.id), ...d, s })));
+// What takes the longest in the whole film, in words: whoever wants a shorter one has to know that. A scene that stands still after its last step counts too.
+const TAKES = { walk: 'your ways on foot', drives: 'the way it drives off', pour: 'the pouring', out: 'getting out of your car', take: 'picking it up' };
+function longestParts(scenes) {
+  const all = Object.entries(TAKES).map(([what, name]) => [name, doesIn(scenes, what).reduce((n, d) => n + d.to - d.from, 0)]);
+  const ends = scenes.filter((s) => isYou(s.plan) && s.plan.you.does.length).map((s) => [`the still end of scene ${s.n}`, s.seconds - Math.max(...s.plan.you.does.map((d) => d.to))]);
+  const parts = [...all, ...ends].filter(([, takes]) => takes >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return parts.length ? `The longest ${parts.length > 1 ? 'parts are' : 'part is'} ${list(parts.map(([name, takes]) => `${name} (${once(takes)} seconds)`))}.` : '';
+}
 
 // ---------- In the scenes as they were put together ----------
 function planned(project, direction, rule) {
@@ -205,9 +213,8 @@ function planned(project, direction, rule) {
 
   const seconds = scenes.at(-1).from + scenes.at(-1).seconds;
   const [least, most, longest] = DIRECTIONS[direction.id].seconds;
-  const slow = scenes.reduce((a, b) => (b.seconds > a.seconds ? b : a));
   if (!drives) open('long', `The scenes so far take ${once(seconds)} seconds.`);
-  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest && scenes.length > 1 ? ` The longest one is scene ${slow.n} with ${once(slow.seconds)}.` : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
+  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest ? ` ${longestParts(scenes)}`.trimEnd() : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
 
   // The way it drives off.
   if (!drives) { open('drives', 'That scene is not there yet.'); open('ending', 'The last scene is not there yet.'); }
@@ -370,6 +377,12 @@ function apart(before, now) {
   for (const y of now.plan.things) if (!before.plan.things.some((x) => x.id === y.id || x.asset === y.asset) && (whereOf(now.plan, y, 0).seen ?? 1) > 0.5) said.push(`${large(y.name ?? 'Something')} is suddenly there when scene ${now.n} begins.`);
   return said;
 }
+// Whether a film is one long look through your own eyes: every scene goes on exactly where the one before ended. Then no picture takes turns with another one, so
+// nobody may count how long one stays.
+export function inOneGo(project) {
+  const scenes = playedIn(project);
+  return scenes.length > 0 && scenes.every((s, i) => isYou(s.plan) && !(i && apart(scenes[i - 1], s).length));
+}
 // The same files from the first scene to the last. Somebody else with the same part would be another character.
 function same(answers, project, scenes, { driver, vehicle, fuel }, answer, open) {
   const known = [...new Set([driver, vehicle, fuel].filter(Boolean))];
@@ -427,10 +440,10 @@ function seenIn(project, direction, e, findings) {
   // A 3D file looks different from every side, so there is no picture that it could be laid next to.
   const solid = isPlayed(project) ? [direction.driver, direction.vehicle, direction.fuel].filter((id, i, ids) => project.kit?.[id]?.kind === 'model' && ids.indexOf(id) === i).map((id) => `${nameIn(project, id)} is a 3D file: the app draws it anew in every picture and can't compare it.`) : [];
   if (all.length) {
-    const wrong = all.filter(({ r }) => r.state === 'changed');
-    const unsure = all.filter(({ r }) => r.state === 'unsure');
+    const told = saying(all);
+    const [wrong, unsure] = ['changed', 'unsure'].map((state) => told.filter(({ r }) => r.state === state));
     const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
-    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: [...(unsure.length ? unsure : all).map(text), ...solid].join(' '), by: 'film' };
+    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: [...(unsure.length ? unsure : told).map(text), ...solid].join(' '), by: 'film' };
     // His eyes in the finished film.
     const mine = all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
     const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;

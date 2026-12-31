@@ -183,3 +183,6 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
   const lit = lightOn(told);
   return answer('same', null, null, `${Who} looks like your picture: the same lines${lit ? ' and proportions' : ', proportions and colours'}${when}${lit ? `, and the same colours in the light of this place, which makes them ${lit}` : ''}.`);
 }
+// Whoever sits in a vehicle is compared on their own as well, see given.js. Where nothing can be told about that, the picture of both has said what there is to say, and
+// one sentence more would read as if it said the opposite. all: [{ a, r }], what sumUp gives and what readAlike makes of it. Gives those that say something of their own.
+export const saying = (all) => all.filter(({ a, r }) => !a.aboard || r.of > 0 || !all.some((x) => x.a.asset === a.aboard));

@@ -6,7 +6,7 @@ import { sandbox } from './helpers.js';
 
 sandbox();
 const { measuredByScene } = await import('../src/inspect/by-scene.js');
-const { checkDirection, directionOf, DIRECTIONS, openFindings, takenOver } = await import('../src/inspect/direction.js');
+const { checkDirection, directionOf, DIRECTIONS, inOneGo, openFindings, takenOver } = await import('../src/inspect/direction.js');
 const { scenesNow } = await import('../src/inspect/scene.js');
 const { oddIn } = await import('../src/approval/look.js');
 const { compositeKey, GROUND } = await import('../src/composite/film.js');
@@ -141,7 +141,7 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['joins', () => change(film(), 1, (c) => { c.light = { ...c.light, bright: -0.3 }; }), /The light on your pictures is another one when scene 2 begins/],
     ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/, ['drives']],
     ['words', () => film({ options: { captions: true } }), /switched on/],
-    ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
+    ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take [\d.]+ seconds\. The longest parts are the still end of scene 1 \([\d.]+ seconds\), your ways on foot \([\d.]+ seconds\) and the way it drives off \([\d.]+ seconds\)\.$/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Oh, Pip!'; return p; }, /You say "Oh, Pip!" a second time/],
     ['drives', () => change(film({ steps: [DO('s', 'walk', { to: { side: 1.5, far: 6 } }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/, ['quiet']],
     ['drives', () => film({ wheels: false }), /Its wheels don't turn, because the app doesn't know where they are/],
@@ -158,8 +158,10 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
   ];
   const kept = rulesOf(film());
   for (const [id, make, text, besides = []] of cases) {
-    const rules = rulesOf(make());
+    const project = make();
+    const rules = rulesOf(project);
     assert.equal(rules[id].state, 'found', `${id} ${text} ${told(rules[id])}`);
+    assert.equal(inOneGo(project), rules.joins.state === 'fine', `${text}: as long as every scene goes on where the last one ended, the film has no cut`);
     assert.match(told(rules[id]), text);
     for (const other of Object.keys(rules)) if (other !== id && !besides.includes(other) && kept[other].state !== 'found') assert.notEqual(rules[other].state, 'found', `${text}: ${other} ${told(rules[other])}`);
   }

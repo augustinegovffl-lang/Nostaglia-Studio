@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { endAll, familyIn, programs } from './ends.js';
+import { workClock } from './local.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -98,7 +99,7 @@ export function openDrawer() {
   // next one would think that somebody else uses the folder on another computer, and close at once.
   try { fs.rmSync(folder(way.id), { recursive: true, force: true, maxRetries: 3 }); } catch { /* it opens with what is there */ }
   fs.mkdirSync(folder(way.id), { recursive: true });
-  const me = mine = { way, key: crypto.randomUUID(), child: null, page: null, hello: null, asked: Date.now(), timer: null, said: '' };
+  const me = mine = { way, key: crypto.randomUUID(), child: null, page: null, hello: null, asked: workClock(), timer: null, said: '' };
   try {
     me.child = way.start(`http://127.0.0.1:${door}/drawer.html?key=${me.key}`);
   } catch (err) { return void gone(me, err.message); }
@@ -110,10 +111,10 @@ export function openDrawer() {
   me.timer = setInterval(() => {
     const seen = hooks.seen(me.page);
     if (seen !== null) {
-      me.asked = Date.now(); // building the whole town takes a while, and then nothing comes from it
-      if (Date.now() - seen > STUCK_MS()) gone(me, 'It stopped in the middle of a scene.');
-    } else if (!me.hello && Date.now() - me.asked > HELLO_MS()) gone(me, 'Its page never answered.');
-    else if (me.hello && Date.now() - me.asked > REST_MS()) closeDrawer();
+      me.asked = workClock(); // building the whole town takes a while, and then nothing comes from it
+      if (workClock() - seen > STUCK_MS()) gone(me, 'It stopped in the middle of a scene.');
+    } else if (!me.hello && workClock() - me.asked > HELLO_MS()) gone(me, 'Its page never answered.');
+    else if (me.hello && workClock() - me.asked > REST_MS()) closeDrawer();
   }, 500);
   me.timer.unref();
 }
@@ -163,8 +164,8 @@ export function hello({ key, chip, agent = '' }) {
   if (!me || me.key !== key) return false;
   const why = !chip ? 'It can\'t draw in 3D here.' : SLOW.test(chip) && !process.env.NOSTALGIA_DRAWER_SLOW ? `It would draw without the graphics chip (${String(chip).slice(0, 80)}), which takes hours.` : null;
   if (why) { gone(me, why, { sure: true }); return false; }
-  learn(me.way.id, { ok: true, name: me.way.name, chip: String(chip).slice(0, 160), agent: String(agent).slice(0, 200), seconds: Math.round((Date.now() - me.asked) / 100) / 10 });
-  Object.assign(me, { hello: Date.now(), asked: Date.now() });
+  learn(me.way.id, { ok: true, name: me.way.name, chip: String(chip).slice(0, 160), agent: String(agent).slice(0, 200), seconds: Math.round((workClock() - me.asked) / 100) / 10 });
+  Object.assign(me, { hello: true, asked: workClock() });
   return true;
 }
 // Every question of its page comes with its key. Gives false for the page of one that was closed already.

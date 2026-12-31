@@ -1,6 +1,6 @@
 // The page that the app opens by itself to draw a 3D film, in a browser without a window, see src/drawer.js. Small programs stand in for the
 // browsers here, one of each kind of trouble.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,9 +36,9 @@ const browsers = async (...hows) => {
 const all = () => fs.readFileSync(opened, 'utf8').split('\n').filter(Boolean);
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 let n = 0;
-async function film(seconds = 1) {
+async function film(seconds = 1, onProgress = () => {}) {
   const file = path.join(dir, `clip-${n += 1}.mp4`);
-  await drawClip({ stage: {}, cast: {}, look: 'toys', width: 180, height: 320, fps: 24, seconds }, file, { check: () => {}, onProgress: () => {} });
+  await drawClip({ stage: {}, cast: {}, look: 'toys', width: 180, height: 320, fps: 24, seconds }, file, { check: () => {}, onProgress });
   return probe(file);
 }
 const get = async (url) => (await fetch(base + url)).json();
@@ -154,6 +154,22 @@ test('one that stops in the middle of a scene is ended', async () => {
   await during({ NOSTALGIA_DRAWER_STUCK_MS: '600' }, () => film());
   assert.deepEqual(all(), ['stuck', 'stuck', 'stuck', 'draws']);
   assert.match(known().stuck.why, /stopped in the middle/);
+});
+
+test('a Mac that is closed in the middle of a scene goes on where it was as soon as it is opened', async () => {
+  await browsers('calm');
+  const parts = [];
+  const closed = (part) => {
+    parts.push(part);
+    if (parts.length === 2) mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 3600 * 1000 }); // the whole night
+  };
+  try {
+    assert.equal(Math.round((await film(2, closed)).seconds), 2);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.deepEqual(parts, [1, 2, 3, 4, 5, 6].map((x) => x / 6), 'no picture is drawn a second time');
+  assert.deepEqual([all(), known().calm.ok], [['calm'], true]);
 });
 
 test('the emergency stop of the Autopilot closes it at once, and doesn\'t wait until it has rested', async () => {

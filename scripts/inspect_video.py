@@ -46,6 +46,7 @@ EACH = 4  # faces and words are looked for in every fourth picture
 # In known videos a painted picture that is only enlarged stays below 9, and somebody who walks in is above 20 within a second or two.
 NEWS, SOON = 12, 8
 STANDING = np.float32([[1, 0, 0], [0, 1, 0]])
+NEAR = 150  # so many hundredths of a second before and after a word are close to it
 
 
 # ---------- The camera ----------
@@ -347,6 +348,13 @@ def listen():
     if len(sound) < RATE:
         return None
     high, loud = tones(sound)
+    # An engine and a door have a tone too. Where the words are known, only what is heard with them is the voice.
+    said = sorted(job.get("said") or [])
+    if said:
+        there = np.zeros(len(high), bool)
+        for start, end in said:
+            there[max(0, round(start * 100) - 15):round(end * 100) + 15] = True
+        high = np.where(there, high, np.nan)
     voiced = np.isfinite(high)
     if voiced.sum() < 100:
         return None
@@ -368,10 +376,11 @@ def listen():
     levels = np.array([np.nanmedian(high[a:b + 1]) for a, b in long])
     swells = np.array([10 * np.log10(np.mean(10 ** (loud[a:b + 1][np.isfinite(high[a:b + 1])] / 10))) for a, b in long])
     speech = float(np.median(loud[voiced]))
-    # What is left where nobody says a word. An "s" at the end of a word has no tone and is still the voice, so only words tell where that is.
-    said = sorted(job.get("said") or [])
+    # What is left where nobody says a word. An "s" at the end of a word has no tone and is still the voice, so only words tell where that is. Somebody who only says
+    # something now and then leaves long gaps, and only what is heard close to the words can be behind them.
     gaps = [(round(b * 100) + 10, round(c * 100) - 10) for (_, b), (c, _) in zip(said, said[1:]) if c - b >= 0.35]
-    between = np.concatenate([loud[b:c] for b, c in gaps] or [np.array([])])
+    close = [part for b, c in gaps for part in ([(b, c)] if c - b <= 2 * NEAR else [(b, b + NEAR), (c - NEAR, c)])]
+    between = np.concatenate([loud[b:c] for b, c in close] or [np.array([])])
     return {
         "tone": round(float(np.nanstd(high)), 2), "span": round(float(np.nanpercentile(high, 95) - np.nanpercentile(high, 5)), 2), "phrases": round(float(levels.std()), 2) if len(levels) > 2 else None,
         "swell": round(float(swells.std()), 2) if len(swells) > 2 else None, "count": len(long), "voiced": round(float(voiced.sum()) / 100, 1),

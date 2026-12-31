@@ -243,6 +243,18 @@ test('a scene of somebody\'s own files says itself who slides, who stands in som
   const beside = ownFiles([[], [], []]);
   beside.scenes[1].measured.found.push({ kind: 'narrow', who: 'Rover', at: 0.5, times: 20, bad: 0.4, text: 'You see Rover from the side in this scene, and there the face looks up to 40 percent narrower than you drew it.' });
   assert.deepEqual([findingsIn(beside).proportions, findingsIn(good).proportions].map((f) => [f.state, f.items.map((i) => i.text)]), [['found', [beside.scenes[1].measured.found[0].text]], ['fine', []]]);
+  // In a film without cuts everything stays where it is, and the viewer looks around. So a thing is only missing when no scene shows it.
+  const lamp = (side) => ({ name: 'Oil lamp', tall: 0.4, keys: [at(side, 3)] });
+  const round = (sides, more) => { const list = sides.map((side) => [{ name: 'Moss', keys: [at(-0.6, 4)] }, lamp(side)]); const e = Object.assign(ownFiles(list), { oneGo: true, ...more }); e.scenes.forEach((s, i) => { s.has = list[i].map((x) => x.name); }); return e; };
+  const gone = (e) => { const { state, by, items } = findingsIn(e).gone; return [state, by, items.map((i) => i.n)]; };
+  assert.deepEqual(gone(round([9, 9, 0.6])), ['fine', 'ruler', []]);
+  assert.deepEqual(gone(round([9, 9, 9])), ['found', 'ruler', [1, 2, 3]]);
+  assert.deepEqual(gone(round([9, 9, 0.6], { oneGo: false })), ['found', 'ruler', [1, 2]], 'after a cut somebody may have put it in the wrong place');
+  // Whoever is named as having looked really has: nobody says that Gemma found everything when it never saw this video.
+  const things = (e) => scoreOf(e, findingsIn(e)).parts.find((p) => p.id === 'character').criteria.find((c) => c.id === 'things').why;
+  const all3 = round([9, 9, 9]);
+  for (const s of all3.scenes) s.review = { state: 'kept' };
+  assert.deepEqual([gone(all3), things(all3), things(round([9, 9, 0.6]))], [['fine', 'person', []], 'You kept the scenes that the app was not sure about.', 'Everybody and everything that you put into it is in the picture.']);
   const body = (e) => scoreOf(e, findingsIn(e)).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
   assert.equal(body(good).points, body(good).of);
   assert.match(body(good).why, /^Worked out from where everybody stands/);
@@ -363,6 +375,11 @@ test('each kind of video is measured with its own numbers', () => {
   assert.ok(pace('town').points < pace('cinematic').points, 'what is calm in a film is slow in a town');
   assert.ok(pace('town').points < pace('scenes').points, 'somebody\'s own characters may take their time');
   assert.equal(scoreOf({ ...slow, mode: 'gaming', oneTake: true }, findingsIn({ ...slow, mode: 'gaming', oneTake: true }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm').of, 0, 'one long take has no cuts to count');
+  // The same for a film out of somebody's own files in which every scene goes on where the one before ended, and the page says why.
+  const go = { ...slow, mode: 'composite', oneGo: true, captions: false, moments: slow.moments?.map((m) => ({ ...m, words: [] })) ?? [] };
+  const parts = Object.fromEntries(scoreOf(go, findingsIn(go), {}).parts.flatMap((p) => p.criteria.map((c) => [`${p.id} ${c.id}`, c])));
+  assert.deepEqual([parts['editing rhythm'].of, parts['editing rhythm'].why], [0, 'There is no cut in it, so nobody counts how long one picture stays.']);
+  assert.equal(parts['look letters'].why, 'There are no words on the screen.', 'nobody says that words are large enough when there are none');
   // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
   const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
   assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
@@ -524,4 +541,29 @@ test('in a real file it tells a zoomed picture from a moving one, sees where one
   assert.deepEqual([cut.changes, cut.sudden, cut.shots.length], [[2], [2], 2]);
   const runs = await look('runs.mp4', ['-loop', '1', '-t', '3', '-r', '24', '-i', here, '-f', 'lavfi', '-i', 'color=0xf0f0f0:s=330x600:r=24:d=3', '-filter_complex', "[0:v][1:v]overlay=x='-330+760*(t-1)':y=120:shortest=1[v]", '-map', '[v]']);
   assert.deepEqual([runs.changes, runs.sudden, runs.shots.length], [[], [], 1]);
+});
+
+test('a voice that only says a few words is told from an engine that hums all the time', { skip: !able && 'this computer has no OpenCV 5' }, () => {
+  const [RATE, LONG] = [16000, 26];
+  const words = [2, 8, 14, 20].flatMap((at) => [0, 0.4, 0.8].map((later) => [at + later, at + later + 0.3]));
+  const data = Buffer.alloc(44 + 2 * RATE * LONG);
+  data.write('RIFF', 0); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(RATE, 24); data.writeUInt32LE(2 * RATE, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(data.length - 44, 40);
+  const tone = (turn, loud) => loud * (Math.sin(turn) + 0.5 * Math.sin(2 * turn) + 0.3 * Math.sin(3 * turn));
+  let [turn, seed] = [0, 7];
+  for (let i = 0; i < RATE * LONG; i += 1) {
+    const t = i / RATE;
+    seed = (seed * 48271) % 2147483647; // the wind
+    const word = words.find(([from, to]) => t >= from && t < to);
+    turn += (2 * Math.PI * (word ? 140 + 60 * Math.sin(3 * t) : 0)) / RATE; // a voice goes up and down
+    data.writeInt16LE(Math.round(32767 * (0.004 * (seed / 1073741823 - 1) + tone(2 * Math.PI * 95 * t, 0.006) + (word ? tone(turn, 0.18) : 0))), 44 + 2 * i);
+  }
+  const [sound, film] = ['hums.wav', 'hums.mp4'].map((f) => path.join(dir, f));
+  fs.writeFileSync(sound, data);
+  ffmpeg('-f', 'lavfi', '-i', 'color=0x406080:s=90x160:r=12:d=1', '-pix_fmt', 'yuv420p', film);
+  const heardAt = (said) => JSON.parse(spawnSync('python3', [new URL('../scripts/inspect_video.py', import.meta.url).pathname], { input: JSON.stringify({ file: film, ffmpeg: process.env.FFMPEG_PATH || 'ffmpeg', width: 90, height: 160, cuts: [], faces: null, sound, said }), encoding: 'utf8' }).stdout.trim().split('\n').pop()).voice;
+  const voice = heardAt(words);
+  assert.ok(voice.over > 20, `the voice is far above what is behind it, ${JSON.stringify(voice)}`);
+  assert.ok(voice.voiced > 3 && voice.voiced < 7, `only the words are the voice, ${JSON.stringify(voice)}`);
+  assert.ok(heardAt(null).voiced > 20, 'where nobody knows the words, everything with a tone counts');
 });

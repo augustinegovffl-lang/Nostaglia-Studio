@@ -76,6 +76,14 @@ export function shareOut(lines, moments) {
   const left = [...lines];
   return moments.map((m) => left.splice(0, m.two && more-- > 0 ? 2 : 1).join(' ')).filter(Boolean);
 }
+// The same for a text that somebody has pasted: each of its lines, without a number, a sign or quotes around it. When every line has quotes, or when there is more in it than their lines,
+// such as a description of the whole film, only what stands in quotes counts.
+export function linesIn(text, moments) {
+  const lines = text.split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-•*])\s+/, '')).filter(Boolean);
+  const quoted = [...text.matchAll(/["“]([^"“”\n]+)["”]/g)].map(([, said]) => said.trim()).filter(Boolean);
+  if (lines.every((l) => /["“][^"“”]+["”]/.test(l))) return shareOut(quoted, moments);
+  return shareOut(lines.map((l) => l.replace(/^["“](.*)["”]$/, '$1')), moments) ?? shareOut(quoted, moments);
+}
 // The scene that comes next in the story of a video, or null when all of them are there: { name, n }.
 export function whatIsNext(project) {
   const story = STORIES[project?.direction?.id];

@@ -19,6 +19,7 @@ import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
+import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, playSign, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
@@ -117,16 +118,28 @@ async function openProject(id) {
   return mine === openings;
 }
 
-$('#new').addEventListener('click', safely(async () => {
+// The first page. The arrow of the browser leads from there back to the video that was open.
+async function toFirstPage() {
   const mine = openings += 1;
   await flushSave();
-  if (mine !== openings) return;
+  if (mine !== openings) return false;
   project = null;
-  history.replaceState(null, '', '/');
+  if (location.hash) history.pushState(null, '', '/');
   openList(false);
   render();
+  scrollTo(0, 0);
   await loadProjects();
-  $('#idea').focus();
+  return mine === openings;
+}
+$('#new').addEventListener('click', safely(async () => { if (await toFirstPage()) $('#idea').focus(); }));
+// The arrows of the browser, and two fingers on a trackpad, go from page to page as people know it. Before, only the address changed, and the second time they had left the
+// app. A window that is still open belongs to the page that they leave. A video that was deleted meanwhile leads to the first page.
+addEventListener('popstate', safely(async () => {
+  const id = location.hash.slice(1);
+  if (id === (project?.id ?? '')) return;
+  for (const box of document.querySelectorAll('dialog[open]')) box.close();
+  if (!id) await toFirstPage();
+  else await openProject(id).catch(async (err) => { if (!err.fromServer) throw err; history.replaceState(null, '', '/'); await toFirstPage(); });
 }));
 
 const FORMS = {
@@ -882,6 +895,7 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
+  if (!project || (saved.id && saved.id !== project.id)) return; // somebody has gone to another page before the answer came
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
@@ -1230,7 +1244,7 @@ function wholeCheck(video, open) {
       press.textContent = 'See what the app has found';
       says.textContent = `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`;
     } else if (['waiting', 'working'].includes(job?.state)) {
-      says.textContent = 'The app is checking it right now.';
+      says.textContent = job.state === 'working' ? 'The app is checking it right now.' : job.note ? `The app checks it by itself. ${job.note}` : 'The app checks it as soon as it is its turn.';
       setTimeout(() => { if (press.isConnected) look().catch(() => {}); }, 5000);
     }
   };
@@ -1477,7 +1491,7 @@ function brightStart() {
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
-  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async () => { await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async (film) => { if (!(await askForLines(film, api))) return; await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
