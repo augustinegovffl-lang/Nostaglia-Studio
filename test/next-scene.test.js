@@ -195,7 +195,8 @@ test('what the viewer says has its place in three of these scenes, takes no time
   const pours = plans[4].you.caps[0].run;
   const up = plans[4].you.looks.find((l) => l.to === 'thing:t1' && l.at > pours.at && l.at < pours.to);
   assert.ok(up, 'while it runs one looks at whoever sits there');
-  assert.ok(plans[4].you.says > pours.at && plans[4].you.says < up.at + 0.1);
+  const [low, now, high] = [pours.at, project.scenes[4].sayAt, project.scenes[4].sayAt + 0.8].map((t) => eyesOf(plans[4], t).pitch);
+  assert.ok(plans[4].you.says > pours.at && now > low + 10 && now < high - 5, `the words begin on the way up to them, not while the eyes are still on the can: ${low}, ${now}, ${high}`);
   // As the page does it: the step gets as long as the words, and the scene as long as its plan.
   const spoken = structuredClone(project.scenes[4].composite);
   spoken.you.does[0].seconds = 3.4;
