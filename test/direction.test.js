@@ -141,7 +141,7 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['joins', () => change(film(), 1, (c) => { c.light = { ...c.light, bright: -0.3 }; }), /The light on your pictures is another one when scene 2 begins/],
     ['zoom', () => change(film(), 2, (c) => { c.view = { ...c.view, fov: 38 }; }), /Scene 3 is seen through another lens/, ['drives']],
     ['words', () => film({ options: { captions: true } }), /switched on/],
-    ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
+    ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take [\d.]+ seconds\. The longest parts are the still end of scene 1 \([\d.]+ seconds\), your ways on foot \([\d.]+ seconds\) and the way it drives off \([\d.]+ seconds\)\.$/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Oh, Pip!'; return p; }, /You say "Oh, Pip!" a second time/],
     ['drives', () => change(film({ steps: [DO('s', 'walk', { to: { side: 1.5, far: 6 } }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/, ['quiet']],
     ['drives', () => film({ wheels: false }), /Its wheels don't turn, because the app doesn't know where they are/],

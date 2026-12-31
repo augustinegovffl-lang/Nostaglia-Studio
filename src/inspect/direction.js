@@ -66,6 +66,14 @@ function playedIn(project) {
 const thingsOf = ({ plan }, asset) => (asset ? plan.things.filter((x) => x.asset === asset) : []);
 // What happens in the scenes, one after the other, with when it really does: the list says what and with whom, and the plan has worked out the seconds.
 const doesIn = (scenes, ...what) => scenes.flatMap((s) => (isYou(s.plan) ? s.plan.you.does : []).filter((d) => what.includes(d.what)).map((d) => ({ ...s.scene.composite.you?.does?.find((x) => x.id === d.id), ...d, s })));
+// What takes the longest in the whole film, in words: whoever wants a shorter one has to know that. A scene that stands still after its last step counts too.
+const TAKES = { walk: 'your ways on foot', drives: 'the way it drives off', pour: 'the pouring', out: 'getting out of your car', take: 'picking it up' };
+function longestParts(scenes) {
+  const all = Object.entries(TAKES).map(([what, name]) => [name, doesIn(scenes, what).reduce((n, d) => n + d.to - d.from, 0)]);
+  const ends = scenes.filter((s) => isYou(s.plan) && s.plan.you.does.length).map((s) => [`the still end of scene ${s.n}`, s.seconds - Math.max(...s.plan.you.does.map((d) => d.to))]);
+  const parts = [...all, ...ends].filter(([, takes]) => takes >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return parts.length ? `The longest ${parts.length > 1 ? 'parts are' : 'part is'} ${list(parts.map(([name, takes]) => `${name} (${once(takes)} seconds)`))}.` : '';
+}
 
 // ---------- In the scenes as they were put together ----------
 function planned(project, direction, rule) {
@@ -205,9 +213,8 @@ function planned(project, direction, rule) {
 
   const seconds = scenes.at(-1).from + scenes.at(-1).seconds;
   const [least, most, longest] = DIRECTIONS[direction.id].seconds;
-  const slow = scenes.reduce((a, b) => (b.seconds > a.seconds ? b : a));
   if (!drives) open('long', `The scenes so far take ${once(seconds)} seconds.`);
-  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest && scenes.length > 1 ? ` The longest one is scene ${slow.n} with ${once(slow.seconds)}.` : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
+  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest ? ` ${longestParts(scenes)}`.trimEnd() : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
 
   // The way it drives off.
   if (!drives) { open('drives', 'That scene is not there yet.'); open('ending', 'The last scene is not there yet.'); }
