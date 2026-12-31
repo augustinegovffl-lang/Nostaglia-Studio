@@ -66,7 +66,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
 
 test('Whoever opens the app finds their film there, and its button is the only bright one', { skip: noBrowser || noPage }, async (t) => {
   assert.equal(goingOn(), null, 'as long as nobody has begun one');
-  const page = await openPage(`${base}/`);
+  const page = await openPage();
   t.after(() => page.close());
   // What stands on the first page, and which buttons are bright there.
   const seen = () => page.run(async () => {
@@ -74,7 +74,9 @@ test('Whoever opens the app finds their film there, and its button is the only b
     return { strip: document.querySelector('#going').checkVisibility() ? document.querySelector('#going').innerText.replace(/\s+/g, ' ') : null, bright: [...document.querySelectorAll('button.primary')].filter(shown).map((b) => b.textContent) };
   });
   const comes = (words) => page.run((w) => until(() => document.querySelector('#going').innerText.includes(w), `"${w}" on the first page`).then(() => true), words);
-  await page.run(async () => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); await until(() => !document.querySelector('#new-form').hidden); });
+  await page.first(() => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); });
+  await page.go(`${base}/`);
+  await page.run(() => until(() => !document.querySelector('#new-form').hidden));
   const before = await seen();
   assert.equal(before.strip, null);
   assert.equal(before.bright.length, 2, 'as it always was');
@@ -117,12 +119,15 @@ test('Whoever opens the app finds their film there, and its button is the only b
   await page.run(async () => { await press('Go on with it', { inside: '#going' }); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.deepEqual([(await seen()).strip, (await seen()).bright], [null, ['Make this scene']], 'and there is only one bright button again');
   assert.equal(await page.run(() => document.querySelector('#title').value), 'A can for Betsy');
-  const beside = await page.run(async () => {
-    await until(() => !document.body.innerText.includes('Opening the scene'));
+  const beside = () => page.run(async () => {
+    await until(() => document.querySelector('.composer-makes .primary') && !document.body.innerText.includes('Opening the scene'));
     const at = ['.composer-screen', '.composer-lines', '.composer-makes .primary'].map((x) => document.querySelector(x).getBoundingClientRect());
     return [document.querySelector('#project-list').checkVisibility(), at.map((r) => r.top >= 0 && r.bottom <= innerHeight), at[0].right < at[1].left, document.documentElement.scrollWidth <= innerWidth];
   });
-  assert.deepEqual(beside, [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  assert.deepEqual(await beside(), [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  assert.deepEqual(await page.run(() => wrong), []);
+  await page.go(`${base}/#${id}`);
+  assert.deepEqual(await beside(), [false, [true, true, true], true, true], 'the same on a page that loads itself again, as it does after an update');
   await page.size(1280, 1260);
   assert.equal(await page.run(async () => { await until(() => !document.body.innerText.includes('Opening the scene')); const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), true, 'which can be seen without scrolling');
   // Whoever presses it reads in its place that something is happening, because how far it is stands on top of the page.

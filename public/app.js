@@ -113,7 +113,8 @@ async function openProject(id) {
   location.hash = id;
   openList(false);
   render();
-  if (other) scrollTo(0, 0); // whoever comes from further down on another page sees where this one begins
+  // Whoever comes from further down on another page sees where this one begins. In a small window the next step of a film would lie below the edge then, so it comes into sight too.
+  if (other) { scrollTo(0, 0); if (project.direction) toBright(); }
   await loadProjects();
   return mine === openings;
 }
