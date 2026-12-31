@@ -18,19 +18,19 @@ import { canMeasure, measure, readNumbers } from '../sight/index.js';
 import * as store from '../storage.js';
 import { checkDirection, directionOf, glancesIn } from './direction.js';
 import { groundIn, isShaking } from './ground.js';
-import { LIMITS, meets } from './joints.js';
+import { meets } from './joints.js';
 
 const once = (n) => Math.round(n * 10) / 10;
 const STATE = { same: 'fine', changed: 'found', unsure: 'open', ok: 'fine', found: 'found' };
 
 // What is said about the place where scene n goes over into the next one, see joints.js.
-function meetingOf({ state, jump, light }, n) {
+function meetingOf({ state, what, jump }, n) {
+  if (what === 'drawn') return { state, text: `It goes on where scene ${n} ended, and nothing jumps. Only small things such as the grass look a little different, as after an update of the app. In the finished film they go over softly into each other.` };
   if (state === 'fine') return { state, text: `It begins with the picture on which scene ${n} ended.` };
   if (jump === null) return { state, text: `The app can't tell whether it begins with the picture on which scene ${n} ended. Look at it yourself.` };
   if (jump > 30) return { state, text: `It doesn't begin with the picture on which scene ${n} ended, so there is a cut between them.` };
-  const [far, bright] = [jump / LIMITS.jump[1], light / LIMITS.light[1]];
-  if (state === 'open') return { state, text: `There may be a small ${far >= bright ? 'jump' : 'change of the light'} where scene ${n} goes over into this one. Look at it yourself.` };
-  return { state, text: jump >= LIMITS.jump[1] ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
+  if (state === 'open') return { state, text: `There may be a small ${what === 'jump' ? 'jump' : 'change of the light'} where scene ${n} goes over into this one. Look at it yourself.` };
+  return { state, text: what === 'jump' ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
 }
 
 // What is said about the ground, see groundIn().

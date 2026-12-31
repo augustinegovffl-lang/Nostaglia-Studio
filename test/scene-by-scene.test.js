@@ -41,12 +41,14 @@ const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const n
 test('Whether one scene begins with the picture on which the one before ended', () => {
   const [wide, high] = [180, 320];
   // A place with a hill, a sun and grass, seen from a little further to the side, or from a little closer by.
-  const draw = ({ across = 0, near = 1, bright = 0, gone = false } = {}) => Buffer.from(Array.from({ length: wide * high * 3 }, (_, i) => {
+  // aside: only the sun lies somewhere else. clear: how clear the grass is, as after an update that draws it better.
+  const draw = ({ across = 0, near = 1, bright = 0, gone = false, aside = 0, clear = 1 } = {}) => Buffer.from(Array.from({ length: wide * high * 3 }, (_, i) => {
     const [x, y] = [((Math.floor(i / 3) % wide) - 90) / near + 90 + across, (Math.floor(i / 3 / wide) - 128) / near + 128];
-    const sun = !gone && Math.hypot(x - 104, y - 80) < 26;
-    return Math.max(0, Math.min(255, Math.round((sun ? 230 : y < 128 ? 190 - y / 2 : 90 + 30 * Math.sin(x / 4) + 18 * Math.sin(y / 3 + x / 9)) + bright)));
+    const sun = !gone && Math.hypot(x - 104 - aside, y - 80) < 26;
+    return Math.max(0, Math.min(255, Math.round((sun ? 230 : y < 128 ? 190 - y / 2 : 90 + clear * (30 * Math.sin(x / 4) + 18 * Math.sin(y / 3 + x / 9))) + bright)));
   }));
-  const said = (before, now) => joint(before.map(draw), now.map(draw)).state;
+  const meet = (before, now) => { const { state, what } = joint(before.map(draw), now.map(draw)); return what ? `${state}, ${what}` : state; };
+  const said = (before, now) => meet(before, now).split(',')[0];
   const stands = [{}, {}, {}];
   assert.equal(said(stands, stands), 'fine');
   assert.equal(said(stands, [{ across: 3 }, { across: 3 }]), 'found', 'the head has turned by one sixtieth of the picture');
@@ -55,6 +57,18 @@ test('Whether one scene begins with the picture on which the one before ended', 
   // Whoever is walking or turning their head just then sees everything move from one picture to the next.
   assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 6 }, { across: 8 }]), 'fine');
   assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 14 }, { across: 16 }]), 'found');
+  // Grass that is only drawn more clearly doesn't jump. When it lies somewhere else as well it does, and also when that is so for one small thing in the picture.
+  const both = (to) => [to, to];
+  assert.equal(meet(stands, both({ clear: 1.2 })), 'fine, drawn', 'everything lies where it was');
+  assert.equal(meet(stands, both({ clear: 1.3 })), 'open, light', 'so clear that somebody has to look');
+  assert.equal(said(stands, both({ clear: 1.5 })), 'found', 'that is another meadow');
+  assert.equal(meet(stands, both({ across: 0.6 })), 'open, jump', 'four points of a picture that is 1080 wide');
+  assert.equal(meet(stands, both({ across: 0.6, clear: 1.2 })), 'open, jump', 'clearer grass doesn\'t hide it');
+  assert.equal(meet(stands, both({ across: 1, clear: 1.2 })), 'found, jump');
+  assert.equal(meet(stands, both({ aside: 1 })), 'open, jump', 'only the sun, six points');
+  assert.equal(meet(stands, both({ aside: 2 })), 'found, jump', 'only the sun, twelve points');
+  assert.equal(meet(stands, both({ aside: 2, clear: 1.2 })), 'found, jump');
+  assert.equal(meet([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 6, clear: 1.2 }, { across: 8, clear: 1.2 }]), 'fine', 'nobody sees that while they walk');
   const empty = [Buffer.alloc(wide * high * 3, 80)];
   assert.deepEqual([joint(empty, empty).state, joint(empty, empty).jump], ['open', null], 'nothing can be told about an empty picture');
 });
