@@ -38,6 +38,8 @@ if (what !== 'silent') {
         const some = Array.from({ length: Math.min(8, job.frames - from) }, (_, i) => all[((job.first ?? 0) + from + i) % MANY]);
         await ask(`/api/draw/${job.id}/frames?page=alone&from=${from}&count=${some.length}`, Buffer.concat(some), job.png ? 'image/png' : 'image/jpeg');
         if (what === 'falls' && nth <= Number(times)) process.exit(3);
+        // The graphics chip lets go in the middle of a shot, every time that it is opened except the first, until it was opened so often.
+        if (what === 'loses' && nth > 1 && nth <= Number(times)) { await ask(`/api/draw/${job.id}/failed?page=alone`, JSON.stringify({ message: 'the graphics chip has let go of it' })); break; }
         if (what === 'calm') await new Promise((r) => { setTimeout(r, 300); });
       }
     }

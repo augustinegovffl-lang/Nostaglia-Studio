@@ -41,6 +41,7 @@ export function composerPage(box, hooks) {
   let laid = ''; // which files the preview has
   let laying = false;
   let dirty = false;
+  let lost = false; // whether the graphics chip has let go of the preview
   let openPart = null; // which of the folded parts is open
   let side = 'size'; // which of the six ways to change somebody is open, see SIX
   let past = new Map(); // scene id -> { back: [text], on: [text] }
@@ -199,6 +200,9 @@ export function composerPage(box, hooks) {
       const { createComposition } = await import('./composite/engine.js');
       // A browser never draws again on a surface that was given back, so every opening gets a new one.
       const next = el('canvas', { class: 'composer-canvas' });
+      // The graphics chip lets go of everything when it is reset, for example as the Mac wakes up, and gives an empty canvas back. Nobody would draw on it before
+      // something is changed, so it would stay black, and what was painted only once would be missing. So the scene is opened anew.
+      next.addEventListener('webglcontextrestored', () => { if (canvas !== next || !engine) return; lost = true; look(); });
       canvas.replaceWith(next);
       canvas = next;
       engine = await createComposition(canvas, sizeNow());
@@ -223,6 +227,7 @@ export function composerPage(box, hooks) {
     try {
       do {
         dirty = false;
+        if (lost) { lost = false; engine?.close(); engine = null; laid = ''; }
         await open();
         if (!engine || !project()) return;
         const plan = planNow();
