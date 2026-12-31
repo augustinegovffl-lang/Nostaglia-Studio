@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nameOf } from '../../public/composite/check.js';
+import { planNow } from '../approval/does.js';
 import { isLeftOut } from '../autopilot/lines.js';
 import { loudnessDuring, measure } from '../checks.js';
 import { isFilmed } from '../composite/follow.js';
@@ -24,6 +25,8 @@ import * as store from '../storage.js';
 import { isComposite, isFilm } from '../storyboard.js';
 import { clipOf } from '../town-episode.js';
 import { FFMPEG, run } from '../video.js';
+import { directionOf as itsRules } from './direction.js';
+import { heldIn } from './held.js';
 import { newIn } from './stage.js';
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -77,6 +80,8 @@ export function plannedFor(project, film) {
     captions: !!project.options.captions && project.scenes.some(hasWords), speaks: isSaid(project, film), unspoken: film.unspoken ?? [], ...((film.spoken?.length || film.laid) && { spoken: film.spoken ?? [] }), ...(isLeftOut(project) && { leftOut: true }), hushed: film.hushed === true, speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
     // Who holds what, compared from one planned scene to the next. A story that somebody wrote themselves has no plan.
     plan: plans && !project.scenes.some((s) => s.mine) ? continuity.check(continuity.input(project), plans).map(({ text, at }) => ({ text, n: at + 1 })) : null,
+    // In scenes out of somebody's own files the plan of each scene knows it. told: the direction of the film says itself when something is not where it was, and once is enough.
+    ...(isComposite(project.options) && { held: { ...heldIn(scenes.filter((s) => s.composite).map((s) => ({ n: project.scenes.indexOf(s) + 1, from: at.get(s.id), plan: planNow(project, s) }))), told: !!itsRules(project) } }),
     melts: directionOf(project)?.edit?.places === 'melt',
     // The town cuts more often than its lines change, so there nobody knows every cut.
     cuts: film.take ? [] : film.starts ? scenes.slice(1).map((s) => at.get(s.id)) : null, asked: project.options.seconds ?? project.setup?.seconds ?? null,

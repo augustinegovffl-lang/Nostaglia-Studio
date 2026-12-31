@@ -379,7 +379,7 @@ test('each kind of video is measured with its own numbers', () => {
   const go = { ...slow, mode: 'composite', oneGo: true, captions: false, moments: slow.moments?.map((m) => ({ ...m, words: [] })) ?? [] };
   const parts = Object.fromEntries(scoreOf(go, findingsIn(go), {}).parts.flatMap((p) => p.criteria.map((c) => [`${p.id} ${c.id}`, c])));
   assert.deepEqual([parts['editing rhythm'].of, parts['editing rhythm'].why], [0, 'There is no cut in it, so nobody counts how long one picture stays.']);
-  assert.equal(parts['look letters'].why, 'There are no words on the screen.', 'nobody says that words are large enough when there are none');
+  assert.deepEqual([parts['look letters'].of, parts['look letters'].why], [0, 'There are no words on the screen.'], 'no points for words that are not there');
   // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
   const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
   assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
@@ -566,4 +566,18 @@ test('a voice that only says a few words is told from an engine that hums all th
   assert.ok(voice.over > 20, `the voice is far above what is behind it, ${JSON.stringify(voice)}`);
   assert.ok(voice.voiced > 3 && voice.voiced < 7, `only the words are the voice, ${JSON.stringify(voice)}`);
   assert.ok(heardAt(null).voiced > 20, 'where nobody knows the words, everything with a tone counts');
+});
+
+test('In a film out of own files the plan of its scenes says who has what, and one mistake is told once', () => {
+  const owner = (held) => findingsIn(video({ own: true, plan: null, held: { all: [], lost: [], told: false, ...held } })).owner;
+  const can = { name: 'Fuel can', hand: 'right', from: 4.1, to: null, then: null };
+  const lost = [{ n: 3, at: 6, text: 'The Fuel can is no longer in your right hand when scene 3 begins.' }];
+  assert.deepEqual([owner({ all: [can] }).state, owner({ all: [can] }).how], ['fine', 'Your right hand takes the Fuel can at 4.1 seconds, and has it until the end.']);
+  assert.match(owner({ all: [{ ...can, to: 7.5, then: 'give' }] }).how, /, and gives it away at 7\.5\.$/);
+  assert.deepEqual([owner({}).state, owner({}).how], ['open', 'Nobody takes anything in this video.'], 'what was not in it gets no points');
+  assert.deepEqual([owner({ all: [can], lost }).state, owner({ all: [can], lost }).items.map((i) => [i.n, i.at])], ['found', [[3, 6]]]);
+  assert.equal(owner({ all: [can], lost, told: true }).state, 'open', 'the direction of the film names it already');
+  const e = video({ own: true, plan: null, held: { all: [can], lost: [], told: true } });
+  const plan = scoreOf(e, findingsIn(e, { story: STORY }), { story: STORY }).parts.find((p) => p.id === 'story').criteria.find((c) => c.id === 'plan');
+  assert.deepEqual([plan.points, plan.why], [plan.of, 'Your right hand takes the Fuel can at 4.1 seconds, and has it until the end.']);
 });

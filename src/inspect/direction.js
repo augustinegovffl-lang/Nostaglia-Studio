@@ -172,7 +172,8 @@ function planned(project, direction, rule) {
     for (const d of taken.slice(1)) items.push(say(d.s, d.from, `The ${can} is picked up a second time.`));
     const pours = doesIn(scenes, 'pour');
     if (pours.length && !taken.length && !doesIn(scenes, 'pour').some((d) => has(d.s).length)) items.push(say(pours[0].s, pours[0].from, `You fill up without having picked up the ${can}.`));
-    if (items.length || taken.length) answer('can', items, `It stands on the ground until ${taken.length ? once(when(taken[0])) : ''} seconds, and is picked up once.`);
+    const lifted = taken[0]?.s.plan.you.holds.find((h) => h.thing === taken[0].thing); // when the hand has it, and not when one begins to bend down
+    if (items.length || taken.length) answer('can', items, `It stands on the ground until ${taken.length ? once(lifted ? taken[0].s.from + lifted.from : when(taken[0])) : ''} seconds, and is picked up once.`);
     else open('can', `So far there is one ${can}, and it is not in your hand. The scene in which you pick it up is not there yet.`);
   }
 

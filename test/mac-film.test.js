@@ -1,5 +1,5 @@
 // The first-person film in the test of this Mac, drawn by a real browser without a window: seven scenes with a yes after each one, joined, held against
-// their direction, and four mistakes that are put in on purpose. Nothing but plain figures that the app paints itself. It takes some minutes.
+// their direction, and six mistakes that are put in on purpose. Nothing but plain figures that the app paints itself. It takes some minutes.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ test('The painted figures have eyes and wheels that the app finds, and a clear b
   for (const picture of [both, shapes.can()]) assert.deepEqual([picture.data[3], picture.data.at(-1)], [0, 0]);
 });
 
-test('A film of seven scenes: a yes after each one, joined, its rules, and four mistakes that are noticed', { skip: noBrowser || noPython }, async () => {
+test('A film of seven scenes: a yes after each one, joined, its rules, and six mistakes that are noticed', { skip: noBrowser || noPython }, async () => {
   pretendStations(STATIONS.filter((s) => s.id === 'film'));
   startTest({ fresh: true });
   while (!['done', 'stopped'].includes(describeTest().state)) await new Promise((r) => { setTimeout(r, 200); });
@@ -43,12 +43,13 @@ test('A film of seven scenes: a yes after each one, joined, its rules, and four 
   assert.equal(describeTest().state, 'done', said);
   const { film } = lastTest().stations;
   assert.deepEqual(film.notes.filter((n) => !n.ok).map((n) => `${n.name}: ${n.says}`), [], said);
-  assert.equal(film.notes.length, 7);
+  assert.equal(film.notes.length, 9);
   assert.equal(film.state, 'ok');
   assert.equal(describeTest().film, '/files/mac-test/film.mp4', 'it stands at the top of the page');
   assert.deepEqual(film.facts.scenes.map((s) => [s.n, s.there]), [1, 2, 3, 4, 5, 6, 7].map((n) => [n, n]), 'before every yes only the scenes up to that one were made');
-  assert.deepEqual(film.facts.wrong.map((w) => [w.state, w.again]), Array(4).fill(['found', 'fine']), JSON.stringify(film.facts.wrong));
+  assert.deepEqual(film.facts.wrong.map((w) => [w.state, w.again]), Array(5).fill(['found', 'fine']), JSON.stringify(film.facts.wrong));
   assert.deepEqual(film.facts.film.rules.filter((r) => r.state === 'found').map((r) => r.id), ['long']);
+  assert.match(film.facts.missing.says, /door/, 'the one sound that was taken out, and it says which');
   const page = reportPage();
   assert.ok(page.includes('data:video/mp4;base64,') && page.length < 9e6, `${page.length}`);
 });
