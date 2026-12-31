@@ -10,16 +10,19 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, call, ok, add, dir, painted, bring } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
-const { lookKey } = await import('../src/approval/look.js');
+const { hasYes, lookKey } = await import('../src/approval/look.js');
 const { compositeKey, drawnKey, newerPlaces, placesHere, stillAt, withNewer } = await import('../src/composite/film.js');
 const { bringInstead } = await import('../src/composite/meeting.js');
 const { aboutThing, broughtAs, GAS_CAN, inLibrary, ownThing, showThings } = await import('../src/composite/things.js');
 const { listProfiles, needProfile } = await import('../src/library.js');
+const { say } = await import('../src/review.js');
 const { approvedOpening, createShort } = await import('../src/roadside.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { kitDir } = await import('../src/shelf.js');
+const { addVersion, mediaDir } = await import('../src/shot-files.js');
 const { getProject, listProjects, projectDir, saveProject } = await import('../src/storage.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
 const { nextOfStory, shortOf } = await import('../public/composite/stories.js');
 const { eyesOf, swingsAt, whereOf } = await import('../public/composite/you.js');
 const { opened } = await import('../public/figures/file3d.js');
@@ -84,6 +87,50 @@ test('whoever gets out and walks over keeps the eyes on the one they meet, and t
   for (const d of older.you.does) delete d.glance;
   assert.ok(looksDown(planOf(film, older)) > 0.5);
   assert.deepEqual([false, 0.8, 9, true, null].map((glance) => cleanScene({ ...older, you: { ...older.you, does: [{ id: 'a', what: 'walk', to: older.things[0].id, glance }] } }).you.does[0].glance), [false, 0.8, 3, undefined, undefined]);
+});
+
+// Empty hands swing below the picture when the eyes rest on a face. So on the way over they rest a little lower, with whoever is met whole in the picture, as from the
+// car. Whether the hands are really seen then: own-body.test.js.
+test('on the way over the eyes rest a little below the face, and are on it again at the end', async () => {
+  // Somebody sits in it, with their eyes a little higher than those of whoever comes.
+  const begun = await agreed();
+  begun.kit[begun.direction.vehicle].eyes = [{ x: 0.45, y: 0.08 }];
+  begun.scenes[0].composite.things.find((t) => t.asset === begun.direction.vehicle).tall = 1.9;
+  const film = told(begun);
+  const { composite } = film.scenes.find((s) => s.title === 'Walking over');
+  const step = (c) => c.you.does.find((d) => d.what === 'walk');
+  const change = (c, how) => { const next = structuredClone(c); how(step(next), next); return cleanScene(next); };
+  assert.equal(step(composite).sees, 'hands');
+  // As a scene is that was put together before there was this. It keeps the way it was played, because a finished clip belongs to it.
+  const before = change(composite, (d) => { delete d.sees; });
+  const [now, then] = [planOf(film, composite), planOf(film, before)];
+  assert.ok(then.you.looks.slice(1).every((l) => !l.up && !l.turn), 'nothing else than the face');
+  assert.equal(now.seconds, then.seconds);
+  const goes = now.you.does.find((d) => d.what === 'walk');
+  const by = (t) => ({ down: eyesOf(then, t).pitch - eyesOf(now, t).pitch, aside: Math.abs(eyesOf(now, t).yaw), was: Math.abs(eyesOf(then, t).yaw) });
+  let fastest = 0;
+  for (let t = 0; t < now.seconds; t += 0.05) {
+    const { down, aside, was } = by(t);
+    assert.ok(down > -0.3 && down < 9, `never far below the face, and never above it: ${down.toFixed(1)} at ${t.toFixed(2)}`);
+    if (t > goes.from + 1.3 && t < goes.to - 1.1) assert.ok(down > 3 && aside < Math.max(2, was), `on the way they rest lower and go along with it: ${down.toFixed(1)} ${aside.toFixed(1)} at ${t.toFixed(2)}`);
+    fastest = Math.max(fastest, Math.abs(by(t + 0.05).down - down) / 0.05);
+  }
+  assert.ok(fastest < 16, `slowly, with the first steps and with the last ones: ${fastest.toFixed(1)} degrees in a second`);
+  assert.equal(looksDown(now), 0, 'that is no look at the ground');
+  // It ends as without it, so what comes next begins the same way, whichever of the two is the finished clip.
+  const begins = (c) => onwardFrom(film, c).you.start;
+  for (const [key, v] of Object.entries(begins(before))) assert.ok(Math.abs(begins(composite)[key] - v) < 0.05, `${key}: ${begins(composite)[key]} beside ${v}`);
+  // Not with something in the hand, and not on the way to something that stands low. There the eyes are as low as that already.
+  const fuel = film.scenes.at(-1).composite.things.find((t) => t.asset === film.direction.fuel).id;
+  const looks = (c) => planOf(film, c).you.looks;
+  const carries = film.scenes.find((s) => s.composite.you.does.some((d) => d.what === 'pour')).composite;
+  const only = (c, d) => cleanScene({ ...c, you: { ...c.you, does: [{ id: 'a', what: 'walk', glance: false, ...d }] } });
+  const [who] = carries.things;
+  assert.ok(Object.values(carries.you.has).includes(fuel));
+  assert.deepEqual(looks(only(carries, { to: who.id, sees: 'hands' })), looks(only(carries, { to: who.id })));
+  const low = { ...composite, things: composite.things.map((t) => (t.id === fuel ? { ...t, keys: [{ ...t.keys[0], side: 1, far: 9 }] } : t)) };
+  assert.deepEqual(looks(only(low, { to: fuel, sees: 'hands' })), looks(only(low, { to: fuel })));
+  assert.deepEqual(['hands', 'feet', true, undefined].map((sees) => step(change(composite, (d) => { d.sees = sees; })).sees), ['hands', undefined, undefined, undefined]);
 });
 
 test('the real gas can comes with the app, names its maker, and gets into the library once', async () => {
@@ -183,6 +230,83 @@ test('of a place the app can get a better picture, and a film only takes it when
   fs.writeFileSync(path.join(kit, was), 'their own');
   ground.original[0].file = was;
   assert.deepEqual(await newerPlaces(film), []);
+});
+
+test('what somebody has seen in the short test and said yes to isn\'t shown once more before its scene, as long as it is exactly the same', async () => {
+  const begun = await agreed('Seen in the test');
+  // Somebody sits in the cart, and their eyes are marked, so that they can look to the side in the end.
+  begun.kit[begun.direction.vehicle].eyes = [0.44, 0.5].map((x) => ({ x, y: 0.5, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] }));
+  begun.approval.looks[begun.scenes[0].id].key = lookKey(begun, begun.scenes[0]);
+  saveProject(begun);
+  const { profile, asset } = await ownThing(GAS_CAN);
+  const fuel = { profile: profile.id, asset: asset.id };
+  const { project: short } = await createShort(begun, { fuel });
+  // They have watched it. In here that is a file with nothing in it. With the button their film gets what they saw, and is made like that.
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test');
+  const look = drawnKey(short, short.scenes[0]);
+  const seen = { short: { fuel, better: false }, project: short.id, from: { id: begun.id, look: lookKey(begun, begun.scenes[0]), made: look }, start: { file: 'start.png', look }, versions: { d: { film: 'version-d-1.mp4' } } };
+  const write = (test) => { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'roadside.json'), JSON.stringify(test)); };
+  write(seen);
+  fs.writeFileSync(path.join(folder, 'version-d-1.mp4'), 'a film');
+  await ok('POST', '/api/move/test', { what: 'keep', id: 'd' });
+  const kept = JSON.parse(fs.readFileSync(path.join(folder, 'roadside.json'), 'utf8'));
+  const film = getProject(begun.id);
+  assert.deepEqual([kept.saved.id, film.kit[film.direction.fuel].app], ['d', GAS_CAN]);
+  // One scene after the other is made, looked at, and gets a yes.
+  const filmed = (p, s) => {
+    const file = `clip-${s.id}.mp4`;
+    fs.mkdirSync(mediaDir(p.id), { recursive: true });
+    fs.writeFileSync(path.join(mediaDir(p.id), file), 'made');
+    delete p.media?.[s.id];
+    addVersion(p, s.id, 'clip', { key: compositeKey(p, s), drawn: drawnKey(p, s), file, seconds: s.composite.seconds });
+    say(p, s, { state: 'kept' });
+  };
+  const asked = (test) => {
+    write(test);
+    const p = structuredClone(film);
+    const list = [];
+    for (let next = p.scenes[0]; next; next = nextOfStory(p)) {
+      if (next !== p.scenes[0]) p.scenes.push(sanitizeScenes([{ narration: '', prompt: '', ...next }])[0]);
+      const scene = p.scenes.at(-1);
+      if (!hasYes(p, scene)) list.push(scene.title);
+      filmed(p, scene);
+    }
+    return list;
+  };
+  assert.deepEqual(asked(kept), ['The engine'], 'nobody is asked about the can again, but nobody has seen the look to the side yet');
+  assert.deepEqual(asked(seen), ['The can', 'The engine'], 'they haven\'t said yes to the test');
+  assert.deepEqual(asked({ ...kept, short: undefined }), ['The can', 'The engine'], 'it was another test, which isn\'t the beginning of a film');
+  assert.deepEqual(asked({ ...kept, from: { ...kept.from, id: 'another-film' } }), ['The can', 'The engine'], 'it was the test of another film');
+  assert.deepEqual(asked({ ...kept, start: { ...kept.start, look: 'x' } }), ['The can', 'The engine'], 'its scene was changed after they have seen it');
+  assert.deepEqual(asked({ ...kept, project: 'gone' }), ['The can', 'The engine'], 'it isn\'t there any more');
+  // In the film something is another thing than in the test, from its first scene on. All scenes before the can are finished like that and have their yes.
+  write(kept);
+  const all = told(film);
+  const [n, can] = [all.scenes.findIndex((s) => s.title === 'The can'), film.direction.fuel];
+  const asks = (edit, later = () => {}) => {
+    const p = structuredClone(all);
+    p.scenes = p.scenes.slice(0, n + 1);
+    for (const s of p.scenes) edit(s.composite.things.find((t) => t.asset === can), s.composite, p);
+    for (const s of p.scenes.slice(0, n)) filmed(p, s);
+    later(p, p.scenes[n]);
+    return !hasYes(p, p.scenes[n]);
+  };
+  assert.equal(asks(() => {}), false);
+  assert.equal(asks((thing) => { thing.tall *= 1.2; }), true, 'it is larger');
+  assert.equal(asks((thing) => { thing.keys[0].side += 0.5; }), true, 'it stands somewhere else');
+  assert.equal(asks((thing) => { thing.look = { ...thing.look, warm: 0.3 }; }), true, 'it has another colour');
+  assert.equal(asks((thing, composite) => { composite.light = { ...composite.light, much: 0.2 }; }), true, 'the evening is another one');
+  assert.equal(asks((thing, composite, p) => { p.kit[can].made = { file: 'another-can.glb' }; }), true, 'it is another can');
+  // Whoever is being asked about it already, or wanted something else, has the last word. An update of the app doesn't take their question away.
+  const said = (answer) => (p, scene) => { p.approval.looks[scene.id] = { key: lookKey(p, scene), pictures: [], said: answer }; };
+  assert.deepEqual([null, 'no', 'change', 'yes'].map((answer) => asks(() => {}, said(answer))), [true, true, true, false]);
+  const walk = all.scenes.findIndex((s) => s.title === 'Walking over');
+  const before = structuredClone(all);
+  for (const s of before.scenes.slice(0, walk)) filmed(before, s);
+  assert.equal(hasYes(before, before.scenes[walk]), true);
+  said('no')(before, before.scenes[walk]);
+  assert.equal(hasYes(before, before.scenes[walk]), false, 'nor does a scene that only goes on from the one before');
+  fs.rmSync(folder, { recursive: true });
 });
 
 test('one button makes the short test, with the picture they have said yes to, and one more brings what they saw into the film', { skip: noBrowser }, async () => {

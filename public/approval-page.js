@@ -32,18 +32,19 @@ export function wishFor({ approval, asks = [] }, sceneId) {
   return [el('p', { class: 'wish-note' }, [el('strong', { textContent: 'You wanted: ' }), look.note, el('span', { class: 'hint', textContent: ' Change it here, then press the button. You see the new picture beside your originals first.' })])];
 }
 
-// hooks: { project(), api, base(), safely, take(saved), flush(), refreshStatus(), refresh() }
+// hooks: { project(), api, base(), safely, take(saved), flush(), refreshStatus(), refresh(), goesOn() }. goesOn: what comes after a yes.
 export function asksPanel(box, hooks) {
   let shown = '';
   let open = null; // the question that somebody has picked themselves, when there are several
-  const send = (path, body, method = 'POST') => hooks.safely(async () => {
+  const send = (path, body, yes = false) => hooks.safely(async () => {
     await hooks.flush();
-    const saved = await hooks.api(`${hooks.base()}/${path}`, { method, body });
+    const saved = await hooks.api(`${hooks.base()}/${path}`, { method: 'POST', body });
     if (saved?.scenes) hooks.take(saved); // the video, and not the work that was started
     await hooks.refreshStatus();
     hooks.refresh();
+    if (yes) await hooks.goesOn?.();
   });
-  const answer = (ask) => (said, note) => send(`approval/${ask.id}`, { answer: said, note })();
+  const answer = (ask) => (said, note) => send(`approval/${ask.id}`, { answer: said, note }, said === 'yes')();
   // All of them small, so that somebody sees what there is before they say yes to everything. A question can show later moments of its scene as well.
   const small = (a, now) => {
     const later = a.result?.more?.length ?? 0;
@@ -67,7 +68,7 @@ export function asksPanel(box, hooks) {
     return [
       ...(asks.length > 1 ? [el('div', { class: 'between' }, [
         el('div', {}, [el('p', { class: 'hint', textContent: `${asks.length} questions wait for you. This is ${ask === asks[0] ? 'the first of them' : 'one of them'}.` }), strip(asks, ask)]),
-        ...(pictures > 1 ? [el('button', { type: 'button', textContent: `Yes to all ${pictures} pictures`, onclick: send('approval/all', {}) })] : []),
+        ...(pictures > 1 ? [el('button', { type: 'button', textContent: `Yes to all ${pictures} pictures`, onclick: send('approval/all', {}, true) })] : []),
       ])] : []),
       ...(again ? [again] : []),
       sideBySide({

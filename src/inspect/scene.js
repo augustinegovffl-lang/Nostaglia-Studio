@@ -3,6 +3,7 @@
 //   alike    everybody and everything of somebody's own next to the picture that they gave, twice a second, see src/sight/alike.js
 //   glance   whether the one look to the side can really be seen in the clip
 //   joins    whether the clip begins with the picture on which the one before ended, and whether both are made in the same way
+//   ground   whether the soil stands still, or goes from side to side with the wind, see ground.js
 //   and every rule that the scene breaks already as it was put together, see direction.js
 // What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
 import path from 'node:path';
@@ -16,6 +17,7 @@ import { givenIn } from '../sight/given.js';
 import { canMeasure, measure, readNumbers } from '../sight/index.js';
 import * as store from '../storage.js';
 import { checkDirection, directionOf, glancesIn } from './direction.js';
+import { groundIn, isShaking } from './ground.js';
 import { LIMITS, meets } from './joints.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -31,9 +33,15 @@ function meetingOf({ state, jump, light }, n) {
   return { state, text: jump >= LIMITS.jump[1] ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
 }
 
+// What is said about the ground, see groundIn().
+const groundSays = (g) => (isShaking(g) ? { state: 'found', at: once(g.at), text: `The ground itself moves at ${once(g.at)} seconds, as in an earthquake: ${g.moved} of ${g.of} pieces of it lie about ${Math.round(g.points)} points beside themselves. Only blades of grass may move. That is a mistake of the app, so tell Claude about it.` }
+  : { state: 'fine', at: null, text: `The ground stands still, looked at in ${g.moments === 1 ? 'one moment' : `${g.moments} moments`} of the clip.` });
+
 // ---------- One scene ----------
 // Where the file of a clip is. in: the folder of a clip that is not in this film, see checkVersion().
 const whereIs = (project) => (one) => path.join(one.in ?? mediaDir(project.id), one.file);
+// How two clips meet. Where that can't be told, nobody knows it, see meetingOf().
+const meet = (before, now) => meets(before, now).catch((err) => { console.error(`Two clips could not be laid next to each other: ${err.message}`); return { state: 'open', jump: null, light: null }; });
 const versionOf = (project, scene, file) => project.media?.[scene.id]?.clips?.find((v) => v.file === file) ?? null;
 // Looks at the clip of a scene as it is now and keeps what came out with it: [{ id, state: 'found' | 'fine' | 'open', text, at }]. Gives these rows, or null when
 // there is no clip that fits the scene. file: another version of it that somebody can choose, such as a film of the video AI, see src/animate/along.js.
@@ -46,33 +54,53 @@ export async function checkScene(project, sceneId, { onChild, file = null, keep 
   if (!clip) return null;
   const at = whereIs(project);
   const rows = [];
+  // A look can break, because a program that it needs does. It is tried twice, and then the app says that it doesn't know. A look is a hint: it never keeps a film
+  // from going on. Only whoever stops it in the middle is heard.
+  let child = null;
+  const watched = (now) => { child = now; onChild?.(now); };
+  const tried = async (id, what, look, again = true) => {
+    child = null;
+    try { return rows.push(...(await look()).filter(Boolean)); } catch (err) {
+      if (child?.killed) throw err;
+      console.error(`Scene ${i + 1}, ${what}: ${err.message}`);
+      return again ? tried(id, what, look, false) : rows.push({ id, state: 'open', at: null, text: `The app wanted to ${what}, and that didn't work (${err.message.slice(0, 160)}). Look at it yourself.` });
+    }
+  };
   if (scene.composite && canMeasure()) {
-    const seconds = secondsOf(scene);
-    const alike = givenIn(project, [{ scene, from: 0, to: seconds }]);
-    const all = alike ? (await measure([{ id: scene.id, file: at(clip), seconds, faces: false, alike }], { onChild })).get(scene.id).alike ?? [] : [];
-    const read = all.map((one) => ({ one, r: readAlike(one, { still: isOf(one, direction?.driver) }) }));
-    rows.push(...read.map(({ r }) => ({ id: 'alike', state: STATE[r.state], text: r.text, at: r.at })));
-    // The one look to the side, when it is played here. The app draws the eyes itself, so it is only looked for when it should come.
-    const [should] = direction ? glancesIn(project, scene) : [];
-    if (should && !['away', 'small'].includes(should.seen)) { // otherwise the rule about it says so already, see direction.js
+    await tried('alike', 'compare everybody with your pictures', async () => {
+      const seconds = secondsOf(scene);
+      const alike = givenIn(project, [{ scene, from: 0, to: seconds }]);
+      const all = alike ? (await measure([{ id: scene.id, file: at(clip), seconds, faces: false, alike }], { onChild: watched })).get(scene.id).alike ?? [] : [];
+      const read = all.map((one) => ({ one, r: readAlike(one, { still: isOf(one, direction?.driver) }) }));
+      const told = read.map(({ r }) => ({ id: 'alike', state: STATE[r.state], text: r.text, at: r.at }));
+      // The one look to the side, when it is played here. The app draws the eyes itself, so it is only looked for when it should come.
+      const [should] = direction ? glancesIn(project, scene) : [];
+      if (!should || ['away', 'small'].includes(should.seen)) return told; // the rule about it says so already, see direction.js
       // Whoever is turned towards the viewer is compared on their own, so it is seen in one of the two, see given.js.
       const mine = read.filter(({ one }) => isOf(one, direction.driver)).sort((a, b) => !!b.one.aboard - !!a.one.aboard);
-      const told = mine.map(({ one }) => looksThen(one, should));
-      const seen = told.find(Boolean) ?? (told.includes(false) ? false : null);
-      if (seen) rows.push({ id: 'glance', state: 'fine', text: `${mine[told.indexOf(seen)].one.name} looks to the side from ${once(seen.from)} to ${once(seen.to)} seconds, and then forward again.`, at: once(seen.from) });
-      else rows.push({ id: 'glance', state: seen === false ? 'found' : 'open', text: seen === false ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine[0]?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) });
-    }
+      const looks = mine.map(({ one }) => looksThen(one, should));
+      const seen = looks.find(Boolean) ?? (looks.includes(false) ? false : null);
+      if (seen) return [...told, { id: 'glance', state: 'fine', text: `${mine[looks.indexOf(seen)].one.name} looks to the side from ${once(seen.from)} to ${once(seen.to)} seconds, and then forward again.`, at: once(seen.from) }];
+      return [...told, { id: 'glance', state: seen === false ? 'found' : 'open', text: seen === false ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine[0]?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) }];
+    });
   } else if (clip.sight) {
     // The video AI has filmed it, and that clip was measured right after it.
     rows.push(...readNumbers(clip.sight).filter((r) => ['alike', 'twice', 'stranger', 'gone', 'who'].includes(r.what)).map((r) => ({ id: r.what === 'alike' ? 'alike' : 'who', state: STATE[r.state] ?? 'open', text: r.text, at: r.at })));
   }
+  // Blades of grass move in the wind, and the soil under them never does. Only looked at in what the app has drawn: what the video AI films goes its own ways.
+  if (scene.composite && !clip.along) {
+    await tried('ground', 'look whether the ground stands still', async () => {
+      const ground = await groundIn(planNow(project, scene), at(clip), { onChild: watched });
+      return [ground && { id: 'ground', ...groundSays(ground) }];
+    });
+  }
   // A film of the video AI goes on from the film of the scene before, also as long as nobody has decided between that one and the drawn scene.
   const last = i > 0 ? versionOf(project, project.scenes[i - 1], clip.along?.from) ?? currentClip(project, project.scenes[i - 1]) : null;
-  if (last) rows.push({ id: 'joins', at: 0, ...meetingOf(await meets(at(last), at(clip)), i) });
+  if (last) rows.push({ id: 'joins', at: 0, ...meetingOf(await meet(at(last), at(clip)), i) });
   // The scene after it may be there already, made to go on from an earlier try of this one.
   const next = file ? null : project.scenes[i + 1];
   const after = next ? currentClip(project, next) : null;
-  const onward = after?.beside ? { id: 'joins', at: 0, ...meetingOf(await meets(at(clip), at(after)), i + 1) } : null;
+  const onward = after?.beside ? { id: 'joins', at: 0, ...meetingOf(await meet(at(clip), at(after)), i + 1) } : null;
   if (!keep) return rows;
   // The clip may have been made again meanwhile, and then this is about another one.
   const now = store.getProject(project.id);
@@ -91,7 +119,7 @@ export async function checkVersion(project, sceneId, { onChild } = {}) {
   const [clip] = project.media[sceneId].clips;
   const rows = await checkScene(project, sceneId, { onChild, file: clip.file, keep: false });
   const after = project.scenes[i + 1] && currentClip(project, project.scenes[i + 1]);
-  const { state } = after ? await meets(whereIs(project)(clip), whereIs(project)(after)) : {};
+  const { state } = after ? await meet(whereIs(project)(clip), whereIs(project)(after)) : {};
   if (state) rows.push({ id: 'onward', state, at: null, text: state === 'fine' ? `It ends with the picture on which scene ${i + 2} begins.` : state === 'found' ? `Scene ${i + 2} goes on from the way this one ends now. With this version it would have to be made again.` : `The app can't tell whether scene ${i + 2} still goes on from it without a jump.` });
   return [...brokenIn(project).filter((r) => r.scene === sceneId).map(({ scene, ...r }) => r), ...rows];
 }

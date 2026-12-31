@@ -270,6 +270,30 @@ test('an evening sky that gets darker towards the top goes on that way above the
   }
 });
 
+// Further up the mirror turns round a second time, here 36 degrees above the horizon, with what is 14 degrees high in the background. A little cloud that lies just
+// there would be cut in two and stand against its own mirror image, like an arrow in an empty sky. So it is soft there, but hills close below don't shine into it.
+test('a little cloud above the background is not cut into an arrow', { skip }, async () => {
+  const sky = [200, 100, 80];
+  const upAt = (x, y) => Math.atan((VIEW.horizon - y) * at.tall * Math.cos(Math.atan((x - 0.5) * at.wide))) / RAD;
+  const clouds = (x, y) => {
+    const up = upAt(x, y); const way = Math.atan((x - 0.5) * at.wide) / RAD;
+    if (up <= 4) return up > 0 ? [40, 46, 38] : placeAt(x, y, { path: false });
+    return sky.map((v) => v * ([13.4, 19.5].some((h) => Math.hypot(((way + 100) % 5) - 2.5, up - h) < 0.8) ? 0.6 : 1));
+  };
+  // Which line of the picture shows how many degrees above the horizon.
+  const half = Math.tan(VIEW.fov / 2 * RAD); const looksUp = 25 * RAD - Math.atan((1 - 2 * VIEW.horizon) * half);
+  const row = (up) => H / 2 - Math.tan(up * RAD - looksUp) / half * H / 2;
+  for (const [i, get] of (await looks('clouds', clouds, [{ pitch: 25 }, { yaw: 8, pitch: 25 }])).entries()) {
+    // How much a line across the picture changes from left to right, the most of all lines from one height to another.
+    const uneven = (from, to) => { let most = 0; for (let y = Math.ceil(row(to)); y <= row(from); y += 1) { const line = Array.from({ length: 60 }, (_, x) => light(get(60 + x, y))); const middle = line.reduce((a, b) => a + b) / line.length; most = Math.max(most, Math.sqrt(line.reduce((a, b) => a + (b - middle) ** 2, 0) / line.length) / middle); } return most; };
+    const [whole, cut] = [uneven(29, 32), uneven(35, 37.5)];
+    assert.ok(whole > 0.2, `look ${i}: clouds are still there above the background: ${whole}`);
+    assert.ok(cut < 0.3 * whole, `look ${i}: and the one that would be cut has gone soft: ${cut} beside ${whole}`);
+  }
+  const [get] = await looks('hills below', (x, y) => (upAt(x, y) > FAR_HILL((x - 0.5) * 2) ? sky : placeAt(x, y, { path: false })), [{ pitch: 25 }]);
+  for (let y = Math.ceil(row(39)); y <= row(33); y += 1) for (let x = 40; x < W - 30; x += 10) { const c = get(x, y); assert.ok(c[2] < 0.55 * c[0], `no hill shines into the sky at ${x} ${y}: ${c}`); }
+});
+
 test('the ground under the feet is as sharp as the ground ahead', { skip }, async () => {
   const [ahead, below, further] = await looks('sharp', (x, y) => placeAt(x, y, { path: false }), [{}, { z: 1.2, pitch: -55 }, { z: 4, pitch: -60 }]);
   const busy = (get, [x0, y0, x1, y1]) => { let sum = 0; for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) sum += Math.abs(get(x, y)[1] - get(x + 1, y)[1]) + Math.abs(get(x, y)[1] - get(x, y + 1)[1]); return sum / (y1 - y0) / (x1 - x0) / mean(get, [x0, y0, x1, y1])[1]; };

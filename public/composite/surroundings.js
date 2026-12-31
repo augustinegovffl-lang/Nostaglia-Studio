@@ -821,15 +821,21 @@ export const AROUND_FRAGMENT = `
     vec3 w = from + d * farAlong(d);
     float az = atan(w.x, -w.z);
     Seen s;
-    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.up = atan((w.y - lens.w) / FAR); s.beyond = max(edge.x - az, az - edge.y); s.bare = 0.; s.ahead = FAR; s.far = 0.;
+    s.a = vec4(az, 1., az, 1.); s.w = vec2(1., 0.); s.much = vec3(0.); s.hills = vec3(0.); s.share = 0.; s.up = atan((w.y - lens.w) / FAR); s.beyond = max(edge.x - az, az - edge.y); s.bare = 0.; s.ahead = FAR; s.far = 0.; s.copy_ = 0.;
     if (s.beyond > 0.) elsewhere(az, s.a, s.much, s.hills, s.share);
     // Above its upper edge the sky goes on with what is right below it, softer and softer.
     float high = s.beyond > 0. ? mix(highest(edge.x), highest(edge.y), s.share) : highest(az);
     s.over = s.up - high; s.top = high;
     if (s.over > 0.) {
       float band = .45 * max(.05, high);
-      s.up = high - (band - abs(mod(s.over, 2. * band) - band));
+      float turned = abs(mod(s.over, 2. * band) - band);
+      s.up = high - (band - turned);
       s.far = smoothstep(0., mix(.02, .7, smoothstep(0., .25, high)), s.over);
+      // Where it turns round a second time, further up, a cloud would be cut and stand against its own mirror image like an arrow. So it is quite soft there,
+      // but never so soft that hills which are close below in the picture shine into it.
+      float hill = s.beyond > 0. ? s.hills.z : linesAt(az, min(LOWEST, high - .04), high).z;
+      float softest = log2(max(1., .4 * (high - band - hill) * crop.w * float(textureSize(place, 0).y) / lens.y));
+      s.copy_ = min(4. * (1. - smoothstep(0., .4 * band, turned)), max(0., softest - fine - 6. * s.far));
     }
     s.land = landAt(s.up, s.hills);
     s.own = vec2(s.up);
@@ -839,7 +845,7 @@ export const AROUND_FRAGMENT = `
       s.w = mix(clouds(s.much.z, vec2(az, s.up) * 20., s.a), vec2(1. - s.much.x, s.much.x), s.land);
       s.own = vec2(bent(s.a.x, s.up, s.hills), bent(s.a.z, s.up, s.hills));
     }
-    s.copy_ = fine + 6. * s.far;
+    s.copy_ += fine + 6. * s.far;
     s.one = uvOf(pointAt(s.a.x, s.own.x)); s.two = uvOf(pointAt(s.a.z, s.own.y));
     s.oneX = s.oneY = s.twoX = s.twoY = vec2(0.);
     return s;

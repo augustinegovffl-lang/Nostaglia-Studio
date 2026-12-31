@@ -12,7 +12,7 @@
 // thing.sound: false when what drives or has a sound in its own film stays silent, true when its engine also runs while it only stands there
 import { clamp, eyesAt, goingAt, mix, RAD, seenAt, soft, STEP } from './moves.js';
 import { clothesOf, STEPS, underFoot } from './own-sounds.js';
-import { eyesOf, isYou, whereOf, youOf } from './you.js';
+import { eyesOf, isCan, isYou, whereOf, youOf } from './you.js';
 
 // loops: [recording, how much louder or quieter in dB]. Each place comes out about as loud as the others.
 export const PLACES = {
@@ -84,6 +84,9 @@ const RUNS = 0.5; // seconds after which it runs
 const idle = 0.82;
 // An engine is clearly louder than the wind while it is near, and gets lost in it when it is about forty metres away. How loud each of its recordings is, in dB.
 const [ENGINE, STARTS, TYRES] = [10, -1, 4];
+// The starter turns it over a few times first. In the recording of the start that is as quiet as the wind, so it has a recording of its own: the same strokes,
+// one after the other, and the last of them lies on those in the other one. In seconds: how long one lasts, how many come before it, and where they fit.
+const [STROKE, STROKES, FITS, STARTER] = [0.3733, 3, 0.08, 1.52];
 const FADES = 3.4; // seconds in which an engine fades away behind the top of a hill. The empty place is seen for a little longer, with only the wind in it
 // When an engine is heard: { from, to, starts }. starts: the moment at which it is turned on, when it stood there before.
 export function engineOf(thing, asset, seconds) {
@@ -106,6 +109,7 @@ const heardFrom = (plan, thing, t) => {
 };
 
 const HANDS = 4; // dB that what the viewer does with their hands is louder than its recording
+const SLOSH = 0.24; // how loud what is in a can is at a step, against 0.36 when it is picked up. Much quieter, and it is lost in the wind
 const WHILE_TALKING = 9; // dB that what runs on in their hands steps back while they say something, so that quiet words are heard too
 
 // ---------- In the viewer's own car ----------
@@ -140,6 +144,13 @@ export function soundsOf(plan, { words = '', talks = false } = {}) {
   if (steps !== 'none') for (const [n, s] of mine.entries()) {
     const { names, gain, soft: muffled } = STEPS[underFoot(plan.background?.road, steps, s)];
     hits.push({ name: names[n % names.length], at: round(s.t), gain: round(gain + vary(n, 1.5) - (s.last ? 5 : 0) + db(loud), 10), pan: s.right ? 0.12 : -0.12, pitch: round(1 + vary(n + 3, 0.04)), ...(muffled && { soft: muffled }) });
+  }
+  // What is in a can sloshes softly at every second step of whoever carries it, until it is poured out. An empty one is silent.
+  if (isYou(plan)) for (const { who, t: poured } of plan.you.sounds.filter((x) => x.name === 'pour')) {
+    const can = plan.things.find((x) => x.id === who);
+    if (!can || can.sound === false || !isCan(can, plan.assets[can.asset])) continue;
+    const carried = mine.map((s) => ({ ...s, hand: s.t < poured && youOf(plan).where(who, s.t)?.held })).filter((s) => s.hand);
+    for (const [n, s] of carried.entries()) if (n % 2) hits.push({ name: `slosh-${((n >> 1) % 3) + 1}`, at: round(s.t + 0.15), near: true, gain: round(HANDS + db(SLOSH) + vary(n + 5, 2) + db(loud), 10), pan: s.hand === 'left' ? -0.1 : 0.1 });
   }
   // Their clothes, when they get up, bend down or reach out.
   if (isYou(plan)) for (const c of clothesOf({ back: plan.you.back, leaves: plan.you.car?.leaves })) if (c.t < plan.seconds) hits.push({ name: c.name, at: c.t, near: true, gain: round(HANDS + db(c.loud) + db(loud), 10), pan: 0 });
@@ -181,7 +192,14 @@ export function soundsOf(plan, { words = '', talks = false } = {}) {
     moving.push({ id: thing.id, name: 'engine', from: round(engine.from), to: round(engine.to), gain: round(ENGINE + db(loud), 10), way });
     // Its tyres, where the place has a dirt road: nothing as long as it stands, and more and faster the faster it goes.
     if (plan.background?.road && rolls.some((r) => r.much > 0.05)) moving.push({ id: `${thing.id} tyres`, name: 'tyres-dirt', from: round(engine.from), to: round(engine.to), gain: round(TYRES + db(loud), 10), way: way.map((w, i) => ({ ...w, ...rolls[i] })) });
-    if (engine.starts !== null) moving.push({ id: `${thing.id} starts`, name: 'engine-start', once: true, from: round(engine.starts), to: round(Math.min(engine.to, engine.starts + 2.4)), gain: round(STARTS + db(loud), 10), way: [{ at: 0, rate: 1, much: 1, ...Object.fromEntries(Object.entries(heardFrom(plan, thing, engine.starts)).map(([k, v]) => [k, round(v, 100)])) }] });
+    if (engine.starts !== null) {
+      const once = (from, to) => ({ once: true, from: round(from), to: round(Math.min(engine.to, to)), gain: round(STARTS + db(loud), 10), way: [{ at: 0, rate: 1, much: 1, ...Object.fromEntries(Object.entries(heardFrom(plan, thing, from)).map(([k, v]) => [k, round(v, 100)])) }] });
+      const many = Math.min(STROKES, Math.floor((engine.starts + FITS) / STROKE));
+      const skip = (STROKES - many) * STROKE;
+      const turns = engine.starts + FITS - many * STROKE;
+      if (many > 0) moving.push({ id: `${thing.id} turns over`, name: 'starter', ...once(turns, turns + STARTER - skip), ...(skip && { skip: round(skip) }) });
+      moving.push({ id: `${thing.id} starts`, name: 'engine-start', ...once(engine.starts, engine.starts + 2.4) });
+    }
   }
   // What the viewer does with things is heard as well.
   if (isYou(plan)) for (const x of plan.you.sounds) {

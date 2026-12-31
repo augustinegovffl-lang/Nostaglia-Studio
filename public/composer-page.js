@@ -1199,7 +1199,12 @@ export function composerPage(box, hooks) {
     // How far it is stands on top of the page. Whoever has pressed the button of a film down here would only see it vanish.
     const film = !!project().direction;
     makes.hidden = busy && !film;
-    if (busy && film) return makes.replaceChildren(el('p', { textContent: 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: 'big' })]));
+    if (busy && film) {
+      // When several scenes are made, the first of them may wait for their yes already. Nobody has to wait for the others then.
+      const there = project().scenes.findIndex((s) => s.id === project().asking) + 1;
+      return makes.replaceChildren(el('p', { textContent: there ? `Scene ${there} is made, and waits for your yes. Meanwhile the app goes on with the next one.` : 'It is being made right now. When it is there, the next step stands here.', role: 'status' }), el('div', { class: 'row' }, [
+        there ? button(`Look at scene ${there}`, () => hooks.pilot(), { class: 'big primary' }) : null, button('Show me how far it is', () => document.querySelector('#progress').scrollIntoView({ block: 'center', behavior: 'smooth' }), { class: there ? 'quiet' : 'big' })].filter(Boolean)));
+    }
     if (settling()) { makes.replaceChildren(...theOpening(busy, empty)); return; }
     if (project().direction) { makes.replaceChildren(...(project().steps?.movement ? theScenes(busy, done) : theMovement(busy))); return; }
     makes.replaceChildren(
@@ -1348,10 +1353,16 @@ export function composerPage(box, hooks) {
     const look = (primary) => button('Look at it beside my originals', toPilot({ scene: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy });
     const goTo = (s) => button(`Go to scene ${all.indexOf(s) + 1}`, () => { setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); }, { class: 'big primary' });
     const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean)), ...madeBefore(now, busy)];
-    // Before a scene is filmed its first picture stands above, with the question.
-    if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
+    // Before a scene is filmed its first picture stands above, with the question. That one comes first, whatever scene is looked at meanwhile.
+    const asked = [now, open].find((s) => s && (project().asks ?? []).some((a) => a.scene === s.id));
+    if (asked) return said(`Scene ${all.indexOf(asked) + 1}, "${asked.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
-    if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
+    if (open && open !== now) {
+      const m = all.indexOf(open) + 1;
+      // One that is made and only waits for their yes is asked about at once, without a stop on its own page.
+      const waits = project().shots?.[open.id]?.ready && !isTorn(open, m - 1) && !isOlder(open) && project().wish?.scene !== open.id;
+      return said(isKept(now) ? `You said yes to scene ${n}. Scene ${m} is ${waits ? 'made, and waits for your yes' : 'still open'}.` : `Scene ${m} comes first, because this one goes on from there.`, waits ? button(`Look at scene ${m}`, toPilot({ scene: open.id }), { class: 'big primary', disabled: busy }) : goTo(open), !isMade && make('Make this scene'));
+    }
     // They have seen it already and want something else in it. So the way back to that question is not what comes next.
     const wish = project().wish?.scene === now.id ? project().wish.text : null;
     if (open && isMade && wish !== null) return [el('p', { textContent: `You wanted something else in scene ${n}${wish ? `: "${wish}"` : '.'}` }), otherwiseIn(now), el('div', { class: 'row' }, [look()]), ...madeBefore(now, busy)];

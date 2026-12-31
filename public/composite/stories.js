@@ -24,13 +24,13 @@ const BRISK = 1.55; // metres in a second, for somebody who is on their way to h
 const POURS = 2.4; // seconds that the can is held tipped, long enough to look up at who sits there
 const SAY = { what: 'say', wait: false };
 // The eyes are on whoever is met, from the car on and all the way. They only go down for a moment where a hand needs it: to the handle of the door, to what is
-// picked up, and once to what one carries.
+// picked up, and once to what one carries. On the way over they rest a little below the face, so that one sees the own empty hands swing.
 const UP = { glance: false };
 const GETS_OUT = 4.2; // seconds
 const STORIES = {
   stranded: [
     { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out', seconds: GETS_OUT, ...UP }] },
-    { name: 'Walking over', key: 'walk', when: 'On your way over', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP }] },
+    { name: 'Walking over', key: 'walk', when: 'On your way over', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP, sees: 'hands' }] },
     // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
     { name: 'The can', key: 'take', when: 'When you see what is missing, and what stands in the grass', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can, ...UP }] },
     { name: 'Filling it up', key: 'pour', when: 'While it runs into the tank', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS, glance: 0.8 }] },

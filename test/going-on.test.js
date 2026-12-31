@@ -10,6 +10,10 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, ok, add } = await ownLibrary(test);
 const { goingOn, whereItStands } = await import('../src/autopilot/going-on.js');
+const { describeJob } = await import('../src/autopilot/index.js');
+const { edit, one } = await import('../src/autopilot/db.js');
+const { askingOf, describeFilm } = await import('../src/autopilot/directed.js');
+const { addJob, stopJob } = await import('../src/autopilot/engine.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
@@ -125,6 +129,22 @@ test('Whoever opens the app finds their film there, and its button is the only b
   const inPlace = () => page.run(() => document.querySelector('.composer-makes').innerText.replace(/\s+/g, ' '));
   await page.run(async () => { await press('Make this scene'); await until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')); });
   assert.match(await inPlace(), /When it is there, the next step stands here\. Show me how far it is$/);
+  // When several scenes are made one after the other, the first of them may wait for their yes already. They read that here too, and don't have to wait for the others.
+  const { scenes: [first] } = getProject(id);
+  const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: first.id }, project: id });
+  edit('jobs', job, { state: 'asking', step: 'scene-ok' });
+  await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('waits for your yes')));
+  assert.match(await inPlace(), /^Scene 1 is made, and waits for your yes\. Meanwhile the app goes on with the next one\. Look at scene 1 Show me how far it is$/);
+  assert.deepEqual((await seen()).bright, ['Look at scene 1']);
+  assert.equal(await page.run(async () => { await press('Look at scene 1'); await until(() => document.querySelector('#pilot').open); document.querySelector('#pilot').close(); return true; }), true, 'the button leads to the question');
+  // In a narrow window the list of what is being made would stand right above the same words on the page of this video.
+  const lists = async (w, h) => { await page.size(w, h); return page.run(() => ['#queue', '#progress'].map((x) => document.querySelector(x).checkVisibility())); };
+  assert.deepEqual([await lists(746, 800), await lists(1280, 1260)], [[false, true], [true, true]]);
+  // They have said yes. That is written down once the app has finished what it is at work on, and until then nothing sounds as if that scene was made again.
+  edit('jobs', job, { state: 'waiting', step: 'keep' });
+  assert.deepEqual([describeFilm(getProject(id)).scenes[0].job.said, describeJob(one('SELECT * FROM jobs WHERE id = ?', job)).answered, askingOf(getProject(id))], [true, true, null]);
+  stopJob(job);
+  await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')));
   await page.run(async () => { document.querySelector('#stop').click(); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.match(await inPlace(), /Make this scene$/, 'and it is there again when somebody has stopped it');
 
@@ -183,9 +203,18 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   const beside = await page.run(() => {
     document.querySelector('#pilot').style.height = '';
     const [film, says, keep, body] = ['.side-result > video', '.side-left > h2', '.side-left .primary', '.pilot-body'].map((x) => document.querySelector(`#pilot ${x}`).getBoundingClientRect());
-    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200];
+    // The four ways to work have only their names then, all in one line. In a window that is too low for the question the buttons stay in sight, and nothing looks
+    // out below them.
+    const modes = [...document.querySelectorAll('#pilot .pilot-modes strong')].map((x) => x.getBoundingClientRect());
+    const [own, row] = [document.querySelector('#pilot'), document.querySelector('#pilot .side-left > .row:not(.film-ways)')];
+    own.style.height = '430px';
+    const [low, yes] = [document.querySelector('#pilot .pilot-body'), row.querySelector('.primary')].map((x) => x.getBoundingClientRect());
+    const below = [Math.round(low.bottom - row.getBoundingClientRect().bottom), yes.top >= low.top && yes.bottom <= low.bottom];
+    own.style.height = '';
+    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200,
+      modes.length, new Set(modes.map((r) => Math.round(r.top))).size, modes.every((r) => r.width > 40 && r.right <= body.right), below];
   });
-  assert.deepEqual(beside, [true, [true, true, true], 0.56, true]);
+  assert.deepEqual(beside, [true, [true, true, true], 0.56, true, 4, 1, true, [0, true]]);
   await page.size(1280, 1260);
   await page.run(() => { document.querySelector('#pilot').style.height = '632px'; });
   // Something is wrong with it: there is what the app can change by itself, and one press sends that. The box is for everything else.
@@ -210,6 +239,62 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.deepEqual([wrong.chips.slice(0, 2), wrong.chips.length], [['I walk slower', 'I walk faster'], 3]);
   assert.deepEqual(wrong.sent, ['scene=s1', { scene: 's1', change: 'steps-2' }]);
   assert.equal(wrong.inSight, true, 'and all of it is in sight');
+});
+
+test('Beside another app the button for the yes to a first picture is in sight, however much stands above it, and then the film goes on where it is made', { skip: noBrowser || noPage }, async (t) => {
+  const who = await add('betsy', 'can');
+  const { id, scenes: [{ id: opening }] } = await ok('POST', '/api/composites', { title: 'Beside each other', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  await ok('POST', `/api/projects/${id}/composite/scene`, { after: opening });
+  const second = getProject(id).scenes[1].id;
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  await page.size(746, 800);
+  const [short, long, after] = await page.run(async (film, first, next) => {
+    // The app asks about the first picture of its second scene, and shows it beside four originals. rows: how much was measured in it. waits: whether the Autopilot waits for that yes.
+    let [rows, waits, asked] = [1, false, true];
+    const said = [];
+    const real = globalThis.fetch;
+    const drawn = (w, h) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="teal"/></svg>`)}`;
+    const originals = [['Sam', 'composited'], ['Old cart', 'composited'], ['Red can', 'composited'], ['Evening hill', 'generated']].map(([name, made]) => ({ name, made, url: drawn(300, 200) }));
+    globalThis.fetch = async (url, ...more) => {
+      const json = (body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      if (/approval\/look-2$/.test(url)) { said.push(JSON.parse(more[0].body).answer); asked = false; return json(await (await real(`/api/projects/${film}`)).json()); }
+      const answer = await real(url, ...more);
+      if (/\/api\/autopilot$/.test(url) && waits) return json({ ...await answer.json(), jobs: [{ id: 'j1', kind: 'scene', project: film, state: 'waiting', title: 'Scene 2 of a film', steps: [] }] });
+      if (!asked || !new RegExp(`/api/projects/${film}$`).test(url)) return answer;
+      const measured = Array.from({ length: rows }, () => ({ state: 'same', text: 'Sam in Old cart looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them darker and redder.' }));
+      const ask = { id: 'look-2', about: 'look', scene: next, moment: true, name: 'The can', made: 'composited', originals, says: 'Your files stand in it as they are. What was newly made is marked.', result: { url: drawn(360, 640), more: [{ at: 4, shows: ['Red can'], url: drawn(360, 640) }] }, measured, choices: ['yes', 'no', 'change'], pieces: [{ name: 'Sam', made: 'composited', says: 'It stands there.', originals: [] }] };
+      const now = await answer.json(); // with a yes to its opening, and to the short test
+      return json({ ...now, asks: [ask], steps: { ...now.steps, opening: true, movement: 'd', ready: true }, review: { ...now.review, scenes: [{ id: first, state: 'kept' }] } });
+    };
+    const [seen, after, bright] = [[], [], []];
+    for (rows of [1, 7]) {
+      asked = true;
+      document.querySelector('#new').click();
+      await until(() => !document.querySelector('#new-form').hidden, 'the first page');
+      (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes('Beside each other')), 'the film in the list')).click();
+      const yes = await until(() => [...document.querySelectorAll('#asks .primary')].find((b) => b.textContent === 'Yes, film it' && b.getBoundingClientRect().width && document.querySelectorAll('#asks .measured li').length === rows), 'the question');
+      await Promise.all([...document.querySelectorAll('#asks img')].map((i) => i.decode()));
+      document.querySelector('.strip .tile').click(); // they look at the opening once more meanwhile
+      await until(() => document.querySelector('.strip .tile').classList.contains('open'), 'the opening');
+      document.querySelector('#asks').scrollIntoView({ block: 'start', behavior: 'instant' });
+      const [b, title, picture] = [yes, document.querySelector('#asks h2'), document.querySelector('#asks .side-result > img')].map((x) => x.getBoundingClientRect());
+      const over = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      seen.push([title, picture, b].map((r) => r.top >= 0 && r.bottom <= innerHeight).concat(yes.contains(over), title.right <= picture.left, document.querySelector('#asks .side-left').scrollHeight > innerHeight));
+      bright.push([...document.querySelectorAll('button.primary')].filter((x) => x.checkVisibility()).map((x) => x.textContent));
+      // After that yes the Autopilot goes on with the scene, if it was the one that waited, and its window shows how far it is.
+      waits = rows > 1;
+      yes.click();
+      await until(() => document.querySelector('#asks').hidden && (!waits || document.querySelector('#pilot').open), 'what comes after the yes');
+      await new Promise((r) => { setTimeout(r, 300); });
+      after.push(document.querySelector('#pilot').open);
+    }
+    return [...seen, [after, said, bright]];
+  }, id, opening, second);
+  assert.deepEqual(short, [true, true, true, true, true, false], 'the question, the picture and the yes, without scrolling');
+  assert.deepEqual(long, [true, true, true, true, true, true], 'the same when there is more to read than fits into the window');
+  assert.deepEqual(after.slice(0, 2), [[false, true], ['yes', 'yes']], 'whoever made it on the page of the film stays there');
+  assert.deepEqual(after[2], [['Yes, film it'], ['Yes, film it']], 'and below the question no other button leads away from it');
 });
 
 test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
@@ -247,6 +332,13 @@ test('Whoever has said yes to a scene sees how far the next one is, however many
     return all;
   });
   assert.deepEqual(seen, [{ above: true, inSight: true }, false, { above: true, inSight: true }]);
+  // In a window beside another app too, and all of their scenes with it: the four ways to work only have their names then.
+  await page.size(746, 800);
+  assert.deepEqual(await page.run(() => {
+    document.querySelector('#pilot').style.height = '';
+    const body = document.querySelector('#pilot .pilot-body').getBoundingClientRect();
+    return ['.pilot-work progress', '.film-scenes'].map((x) => document.querySelector(`#pilot ${x}`).getBoundingClientRect()).map((r) => r.top >= body.top && r.bottom <= body.bottom);
+  }), [true, true]);
 });
 
 test('After the yes to the last scene the button for the voice is in sight, and whoever has to connect ElevenLabs for it comes back by themselves', { skip: noBrowser || noPage }, async (t) => {

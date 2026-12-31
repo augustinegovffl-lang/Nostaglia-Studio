@@ -1,5 +1,5 @@
 // The wind in a painted place. A painting stands still, and a meadow never does. But the ground does: the first wind in here pushed whole pieces of the painted
-// meadow from side to side, a few centimetres, with their soil and their roots, and whoever saw it said that it looks like an earthquake. So only the tips of
+// meadow from side to side, a few centimetres, with their soil and their roots, and then the ground itself seems to sway. So only the tips of
 // blades move, the light ones on top, and what is dark and deep between them stays where it is. It is a few millimetres, every hand's breadth in its own time
 // and to its own side, so that the meadow as a whole never goes anywhere. The light doesn't change with it, and further away, where nobody can tell one blade
 // from another, nothing moves at all. Earth, stones and water stay where they are, and high up in the sky the clouds go by, very slowly. It is the same for every
