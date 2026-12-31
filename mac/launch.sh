@@ -16,7 +16,8 @@ if ! up; then
   for _ in $(seq 40); do up && break; sleep 0.5; done
 fi
 if up; then
-  open "$URL"
+  # After an update from within the app, its page is open already, see scripts/swap-app.mjs.
+  [ -n "${NOSTALGIA_NO_OPEN:-}" ] || open "$URL"
 elif grep -q EADDRINUSE "$NOSTALGIA_DATA_DIR/app.log" 2>/dev/null; then
   echo "An older Nostalgia Studio is still running. Close its Terminal window, then try again." >&2
   exit 1

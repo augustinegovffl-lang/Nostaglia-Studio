@@ -36,6 +36,7 @@ import { asksPanel } from './approval-page.js';
 import { getsPanel } from './gets-page.js';
 import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
+import { tellUpdate, updateWindow } from './update-part.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -2088,6 +2089,8 @@ function loadNew(now = false) {
   flushSave().catch(() => {}).then(() => location.reload());
 }
 $('#load-new').addEventListener('click', () => loadNew(true));
+$('#update-open').addEventListener('click', safely(async () => { await flushSave(); await updateWindow($('#update'), { api, done: loadNew }); }));
+tellUpdate($('#newest'), api);
 
 const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 
