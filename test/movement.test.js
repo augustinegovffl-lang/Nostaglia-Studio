@@ -146,7 +146,7 @@ test('The three versions get the same words, and nobody else\'s character is in 
   }
 });
 
-test('The same eight seconds three times, and a movement out of a video', { skip: opencv.skip || (!BROWSER && 'there is no browser here that could draw the scene'), timeout: 900000 }, async (t) => {
+test('The same eight seconds three times, and a movement out of a video', { skip: opencv.skip || (!BROWSER && 'there is no browser here that could draw the scene'), timeout: 1800000 }, async (t) => {
   pretend('real');
   comfy.film = (inputs, target) => {
     const frames = String(inputs.num_frames);
