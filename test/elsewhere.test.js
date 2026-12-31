@@ -1,0 +1,171 @@
+// What becomes of the question about a scene of the film when somebody does something else than answering it: changes the scene on the page of the film, has it made again there, says yes to
+// it there, or takes it out. The Autopilot never asks about a version that isn't there any more, see answeredElsewhere() in src/autopilot/directed.js. Everybody in here is drawn by the
+// tests themselves, and nothing is filmed: the clips are only names.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test, { mock } from 'node:test';
+import { ownLibrary } from './own-library.js';
+
+const { ok, add } = await ownLibrary(test);
+const { nextOfStory } = await import('../public/composite/stories.js');
+const { lookKey } = await import('../src/approval/look.js');
+const { add: write, edit, one } = await import('../src/autopilot/db.js');
+const { askingOf, describeFilm, wishOf } = await import('../src/autopilot/directed.js');
+const { addJob, quiet, stopEverything } = await import('../src/autopilot/engine.js');
+const { goingOn } = await import('../src/autopilot/going-on.js');
+const { inShort } = await import('../src/autopilot/index.js');
+const { GROUND, keepClip } = await import('../src/composite/film.js');
+const { say } = await import('../src/review.js');
+const { sanitizeScenes } = await import('../src/storyboard.js');
+const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
+
+// Without real files the scenes can't be laid next to each other. The app says so in its log and goes on.
+test.before(() => mock.method(console, 'error', () => {}));
+test.after(() => mock.restoreAll());
+
+let clips = 0;
+let who = null;
+const jobOf = (id) => one("SELECT * FROM jobs WHERE kind = 'scene' AND project = ? ORDER BY made DESC, rowid DESC", id);
+const seenBy = (job) => one("SELECT gave FROM steps WHERE job = ? AND name = 'look'", job.id)?.gave?.file ?? null;
+// A film of two scenes. The first one has a yes, and the Autopilot asks about the second one.
+async function film(title, { asks = true } = {}) {
+  who ??= await add('betsy', 'can');
+  const { id } = await ok('POST', '/api/composites', { title, meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
+  writeJson(path.join(dataDir(), 'motion-test', 'roadside.json'), { saved: { id: 'd', way: 'manual' } });
+  const make = (n) => { const p = getProject(id); keepClip(p, p.scenes[n], { file: `clip-${clips += 1}.mp4`, seconds: p.scenes[n].composite.seconds, ground: GROUND, beside: { rows: [] } }, new Set()); saveProject(p); return `clip-${clips}.mp4`; };
+  const p = getProject(id);
+  p.scenes.push(...sanitizeScenes([nextOfStory(p)]));
+  const [first, second] = p.scenes;
+  p.approval = { looks: { [first.id]: { key: lookKey(p, first), eyes: first.composite.things.map((t) => t.id), said: 'yes', pictures: [] } } };
+  p.direction.words = { opening: '' };
+  saveProject(p);
+  const files = [make(0), make(1)];
+  const yes = getProject(id);
+  say(yes, yes.scenes[0], { state: 'kept' });
+  saveProject(yes);
+  // The page asks where the film stands every few seconds, and whatever follows out of that is done meanwhile.
+  const now = async () => { await quiet(); for (let i = 0; i < 3; i += 1) { goingOn(); await new Promise((r) => { setTimeout(r, 30); }); await quiet(); } return { job: jobOf(id), strip: goingOn(), at: describeFilm(getProject(id)).scenes[1] }; };
+  // On the page of the film somebody opens the door later, or has the scene made, or says yes to it.
+  const change = (later) => { const s = structuredClone(getProject(id).scenes[1]); s.composite.you.does[0].seconds = 1 + later; return ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: first.id }, { id: s.id, composite: s.composite }], knows: [first.id, s.id] }); };
+  const keep = () => ok('POST', `/api/projects/${id}/review`, { sceneId: second.id, state: 'kept' });
+  const answer = (more) => ok('PUT', `/api/autopilot/jobs/${jobOf(id).id}`, { what: 'answer', ...more });
+  if (asks) {
+    await change(0);
+    files[1] = make(1);
+    await ok('POST', '/api/autopilot/film', { scene: second.id });
+    const { job, strip } = await now();
+    assert.deepEqual([job.state, job.step, seenBy(job), strip.button, askingOf(getProject(id))], ['asking', 'scene-ok', files[1], 'Look at it', second.id]);
+  }
+  return { id, first: first.id, second: second.id, files, make: () => make(1), now, change, keep, answer };
+}
+const CHANGED = /^Scene 2, "Getting out", was changed, so it is made again\.$/;
+
+test('Whoever changes a scene that waits for their yes reads that it was changed, and is asked once about the new one', async () => {
+  const { id, second, make, now, change, answer } = await film('Betsy at the door');
+  const { waits } = inShort();
+  await change(0.4);
+  assert.equal(inShort().waits, waits - 1, 'also on the page of the film, where nobody asks how far it is');
+  let { job, strip, at } = await now();
+  assert.deepEqual([job.state, job.step, job.note], ['paused', 'film', 'You changed it while it waited for your yes. When it goes on, it is drawn again first.']);
+  assert.match(strip.says, CHANGED);
+  assert.deepEqual([strip.button, strip.to, strip.scene, at.state, at.sent, askingOf(getProject(id))], ['Go on with it', 'film', second, 'changed', null, null]);
+  // They have it made there. The Autopilot lays that one next to their pictures by itself, and then it is the one that they are asked about.
+  const file = make();
+  ({ job, strip } = await now());
+  assert.deepEqual([job.state, job.step, seenBy(job), strip.button, strip.to], ['asking', 'scene-ok', file, 'Look at it', 'pilot']);
+  assert.match(job.note, /^Scene 2 is made again\. (?!Last time)/);
+  await answer({ yes: true });
+  ({ job, strip, at } = await now());
+  assert.deepEqual([job.state, job.result, at.state], ['done', { scene: second, n: 2 }, 'kept'], 'one yes is enough');
+  assert.match(strip.says, /^You said yes to scene 2\./);
+});
+
+test('A change that is taken back brings the same question back', async () => {
+  const { files, now, change } = await film('Betsy at the gate');
+  await change(0.4);
+  assert.equal((await now()).job.state, 'paused');
+  await change(0);
+  const { job } = await now();
+  assert.deepEqual([job.state, seenBy(job)], ['asking', files[1]]);
+});
+
+test('After a no a scene waits for exactly as long as it is the one that they saw', async () => {
+  const { id, second, make, now, change, keep, answer } = await film('Betsy in the wind');
+  await answer({ yes: false, words: 'Look a little longer first' });
+  let { job, strip, at } = await now();
+  assert.deepEqual([job.state, job.step, at.sent, wishOf(getProject(id))], ['paused', 'film', 'Look a little longer first', { scene: second, text: 'Look a little longer first' }]);
+  assert.match(strip.says, /waits for what you want to change: "Look a little longer first"\.$/);
+  await change(0.4);
+  ({ job, strip } = await now());
+  assert.equal(job.state, 'paused', 'it isn\'t made with every change');
+  assert.match(strip.says, CHANGED);
+  // As soon as another one is there, nothing says any more that it waits for them to change it.
+  const file = make();
+  at = describeFilm(getProject(id)).scenes[1];
+  assert.deepEqual([at.state, at.sent, wishOf(getProject(id))], ['look', null, null]);
+  ({ job, strip } = await now());
+  assert.deepEqual([job.state, seenBy(job), strip.button], ['asking', file, 'Look at it']);
+  assert.match(job.note, /Last time you said: "Look a little longer first"\./, 'and the question tells what they wanted');
+  // The same once more, and this time they say yes on the page of the film.
+  await answer({ yes: false, words: 'And a little more' });
+  assert.equal((await now()).at.sent, 'And a little more');
+  await change(0.8);
+  make();
+  await keep();
+  ({ job, strip } = await now());
+  assert.deepEqual([job.state, job.result], ['done', { scene: second, n: 2 }]);
+  assert.match(strip.says, /^You said yes to scene 2\./);
+});
+
+test('A yes on the page of the film ends the question, also when it was for another version than the one in the question', async () => {
+  const { second, make, now, change, keep } = await film('Betsy by the road');
+  await change(0.4);
+  make();
+  await keep();
+  const { job, at, strip } = await now();
+  assert.deepEqual([job.state, job.result, at.state], ['done', { scene: second, n: 2 }, 'kept']);
+  assert.match(strip.says, /^You said yes to scene 2\./);
+});
+
+test('What went wrong with a scene is over once it is made on its page, but not by a yes from before', async () => {
+  const { id, second, files, make, now, change, keep } = await film('Betsy has a flat tyre', { asks: false });
+  const failed = () => { const job = addJob({ kind: 'scene', title: 'Scene 2', project: id, wants: { scene: second } }); write('steps', { job, name: 'film', state: 'failed', tries: 3, error: 'No room' }); edit('jobs', job, { state: 'failed', step: 'film', error: 'No room', ended: new Date().toISOString() }); return job; };
+  const soon = () => new Promise((r) => { setTimeout(r, 20); });
+  // They had said yes to it, wanted it better, and that didn't work.
+  await keep();
+  await soon();
+  const job = failed();
+  assert.deepEqual([(await now()).job.state, (await now()).at.state], ['failed', 'kept'], 'the yes was for the one from before');
+  await soon();
+  await keep();
+  assert.equal((await now()).job.state, 'done', 'now they have looked at it once more, and it is right as it is');
+  // Another one was never made here, and then they had it made on its page.
+  await change(0.4);
+  const next = failed();
+  assert.equal((await now()).job.state, 'failed');
+  const file = make();
+  const { job: asked } = await now();
+  assert.deepEqual([asked.id, asked.state, asked.error, seenBy(asked)], [next, 'asking', null, file]);
+  assert.ok(job !== next && file !== files[1]);
+});
+
+test('A scene that they take out of the film takes its question with it', async () => {
+  const { id, first, second, now } = await film('Betsy alone');
+  const { waits } = inShort();
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: first }], knows: [first, second] });
+  assert.deepEqual([getProject(id).scenes.length, inShort().waits], [1, waits - 1]);
+  const { job, strip } = await now();
+  assert.equal(job.state, 'stopped');
+  assert.match(strip.says, /^You said yes to scene 1\./);
+});
+
+test('After an emergency stop nothing goes on by itself, and the first page still says how the scene stands', async () => {
+  const { second, make, now, change } = await film('Betsy stands still');
+  await change(0.4);
+  await now();
+  await stopEverything();
+  make();
+  const { job, strip, at } = await now();
+  assert.deepEqual([job.state, at.state, at.sent, strip.button, strip.to, strip.scene], ['paused', 'look', null, 'Go on with it', 'film', second]);
+  assert.match(strip.says, /^Scene 2, "Getting out", is made\. Look at it beside your originals/);
+});

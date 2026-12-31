@@ -238,6 +238,7 @@ export async function describeAutopilot() {
 export function inShort() {
   pageAsks();
   if (!canRemember() || !isThere()) return null;
+  answeredElsewhere(); // whoever changes or keeps a scene on its page reads right there that nobody asks about it any more
   const { on, emergency, working } = engine.describeEngine();
   const waits = one("SELECT count(*) AS n FROM jobs WHERE state = 'asking'").n + one("SELECT count(*) AS n FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ?", new Date(Date.now() - 14 * DAY).toISOString()).n;
   return { on: on && settings().mode !== 'manual', emergency: !!emergency, working: working ? one('SELECT title FROM jobs WHERE id = ?', working.id)?.title ?? null : null, waits };
