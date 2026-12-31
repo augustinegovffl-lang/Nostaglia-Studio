@@ -481,6 +481,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .play-sign { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 99px; background: rgb(0 0 0 / 0.6); }
 .play-sign::before { content: ''; position: absolute; inset: 0; margin: auto; width: 24px; height: 28px; background: #fff; clip-path: polygon(12% 0, 100% 50%, 12% 100%); }
 .player.playing .play-sign { opacity: 0; }
+:is(.side-result, .film-seen) > button.play-sign { margin: auto auto 52px; } /* low in the picture, just above the browser's own bar: in its middle it lies on the face that the question is about */
 .player.waiting video { opacity: 0; }
 /* The picture that a scene begins with, to draw over what is wrong in it. */
 .pad { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
