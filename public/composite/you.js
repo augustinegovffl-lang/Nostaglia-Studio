@@ -1039,10 +1039,11 @@ const steady = ([x, y, z], [ex, ey, ez], turn, close) => {
 // How far the head goes to the side for something that is this far around: all the way up to 80 degrees, and for what is right behind not at all.
 const beforeOne = (by) => { const most = 80 * RAD; return by < most ? by : most * (1 - gently((by - most) / (Math.PI - most))); };
 // Which recordings belong to dealing with a thing. Only what fits its name, because a wrong sound is worse than none.
+const named = (thing, asset) => { const words = [thing?.name, asset?.name, asset?.from?.name, asset?.from?.about].filter(Boolean).join(' '); return (list) => new RegExp(`\\b(${list})`, 'i').test(words); };
+export const isCan = (thing, asset) => named(thing, asset)('can\\b|canister|jerry|bucket|gas|fuel|petrol|watering');
 function soundsWith(thing, asset, what, t, until) {
-  const words = [thing?.name, asset?.name, asset?.from?.name, asset?.from?.about].filter(Boolean).join(' ');
-  const is = (list) => new RegExp(`\\b(${list})`, 'i').test(words);
-  const can = is('can\\b|canister|jerry|bucket|gas|fuel|petrol|watering');
+  const is = named(thing, asset);
+  const can = isCan(thing, asset);
   const list = can ? { take: [['can-handle', 0, 0.36], ['slosh-1', 0.62, 0.36]], give: [['can-touch', -0.05, 0.3], ['slosh-2', 0.1, 0.25]], put: [['can-touch', -0.02, 0.3]] }
     : is('key') ? { take: [['keys', 0, 0.3]], give: [['keys', 0, 0.25]], put: [['keys', 0, 0.25]] }
       : is('letter|paper|map\\b|photo|book|note|card') ? { take: [['paper', 0, 0.35]], give: [['paper', 0, 0.3]], put: [['paper', 0, 0.3]] }
