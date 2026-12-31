@@ -1358,7 +1358,16 @@ function showChecked() {
   checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${whatIsOdd(project.review)}`.trim();
 }
 // What the app may only go on with after somebody has seen it beside their own pictures.
-const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
+const asks = asksPanel($('#asks'), {
+  project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh(),
+  // Before some scenes of a film the Autopilot waits for the yes to their first picture. It goes on by itself then, so its window shows how far it is, and asks there
+  // whether the scene is right, as with every other scene.
+  goesOn: async () => {
+    if (!project?.direction || project.asks?.length) return;
+    const { jobs = [] } = await api('/api/autopilot');
+    if (jobs.some((j) => j.project === project?.id && j.kind === 'scene' && ['waiting', 'working'].includes(j.state))) openPilot();
+  },
+});
 // Cinematic Gaming Nostalgia shows the same in its own panel, and a scene of own files is never painted.
 const gets = getsPanel($('#gets-card'), $('#gets'), {
   project: () => project, api, base,

@@ -129,6 +129,18 @@ test('What somebody writes instead stays in sight in the scene itself, and there
   assert.match(await asked(job.id), /Last time you said: "The can is hard to see", and then "I look shorter at the beginning, for 0\.5 seconds"\. The app has found /);
   // The page that was open all the time asks about the new one, and doesn't go on with what they had wanted.
   await page.run(async () => { await until(() => document.querySelector('.composer-makes p').textContent.startsWith('Scene 1, "The opening", is made.'), 'the page of that scene never heard of it'); });
+  // Whoever looks at another scene meanwhile gets to that question with one press.
+  const other = await page.run(async () => {
+    document.querySelector('#pilot').close();
+    [...document.querySelectorAll('.composer .strip .tile, .strip .tile')][1].click();
+    const box = document.querySelector('.composer-makes');
+    await until(() => !box.innerText.includes('is made.'), 'the page of the other scene');
+    const says = [box.querySelector('p').textContent, [...box.querySelectorAll('button.primary')].map((b) => b.textContent)];
+    await press('Look at scene 1', { inside: '.composer-makes' });
+    await until(() => document.querySelector('#pilot').open && document.querySelector('#pilot .side-left > h2'), 'the question');
+    return [...says, document.querySelector('#pilot .side-left > h2').textContent, wrong];
+  });
+  assert.deepEqual(other, ['Scene 1 comes first, because this one goes on from there.', ['Look at scene 1'], 'Is scene 1 right? "The opening"', []]);
 
   await ok('PUT', `/api/autopilot/jobs/${job.id}`, { what: 'stop' });
   await quiet();

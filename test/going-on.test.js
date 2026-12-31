@@ -212,26 +212,33 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.equal(wrong.inSight, true, 'and all of it is in sight');
 });
 
-test('Beside another app the button for the yes to a first picture is in sight, however much stands above it', { skip: noBrowser || noPage }, async (t) => {
-  const { id } = await ok('POST', '/api/composites', { title: 'Beside each other', uses: [{ profile: (await add('betsy')).betsy }] });
+test('Beside another app the button for the yes to a first picture is in sight, however much stands above it, and then the film goes on where it is made', { skip: noBrowser || noPage }, async (t) => {
+  const who = await add('betsy', 'can');
+  const { id } = await ok('POST', '/api/composites', { title: 'Beside each other', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
   const page = await openPage(`${base}/`);
   t.after(() => page.close());
   await page.size(746, 800);
-  const [short, long] = await page.run(async (film) => {
-    // The app asks about the first picture of its second scene, and shows it beside four originals. rows: how much was measured in it.
-    let rows = 1;
+  const [short, long, after] = await page.run(async (film) => {
+    // The app asks about the first picture of its second scene, and shows it beside four originals. rows: how much was measured in it. waits: whether the Autopilot waits for that yes.
+    let [rows, waits, asked] = [1, false, true];
+    const said = [];
     const real = globalThis.fetch;
     const drawn = (w, h) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="teal"/></svg>`)}`;
     const originals = [['Sam', 'composited'], ['Old cart', 'composited'], ['Red can', 'composited'], ['Evening hill', 'generated']].map(([name, made]) => ({ name, made, url: drawn(300, 200) }));
     globalThis.fetch = async (url, ...more) => {
+      const json = (body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      if (/approval\/look-2$/.test(url)) { said.push(JSON.parse(more[0].body).answer); asked = false; return json(await (await real(`/api/projects/${film}`)).json()); }
       const answer = await real(url, ...more);
-      if (!new RegExp(`/api/projects/${film}$`).test(url)) return answer;
+      if (/\/api\/autopilot$/.test(url) && waits) return json({ ...await answer.json(), jobs: [{ id: 'j1', kind: 'scene', project: film, state: 'waiting', title: 'Scene 2 of a film', steps: [] }] });
+      if (!asked || !new RegExp(`/api/projects/${film}$`).test(url)) return answer;
       const measured = Array.from({ length: rows }, () => ({ state: 'same', text: 'Sam in Old cart looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them darker and redder.' }));
       const ask = { id: 'look-2', about: 'look', scene: 's2', moment: true, name: 'The can', made: 'composited', originals, says: 'Your files stand in it as they are. What was newly made is marked.', result: { url: drawn(360, 640), more: [{ at: 4, shows: ['Red can'], url: drawn(360, 640) }] }, measured, choices: ['yes', 'no', 'change'], pieces: [{ name: 'Sam', made: 'composited', says: 'It stands there.', originals: [] }] };
-      return new Response(JSON.stringify({ ...await answer.json(), asks: [ask] }), { headers: { 'content-type': 'application/json' } });
+      return json({ ...await answer.json(), asks: [ask] });
     };
     const seen = [];
+    const after = [];
     for (rows of [1, 7]) {
+      asked = true;
       document.querySelector('#new').click();
       await until(() => !document.querySelector('#new-form').hidden, 'the first page');
       (await until(() => [...document.querySelectorAll('#project-list button')].find((b) => b.textContent.includes('Beside each other')), 'the film in the list')).click();
@@ -241,11 +248,18 @@ test('Beside another app the button for the yes to a first picture is in sight, 
       const [b, title, picture] = [yes, document.querySelector('#asks h2'), document.querySelector('#asks .side-result > img')].map((x) => x.getBoundingClientRect());
       const over = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       seen.push([title, picture, b].map((r) => r.top >= 0 && r.bottom <= innerHeight).concat(yes.contains(over), title.right <= picture.left, document.querySelector('#asks .side-left').scrollHeight > innerHeight));
+      // After that yes the Autopilot goes on with the scene, if it was the one that waited, and its window shows how far it is.
+      waits = rows > 1;
+      yes.click();
+      await until(() => document.querySelector('#asks').hidden && (!waits || document.querySelector('#pilot').open), 'what comes after the yes');
+      await new Promise((r) => { setTimeout(r, 300); });
+      after.push(document.querySelector('#pilot').open);
     }
-    return seen;
+    return [...seen, [after, said]];
   }, id);
   assert.deepEqual(short, [true, true, true, true, true, false], 'the question, the picture and the yes, without scrolling');
   assert.deepEqual(long, [true, true, true, true, true, true], 'the same when there is more to read than fits into the window');
+  assert.deepEqual(after, [[false, true], ['yes', 'yes']], 'whoever made it on the page of the film stays there');
 });
 
 test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
