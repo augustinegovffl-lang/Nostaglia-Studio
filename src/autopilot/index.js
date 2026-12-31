@@ -26,11 +26,12 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, nextJobOf, onlyJoins, QUIET, saidYes, soFar, theFilm } from './directed.js';
+import { answeredElsewhere, comesNext, describeFilm, filmForPage, isSettled, isWhole, nextJobOf, onlyJoins, QUIET, saidYes, soFar, theFilm } from './directed.js';
 import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
+import { voiceBack } from './lines.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
 import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
@@ -75,6 +76,7 @@ function whyItRests(film) {
 // The app has to open, whatever is wrong with the memory of the Autopilot.
 export function begin() {
   try {
+    for (const { id } of store.listProjects()) anyway('Whether a film has lost its voice', () => { const project = store.getProject(id); if (voiceBack(project)) store.saveProject(project); });
     engine.begin();
     if (canRemember() && isThere()) notDone();
   } catch (err) {
@@ -194,7 +196,8 @@ function needs(jobs) {
     if (!project) continue;
     const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
     if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
-    else if (['video', 'filmed', 'joined'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: `${j.kind === 'joined' ? 'All its scenes are joined now. ' : ''}Is it any good? What you say counts for the next one.` });
+    // A film in which something is another one since then isn't finished any more, and its next step comes first.
+    else if (['video', 'filmed', 'joined'].includes(j.kind) && (j.kind !== 'joined' || anyway('Whether a film is finished', () => isWhole(project), true)) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: `${j.kind === 'joined' ? 'All its scenes are joined now. ' : ''}Is it any good? What you say counts for the next one.` });
   }
   return needed;
 }
@@ -238,6 +241,7 @@ export async function describeAutopilot() {
 export function inShort() {
   pageAsks();
   if (!canRemember() || !isThere()) return null;
+  answeredElsewhere(); // whoever changes or keeps a scene on its page reads right there that nobody asks about it any more
   const { on, emergency, working } = engine.describeEngine();
   const waits = one("SELECT count(*) AS n FROM jobs WHERE state = 'asking'").n + one("SELECT count(*) AS n FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ?", new Date(Date.now() - 14 * DAY).toISOString()).n;
   return { on: on && settings().mode !== 'manual', emergency: !!emergency, working: working ? one('SELECT title FROM jobs WHERE id = ?', working.id)?.title ?? null : null, waits };

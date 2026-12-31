@@ -71,7 +71,7 @@ import { allWords, numbersOf, toldNumbers, TRAITS } from './src/approval/profile
 import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
 import { askingOf, wishOf } from './src/autopilot/directed.js';
-import { linesOf } from './src/autopilot/lines.js';
+import { linesOf, takeSettings } from './src/autopilot/lines.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
 import { motionRoute } from './src/motion-routes.js';
@@ -620,7 +620,7 @@ async function handle(req, res) {
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
-          if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          if (body.options !== undefined) takeSettings(project, body.options);
           withSetup(project.options, project.setup);
           if (isScenes(project.options)) for (const scene of project.scenes) useBase(project, scene);
           withEpisode(project);

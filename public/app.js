@@ -109,7 +109,7 @@ async function openProject(id) {
   const found = await api(`/api/projects/${id}`);
   if (mine !== openings) return false;
   const other = project?.id !== id;
-  project = found;
+  hears(found);
   location.hash = id;
   openList(false);
   render();
@@ -830,14 +830,15 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options, cast, lines, setup, direction } = project;
-  const sent = scenes.map(changesOf);
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: sent, part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction && newLines() } });
+  const { id, scenes, direction } = project;
+  const [sent, whole] = [scenes.map(changesOf), newWhole()];
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { ...whole, scenes: sent, part: true, knows: [...known.keys()], options: newOptions(), words: direction && newLines() } });
   // As it was sent, because the scene on the page may be another one before the answer comes.
   const own = sent.map((s) => [s.id, WORKED_OUT.filter((k) => s[k] !== undefined).map((k) => [k, JSON.stringify(s[k])])]);
+  const wholeSent = Object.fromEntries(Object.entries(whole).map(([k, v]) => [k, JSON.stringify(v)]));
   try {
     const saved = await saving;
-    if (project?.id === id) { for (const [scene, parts] of own) Object.assign(known.get(scene) ?? {}, Object.fromEntries(parts)); take(saved); }
+    if (project?.id === id) { for (const [scene, parts] of own) Object.assign(known.get(scene) ?? {}, Object.fromEntries(parts)); Object.assign(wholeKnown, wholeSent); take(saved); }
     $('#save-state').textContent = 'Saved';
   } catch (err) {
     saveTimer ??= setTimeout(() => {}, 0); // still unsaved, so the next save tries again
@@ -854,6 +855,8 @@ let known = new Map(); // scene id -> what the app has for it, each part as text
 // more here meanwhile.
 const WORKED_OUT = ['composite', 'durationSec', 'sayAt'];
 let stale = false; // the cards show something from before
+// The whole video as the app has it. Whatever differs from it from now on was changed on this page, also when the page is drawn anew before it is saved.
+const hears = (all) => { project = all; project.cast ??= {}; know(all.scenes); knowLines(all.direction?.words); knowOptions(all.options); for (const k of WHOLE) wholeKnown[k] = JSON.stringify(all[k]); };
 const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
 const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
 const partsOf = (...all) => new Set(all.flatMap(Object.keys));
@@ -867,6 +870,28 @@ function takeDirection(saved) {
   project.direction = { ...saved, ...(Object.keys(words).length && { words }) };
   knowLines(saved.words);
 }
+// And for the settings of the whole video, such as who speaks in it: the window of the Autopilot, the AI Lab and the work itself change them too. As long as the page sent
+// all of them, a page that was open while a voice said the lines of a film took that voice out again with the next change on it, and the film came out without a word.
+let optionsKnown = {};
+const inWords = (v) => String(v ?? ''); // what comes out of a field is always text
+const knowOptions = (options) => { optionsKnown = { ...options }; };
+const newOptions = () => Object.fromEntries(Object.entries(project.options).filter(([key, v]) => inWords(v) !== inWords(optionsKnown[key])));
+function takeOptions(saved) {
+  const mine = newOptions();
+  const fresh = [...partsOf(project.options, saved)].filter((key) => !Object.hasOwn(mine, key) && inWords(saved[key]) !== inWords(project.options[key]));
+  for (const key of fresh) if (saved[key] === undefined) delete project.options[key]; else project.options[key] = saved[key]; // the cards hold on to this one
+  knowOptions(saved);
+  if (fresh.length) showOptions();
+}
+function showOptions() {
+  for (const key of ['people', 'look', 'light', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
+  $('#year').value = project.options.year ?? '';
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
+}
+// These are sent in one piece each, and only when they were changed here: another window may have changed them since this page was opened.
+const WHOLE = ['title', 'cast', 'lines', 'setup'];
+const wholeKnown = {};
+const newWhole = () => Object.fromEntries(WHOLE.filter((k) => JSON.stringify(project[k]) !== wholeKnown[k]).map((k) => [k, project[k]]));
 function changesOf(scene) {
   const old = known.get(scene.id);
   if (!old) return scene;
@@ -899,8 +924,9 @@ function take(saved) {
   if (!project || (saved.id && saved.id !== project.id)) return; // somebody has gone to another page before the answer came
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier });
-  if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
+  if (!project.lines && saved.lines) { project.lines = saved.lines; wholeKnown.lines = JSON.stringify(saved.lines); renderLines(); }
   if (saved.direction) takeDirection(saved.direction);
+  if (saved.options) takeOptions(saved.options);
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
@@ -922,12 +948,9 @@ function render() {
     document.body.dataset.setup = settings ? 'yes' : 'no';
     return showForm();
   }
-  know(project.scenes);
-  knowLines(project.direction?.words);
   stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
-  project.cast ??= {};
   showKind(project.options.kind, project.options.look);
   const filmed = projectIsFilm();
   // A story that was only written for the film look has nothing to show in the others.
@@ -944,9 +967,7 @@ function render() {
   $('#voice-title').textContent = isComposite() ? 'Voice, music and captions' : isScenes() ? 'Music and clip quality' : filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
   renderLines();
   $('#people-title').textContent = project.options.kind === 'nostalgia' ? 'Your cartoon hero, the same in every scene' : 'What stays the same in every shot';
-  for (const key of ['people', 'look', 'light', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
-  $('#year').value = project.options.year ?? '';
-  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
+  showOptions();
   references.clear();
   shownFilm = null;
   folded = null;
@@ -1427,7 +1448,7 @@ $('#shelf').addEventListener('close', safely(async () => {
   await flushSave();
   takeAll(await api(base()));
 }));
-const takeAll = (saved) => { if (project?.id !== saved.id) return; project = saved; know(project.scenes); knowLines(project.direction?.words); composer.render(); refresh(); };
+const takeAll = (saved) => { if (project?.id !== saved.id) return; hears(saved); showOptions(); composer.render(); refresh(); };
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll, toBright: () => toBright(),
@@ -2068,7 +2089,7 @@ const poll = setInterval(async () => {
         const same = fresh.round === project.round && fresh.scenes.map((s) => s.id).join() === project.scenes.map((s) => s.id).join();
         if (same || saveTimer || saving) take(fresh);
         else { // the shots were just written
-          project = fresh;
+          hears(fresh);
           render();
           await loadProjects();
         }

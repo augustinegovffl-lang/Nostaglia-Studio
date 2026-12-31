@@ -282,6 +282,19 @@ test('In the finished film the glance is looked for when it should come, and at 
   assert.match(told(seen(() => 0.95, 'alike')), /^fine: Pip in the Rover .* Fuel can is a 3D file: the app draws it anew in every picture and can't compare it\.$/);
 });
 
+test('Words that are written and that nobody says in the finished film are told, unless somebody has left them out', () => {
+  const project = film();
+  const lines = (more) => {
+    const scenes = project.scenes.map((s, i) => ({ id: s.id, n: i + 1, from: i * 10, to: i * 10 + 10, line: s.narration }));
+    return rulesOf(project, { findings: {}, evidence: { seen: { seconds: 30, dark: null }, scenes, words: null, moments: null, ...more } }).lines;
+  };
+  assert.match(told(lines({ speaks: true, spoken: [[2, 3], [12, 13]] })), /^fine: 2 scenes have words/);
+  assert.deepEqual(lines({ speaks: true, spoken: [[2, 3]] }).items.map(({ text, n, at }) => [text, n, at]), [['Nobody says "Look here." in the finished film.', 2, 10]]);
+  assert.deepEqual([lines({ speaks: false }), lines({ speaks: true, spoken: [] })].map((l) => l.items.map((i) => i.n)), [[1, 2], [1, 2]]);
+  assert.equal(lines({ speaks: false, leftOut: true }).state, 'fine');
+  assert.equal(lines({ speaks: true }).state, 'fine', 'a film from before the app wrote down when somebody speaks');
+});
+
 test('The report says scene by scene what was measured, and nothing of a clip that is not the one in the film any more', () => {
   const project = film();
   const [one, two, three] = project.scenes;
