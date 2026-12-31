@@ -48,8 +48,11 @@ export function looksFor(looks, { view, curl }) {
   }).sort((p, q) => p.far - q.far).slice(0, 4);
   // Between two that are far apart, as an open hand and a fist, one goes over into the other more slowly than between two that are alike.
   const [p, q = 0, r = 0, rest = 0] = all.map((o) => (o.far + 0.03) ** -1.5);
-  const sum = p + q + r - 3 * rest;
-  return [p, q, r].map((x, k) => ({ i: (all[k] ?? all[0]).i, much: k && !all[k] ? 0 : sum > 1e-9 * p ? (x - rest) / sum : 1 / 3 }));
+  // Where the fourth is about as near as the first, the least movement would change which three it wears. There all three count about the same.
+  const alike = Math.min(1, Math.max(0, (rest / p - 0.45) / 0.55));
+  const least = rest - 0.25 * p * alike * alike * (3 - 2 * alike);
+  const sum = p + q + r - 3 * least;
+  return [p, q, r].map((x, k) => ({ i: (all[k] ?? all[0]).i, much: k && !all[k] ? 0 : (x - least) / sum }));
 }
 
 const ONE = ['A', 'B', 'C'];
