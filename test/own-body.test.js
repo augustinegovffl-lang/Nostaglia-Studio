@@ -241,9 +241,9 @@ test('on the way to somebody both empty hands swing into the lower corners in tu
   const { toPictureFrom } = await import('../public/composite/moves.js');
   const { eyesOf, youOf } = await import('../public/composite/you.js');
   const kit = { pip: { id: 'pip', name: 'Pip', kind: 'picture', original: [{ file: 'pip.png' }], width: 400, height: 800 }, hill: { id: 'hill', name: 'A hill', kind: 'picture', original: [{ file: 'hill.png' }], width: 360, height: 640 } };
-  // Somebody straight ahead, a little to the left, and on a hill to the right. And the last one once more with the eyes on the face all the way.
-  const all = [[{ side: 0, far: 9.4 }, 'hands'], [{ side: -0.7, far: 9.4 }, 'hands'], [{ side: 0.6, far: 10, above: 0.8 }, 'hands'], [{ side: 0.6, far: 10, above: 0.8 }, undefined]].map(([at, sees]) => {
-    const plan = planOf({ id: 'over-to-pip', kit }, cleanScene({ ...blankScene(), background: { asset: 'hill' }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 6, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'pip', name: 'Pip', tall: 1.75, keys: [{ t: 0, ...at }] }], you: { wait: 0.1, does: [{ id: 'a1', what: 'walk', to: 't1', near: 5.8, pace: 1, glance: false, sees }] } }));
+  // Somebody straight ahead, a little to the left, and on a hill to the right. The first one once more for whoever walks slowly, and the last one with the eyes on the face all the way.
+  const all = [[{ side: 0, far: 9.4 }, 'hands'], [{ side: -0.7, far: 9.4 }, 'hands'], [{ side: 0.6, far: 10, above: 0.8 }, 'hands'], [{ side: 0, far: 9.4 }, 'hands', 0.75], [{ side: 0.6, far: 10, above: 0.8 }, undefined]].map(([at, sees, pace = 1]) => {
+    const plan = planOf({ id: 'over-to-pip', kit }, cleanScene({ ...blankScene(), background: { asset: 'hill' }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 6, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'pip', name: 'Pip', tall: 1.75, keys: [{ t: 0, ...at }] }], you: { wait: 0.1, does: [{ id: 'a1', what: 'walk', to: 't1', near: 5.8, pace, glance: false, sees }] } }));
     const [walk] = plan.you.does;
     const { you, body } = youOf(plan);
     const times = Array.from({ length: Math.floor((walk.to - walk.from) * 12) }, (_, i) => walk.from + i / 12);
