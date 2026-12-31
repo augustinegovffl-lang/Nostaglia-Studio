@@ -925,8 +925,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
   if (!project || (saved.id && saved.id !== project.id)) return; // somebody has gone to another page before the answer came
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, linesWait, wish, asking, others, earlier } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, linesWait, wish, asking, others, earlier });
   if (!project.lines && saved.lines) { project.lines = saved.lines; wholeKnown.lines = JSON.stringify(saved.lines); renderLines(); }
   if (saved.direction) takeDirection(saved.direction);
   if (saved.options) takeOptions(saved.options);
@@ -1330,7 +1330,7 @@ function renderFilm(video, full, next = null) {
       filmStop || before ? null : el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
-      ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
+      ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), ...(before ? [] : [checked = el('span', { class: 'hint' })])])] : []),
       ...(small || earlier ? [] : [wholeCheck(video, () => { film.pause(); openReport(); })]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
@@ -1411,7 +1411,7 @@ function showCard(id) {
   card?.scrollIntoView({ block: 'center' });
 }
 $('#check-pictures').addEventListener('click', () => review.open());
-// What somebody said about the scenes so far, right at the finished video.
+// What somebody said about the scenes so far, right at the finished video. Not beside one from before a change: the scenes are other ones by now.
 let checked = null;
 function showChecked() {
   const { counts, approved } = project.review ?? {};

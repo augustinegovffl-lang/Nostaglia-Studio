@@ -70,7 +70,8 @@ test('Wherever the film stands, there is one sentence and one button for it, and
   assert.match(all['the short test is made'][0].says, /^The short test/);
   assert.deepEqual(['it is tried again later', 'joining them waits'].map((when) => all[when][0].says), [`Scene 2, "Getting out" waits. ${LATER}`, `Every scene has your yes. Joining them waits. ${LATER}`]);
   assert.match(all['the larger test is made'][0].says, /^The movement test/);
-  assert.equal(at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z' }), null, 'an old film doesn\'t stand there for ever');
+  const old = (more) => at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z', ...more })?.button;
+  assert.deepEqual([old(), old({ newest: () => true })], [undefined, 'Watch it'], 'an old film stands there until they begin something else');
 });
 
 test('Whoever opens the app finds their film there, and its button is the only bright one', { skip: noBrowser || noPage }, async (t) => {

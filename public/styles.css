@@ -539,6 +539,7 @@ dialog#inspection { width: min(980px, 94vw); }
 dialog#lab[open] { display: block; padding: 1.1rem; }
 #pilot h3, #lab h3, .inspection h3 { margin: 0 0 0.4rem; font-size: 1rem; }
 #pilot h4, #lab h4, .inspection h4 { margin: 0.6rem 0 0.2rem; font-size: 0.92rem; }
+.inspection .found p .text { margin-right: 0.7rem; white-space: nowrap; }
 :is(#pilot, #lab, #inspection) .badge.open { background: var(--blank); color: var(--muted); }
 :is(#pilot, #lab, #inspection) .badge.wrong { background: var(--bad-back); color: var(--bad); }
 :is(#pilot, #lab, #inspection, .filmed-by) .chip[aria-pressed='true'], .chip.yes { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

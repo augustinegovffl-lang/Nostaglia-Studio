@@ -98,6 +98,21 @@ test('Every take of a line stays, and with one press it is the one in the film, 
   await again('');
   assert.deepEqual([line().takes.map((x) => x.now), eleven.asked.length], [[false, false, true], 3]);
   assert.equal((await call('POST', AT, { of: id, scene: walk, take: 'nothing.wav' })).status, 404);
+
+  // Whoever has closed that window finds the same on the page of the film. Nothing is joined before they have said whether they like their lines, and nobody is told that it is.
+  await page.go(`${base}/#${id}`);
+  const beside = await page.run(async () => {
+    const makes = await until(() => { const box = document.querySelector('.composer-makes'); return box?.checkVisibility() && box.querySelector('.primary') && box; }, 'What comes next');
+    const said = [makes.innerText.replace(/\s+/g, ' ').trim(), [...makes.querySelectorAll('.primary')].map((b) => b.textContent)];
+    await press('Listen to them', { inside: '.composer-makes' });
+    await until(() => document.querySelector('#pilot').open && document.querySelector('#pilot .said-lines li'), 'The lines');
+    return said;
+  });
+  assert.deepEqual(beside, ['Your words have a voice now. Listen to them, and say whether they sound right. After that the film goes on. Listen to them', ['Listen to them']]);
+  const jobs = () => all('SELECT id FROM jobs').length;
+  const before = jobs();
+  await ok('POST', AT, { of: id });
+  assert.equal(jobs(), before);
 });
 
 test('A longer take makes its scene another one, and with a shorter one the scene and its yes are back', async () => {
