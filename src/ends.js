@@ -10,22 +10,22 @@ export const lateBy = (name, ms) => `${name} was not done after ${inWords(ms)}, 
 
 // Ends a program that is not done in this time, and notes in child.late that it did. SIGKILL, because an FFmpeg that hangs does not hear the
 // friendly signal: on 29 December 2026 two of about six thousand ran on at the end of a file, each on one whole core.
-// When the Mac slept meanwhile, it gets its time once more.
+// When the Mac slept meanwhile, it gets its time once more, see after().
 export function atMost(child, ms) {
   taking.getStore()?.(child);
+  const inTime = after(ms, () => { child.late = true; child.kill('SIGKILL'); });
+  child.once('close', inTime).once('error', inTime);
+  return child;
+}
+// Does this after so many ms, unless the function that it gives back is called before.
+export function after(ms, late) {
   let timer;
   const wait = () => {
     const began = Date.now();
-    timer = setTimeout(() => {
-      if (Date.now() - began > ms + 20000) return wait();
-      child.late = true;
-      return child.kill('SIGKILL');
-    }, ms);
+    timer = setTimeout(() => (Date.now() - began > ms + 20000 ? wait() : late()), ms);
   };
   wait();
-  const over = () => clearTimeout(timer);
-  child.once('close', over).once('error', over);
-  return child;
+  return () => clearTimeout(timer);
 }
 
 // Every program that this work starts, however deep inside, is handed to take(child), so that a stop can end them all.
