@@ -48,6 +48,11 @@ for (const deg of OPEN) {
   lights.push(two);
   airs.push(await lightOn({ tree, pos: airPos, nor: airNor, index, albedo, before: two, many: Number(many) })); note('in the air');
 }
+// The arm of the side mirror begins behind its glass, and a round stump of it stuck out in front. The glass is a part of a ball: nothing of the arm is outside of it.
+{ const { middle, round } = all.find((p) => p.ball).ball; const arm = all.find((p) => p.name === 'arm');
+  const out_ = (v) => Math.hypot(...[0, 1, 2].map((k) => arm.pos[v * 3 + k] - middle[k])) > round - 0.0005;
+  const stump = arm.index.map((v, i) => { const t = i - (i % 3); return [0, 1, 2].some((k) => out_(arm.index[t + k])) ? 1 : 0; });
+  arm.index = arm.index.filter((v, i) => !stump[i]); note(`${stump.reduce((a, b) => a + b, 0) / 3} triangles of the arm that stuck out of the glass are left out`); }
 // ---------- One file ----------
 // Everything of one kind that moves together is one mesh.
 const kinds = new Map(); for (const p of all) { const key = p.name === 'mirror' ? 'mirror' : `${p.group}-${p.look}${p.mirrored ? '-seen' : ''}`; if (!kinds.has(key)) kinds.set(key, []); kinds.get(key).push(p); }

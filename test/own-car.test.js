@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
+import { noPage, openPage } from './in-page.js';
 
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
@@ -333,6 +334,91 @@ test('the file of the car fits its measures', () => {
   const head = JSON.parse(all.subarray(8, 8 + all.readUInt32LE(0)).toString());
   assert.deepEqual(head.CAR, JSON.parse(JSON.stringify(CAR)), 'after a change in measures.js it has to be made again, see scripts/car/make.mjs');
   assert.ok(head.meshes.length > 10 && head.meshes.some((m) => m.group === 'door') && head.meshes.some((m) => m.group === 'lever'));
+  // The glass of the side mirror is a part of a ball. Nothing of the black arm that holds it comes through: that was a round stump in the middle of the mirror.
+  const { ball } = head.meshes.find((m) => m.ball);
+  const begin = 8 + all.readUInt32LE(0);
+  const across = (p, way) => p.reduce((sum, v, k) => sum + (v - ball.at[k]) * way[k], 0);
+  const m = head.meshes.find((x) => x.parts.includes('arm'));
+  let before = 0;
+  for (let i = 0; i < m.many; i += 1) {
+    const at = m.wide === 2 ? all.readUInt16LE(begin + m.index + i * 2) : all.readUInt32LE(begin + m.index + i * 4);
+    const p = [0, 1, 2].map((k) => (all.readInt16LE(begin + m.pos + (at * 4 + k) * 2) / 32767) * head.WIDE);
+    const far = across(p, ball.normal);
+    if (far > 0 && far < 0.03 && Math.abs(across(p, ball.wide) / ball.half[0]) ** CAR.mirror.square + Math.abs(across(p, ball.high) / ball.half[1]) ** CAR.mirror.square < 0.7) before += 1;
+  }
+  assert.equal(before, 0);
+});
+
+test('in the side mirror a part of the car hides what is right behind it, also where its pieces are long', { skip: noPage }, async () => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const page = await openPage(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const all = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'composite', 'car', 'car.bin'));
+    const { ball } = JSON.parse(all.subarray(8, 8 + all.readUInt32LE(0)).toString()).meshes.find((m) => m.ball);
+    // Two walls along the car as it lies behind the mirror, six millimetres apart: the outer one in pieces of seven centimetres, the inner one in pieces of one.
+    const walls = [{ z: -0.05, x: [-0.06, 1.62], y: [-0.7, 0.07], piece: 0.07 }, { z: -0.044, x: [-0.16, 2.1], y: [-0.8, 0.2], piece: 0.01 }];
+    const { drawn, wide } = await page.run(async (its, two, eye, square) => {
+      const THREE = await import('three');
+      const { IN_MIRROR } = await import('/composite/car.js');
+      const V = (p) => new THREE.Vector3(...p);
+      const [W, H] = [420, 280];
+      const renderer = new THREE.WebGLRenderer({ antialias: false });
+      const target = new THREE.WebGLRenderTarget(W, H);
+      const camera = new THREE.PerspectiveCamera(12, W / H, 0.05, 600);
+      camera.position.set(...eye);
+      camera.lookAt(V(its.at));
+      const uniforms = { cBall: { value: new THREE.Vector4(...its.middle, its.round) }, cGlass: { value: V(its.at) }, cAhead: { value: V(its.normal) }, cAcross: { value: V(its.wide).divideScalar(its.half[0]) }, cUp: { value: V(its.high).divideScalar(its.half[1]) }, cSquare: { value: square } };
+      const scene = new THREE.Scene();
+      two.forEach(({ z, x, y, piece }, i) => {
+        const g = new THREE.PlaneGeometry(x[1] - x[0], y[1] - y[0], Math.round((x[1] - x[0]) / piece), Math.round((y[1] - y[0]) / piece)).translate((x[0] + x[1]) / 2, (y[0] + y[1]) / 2, z);
+        const colour = i ? '0., 1., 0.' : '1., 0., 0.';
+        scene.add(new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms, vertexShader: `${IN_MIRROR.vertex} void main() { vec3 transformed = position; vec4 mvPosition; ${IN_MIRROR.vertexMain} }`, fragmentShader: `${IN_MIRROR.fragment} void main() { ${IN_MIRROR.fragmentMain} gl_FragColor = vec4(${colour}, 1.); }` })));
+      });
+      // The glass itself, on which they are seen.
+      const glass = new THREE.PlaneGeometry(2, 2, 90, 60);
+      const at = glass.attributes.position;
+      for (let i = 0; i < at.count; i += 1) { const [y, w] = [at.getY(i) * its.half[1], at.getX(i) * its.half[0]]; const p = V(its.middle).addScaledVector(V(its.normal), Math.sqrt(its.round ** 2 - y * y - w * w)).addScaledVector(V(its.high), y).addScaledVector(V(its.wide), w); at.setXYZ(i, p.x, p.y, p.z); }
+      scene.add(new THREE.Mesh(glass, new THREE.MeshBasicMaterial({ color: 0x0000ff, side: THREE.DoubleSide })));
+      scene.traverse((o) => { o.frustumCulled = false; });
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      const seen = new Uint8Array(W * H * 4);
+      renderer.readRenderTargetPixels(target, 0, 0, W, H, seen);
+      // What a ray meets that goes from the eye to the glass, and is thrown back there. 0: nothing, 1 and 2: the walls.
+      const middle = V(its.middle);
+      const meets = (i, j) => {
+        const way = new THREE.Vector3(((i + 0.5) / W) * 2 - 1, ((j + 0.5) / H) * 2 - 1, 0.5).unproject(camera).sub(camera.position).normalize();
+        const to = camera.position.clone().sub(middle);
+        const b = to.dot(way); const d = b * b - to.lengthSq() + its.round ** 2;
+        if (d < 0) return -1;
+        const on = camera.position.clone().addScaledVector(way, -b - Math.sqrt(d));
+        const o = on.clone().sub(V(its.at));
+        const out = Math.abs(o.dot(V(its.wide)) / its.half[0]) ** square + Math.abs(o.dot(V(its.high)) / its.half[1]) ** square;
+        if (out > 0.8) return -1;
+        const n = on.clone().sub(middle).normalize();
+        const r = way.reflect(n);
+        for (const [k, { z, x, y }] of two.entries()) { const t = (z - on.z) / r.z; const [px, py] = [on.x + r.x * t, on.y + r.y * t]; if (t > 0 && px > x[0] && px < x[1] && py > y[0] && py < y[1]) return k + 1; }
+        return 0;
+      };
+      const count = {};
+      const map = []; for (let j = 0; j < H; j += 1) for (let i = 0; i < W; i += 1) map.push(meets(i, j));
+      // Beside an edge one point more or less doesn't count.
+      const inner = (i, j) => { const k = map[j * W + i]; for (let y = -2; y <= 2; y += 1) for (let x = -2; x <= 2; x += 1) if (map[(j + y) * W + i + x] !== k) return -1; return k; };
+      for (let j = 2; j < H - 2; j += 1) for (let i = 2; i < W - 2; i += 1) {
+        const k = inner(i, j);
+        if (k < 0) continue;
+        const [r, g, b] = seen.subarray((j * W + i) * 4, (j * W + i) * 4 + 3);
+        const is = r > 128 ? 1 : g > 128 ? 2 : b > 128 ? 0 : 9;
+        count[`${k}${is}`] = (count[`${k}${is}`] ?? 0) + 1;
+      }
+      return { drawn: count, wide: W };
+    }, ball, walls, CAR.eye, CAR.mirror.square);
+    assert.equal(wide, 420);
+    // The first figure is what the ray meets, the second one what has been drawn there.
+    for (const k of ['00', '11', '22']) assert.ok(drawn[k] > 400, `each of them is seen: ${JSON.stringify(drawn)}`);
+    assert.deepEqual(Object.keys(drawn).filter((k) => k[0] !== k[1]), [], JSON.stringify(drawn));
+  } finally { await page.close(); server.close(); server.closeAllConnections(); }
 });
 
 test('the window frames the place without changing it, and the open door shows it', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
