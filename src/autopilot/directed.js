@@ -156,7 +156,10 @@ const sceneOk = {
     const project = projectOf(me);
     const { n, rows } = scenesNow(project).find((s) => s.scene === me.job.wants.scene);
     const found = rows.filter((r) => r.state === 'found').length;
-    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'} Only you can say whether it is right.`;
+    const scene = sceneOf(me);
+    // Whoever has written something for it would wait for it, and think that it is missing.
+    const quiet = hasWords(scene) && !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : '';
+    return `Scene ${n} is made. ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${quiet} Only you can say whether it is right.`;
   },
 };
 const keep = {

@@ -36,7 +36,7 @@ import { bringBack, filesNow, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
-import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
+import { addVersion, chooseVersion, couldSpeakBetter, currentClip, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
 import { beginWithTheirs, blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
@@ -591,8 +591,8 @@ async function handle(req, res) {
               const was = before.get(s.id)?.composite;
               if (s.composite && was && looksOf(s.composite) !== looksOf(was)) s.composite = inTime(project, i); // another sound changes nothing that is seen
             }
-            // Words for a scene get their time in it. Of the scene that is open on the page that is known there already, and of the others only here.
-            for (const s of project.scenes) if (s.composite && before.has(s.id) && (s.narration ?? '') !== (before.get(s.id).narration ?? '')) giveTime(project, s);
+            // Words for a scene get their time in it before it is made. One that is finished stays as it is until a voice says them, because only then it is known how long they take.
+            for (const s of project.scenes) if (s.composite && before.has(s.id) && (s.narration ?? '') !== (before.get(s.id).narration ?? '') && !currentClip(project, s)) giveTime(project, s);
             // A scene that somebody kept and then changes by hand is open again.
             for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.

@@ -259,6 +259,7 @@ test('After a yes the next scene is put together with the words that were writte
   assert.ok(hasTime(getProject(film), second.composite, { words: second.narration, long: secondsToSay(second.narration) }), 'and those words have their time in it');
   job = await agreed(live().id);
   assert.deepEqual([job.title, job.step], ['Scene 2 of Wren waits again', 'scene-ok'], job.error ?? job.note);
+  assert.match((await pilot()).jobs.find((j) => j.id === job.id).asks.text, /^Scene 2 is made\. .* Your words can't be heard in it yet: they get their voice when every scene has your yes\. Only you can say whether it is right\.$/);
   assert.deepEqual(scenesNow(getProject(film)).map((s) => s.state), ['kept', 'look']);
   // Meanwhile somebody has put the one after it together on the page. Then it is that one, and there is no second one of the same kind.
   await ok('POST', `/api/projects/${film}/composite/scene`, { story: true });

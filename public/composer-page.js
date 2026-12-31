@@ -1236,8 +1236,8 @@ export function composerPage(box, hooks) {
     linesShown = now;
     lines.replaceChildren(el('details', { class: 'fold', open }, [
       el('summary', {}, [el('span', { textContent: 'What you say in your film' }), el('small', { textContent: inShort(written) })]),
-      el('p', { class: 'hint', textContent: 'Write your words here once, and every scene gets its own. You can also paste all of them into the first field, each on its own line. Where a field is empty, it stays quiet.' }),
-      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 600, value: lineOf(m), oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
+      el('p', { class: 'hint', textContent: 'Write your words here once, and every scene gets its own. You can also paste all of them into the first field, each on its own line. They get their voice when every scene has your yes.' }),
+      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 600, value: lineOf(m), placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
     ]));
   }
   const inShort = (n) => (n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'Nothing yet');
