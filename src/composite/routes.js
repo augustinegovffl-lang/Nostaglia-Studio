@@ -7,7 +7,7 @@
 //   GET  /api/projects/<id>/composite/sound?scene=<id>   what is heard in a scene as it is now: { url, place, seconds }
 import * as store from '../storage.js';
 import { needProfile } from '../library.js';
-import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
+import { bringAsset, bringVersionBack, createComposite, isComposite, needPlace, paintFront, usualAsset } from './film.js';
 import { cameraFor, followFilm } from './follow.js';
 import { createMeeting, someoneIn } from './meeting.js';
 import { putNext } from './next.js';
@@ -40,6 +40,7 @@ const CHANGES = {
     if (body.colour) scene.composite = cleanScene({ ...scene.composite, background: { colour: body.colour } });
     else {
       const { who, asset } = picked(body);
+      needPlace(who, asset);
       const kit = bringAsset(project, who.id, asset);
       // A place that was used in this video before keeps its light, its horizon, its sound and what stands in front.
       const same = project.scenes.find((s) => s !== scene && s.composite.background.asset === asset)?.composite;

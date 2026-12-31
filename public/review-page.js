@@ -163,6 +163,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
         button(`Fix ${counts.wrong === 1 ? 'it' : `these ${counts.wrong}`}${takes ? `, ${minutes(takes)}` : ''}`, () => startWork({ kind: 'fix' }), { class: all ? 'primary' : '' }),
       ];
     }
+    // A film that is made scene by scene, each with its own yes: what comes next stands on its page, right below this.
+    if (project().direction && film && film.key !== project().filmKey) return [el('p', { textContent: 'You changed something since, so this is the film from before. What comes next stands below.' })];
     const gone = missing();
     if (gone.length) {
       const first = counts.open || counts.again;

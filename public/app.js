@@ -1284,8 +1284,9 @@ function renderFilm(video, full, next = null) {
   $('#film').hidden = !video;
   // While a film in one take is being made, an earlier video is only kept at hand.
   const earlier = !!project.meeting?.on || (!!project.oneTake && !project.oneTake.finished);
-  // Of a film that follows a plan one scene is changed at a time, and it says yes or no to it. Until the scenes are joined again, this is still the film from before.
-  const [follows, before] = [!!project.direction, !!project.direction && !!video && !video.preview && video.key !== project.filmKey];
+  // Whoever changes a scene of a finished film still sees the one from before, until its scenes are joined again. Then what comes next is that scene, and not this
+  // film. Of a film that follows a plan one scene is changed at a time, and somebody says yes or no to it.
+  const [follows, before] = [!!project.direction, isComposite() && !!video && !video.preview && video.key !== project.filmKey];
   const now = video && JSON.stringify([video.url, project.verdict, voiceWaits(video), earlier, before]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
@@ -1316,17 +1317,17 @@ function renderFilm(video, full, next = null) {
   const all = [
     seen,
     el('div', {}, [
-      el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : before ? 'Your film from before the last change' : 'Your video is ready' }),
+      el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : before ? `Your ${follows ? 'film' : 'video'} from before the last change` : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
       ...(video.warnings || []).filter((w) => !(voiceWaits(video) && w.startsWith('A free voice'))).map((w) => el('p', { class: 'warn', textContent: w })),
       ...(voiceWaits(video) ? [
         el('p', { textContent: `A free voice speaks in this one. ${speakerOf(project.options.voice)} can speak now.` }),
         el('button', { class: 'primary', textContent: `Make it again with ${speakerOf(project.options.voice)}`, onclick: () => startWork({ kind: small ? 'preview' : 'video' }) }),
       ] : []),
-      before ? el('p', { textContent: 'You have changed something since then. The new film comes here as soon as its scenes are joined, and this one stays too.' }) : null,
+      before ? el('p', { textContent: follows ? 'You have changed something since then. The new film comes here as soon as its scenes are joined, and this one stays too.' : 'You have changed something since then. "Update my video" brings it up to date.' }) : null,
       video.voice?.credits ? aboutCredits(video.voice) : null,
       filmStop,
-      filmStop ? null : el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      filmStop || before ? null : el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),

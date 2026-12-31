@@ -602,7 +602,7 @@ export function composerPage(box, hooks) {
   const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, look: seeWith, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
-  const chooseFrom = (title, label, type, use) => hooks.shelf().open({ choice: { title, label, use: safely(use) }, type });
+  const chooseFrom = (title, label, type, use, more = {}) => hooks.shelf().open({ choice: { title, label, use: safely(use), ...more }, type });
   const addThing = () => chooseFrom('Who or what comes into the scene?', 'Put it in the scene', null, async ({ profile, asset }) => { chosen = await ask('things', { profile, asset }); draw(); });
   const chooseBackground = () => chooseFrom('Where does it happen?', 'Use this place', 'place', async ({ profile, asset }) => {
     const { view } = c();
@@ -617,7 +617,7 @@ export function composerPage(box, hooks) {
     grip = `${sceneId} place`;
     edit((s) => { if (found?.sure > 0.3 && JSON.stringify(view) === JSON.stringify(s.view)) s.view.horizon = found.at; Object.assign(s.light, lightIn(s.view)); }, 'place');
     fresh();
-  });
+  }, { not: (a) => (a.kind === 'model' ? 'This is a 3D figure. It can stand in a place, but a place needs a picture or a film.' : null) });
   const lightIn = (v) => Object.fromEntries(Object.entries(engine.guess(v)).filter(([k, x]) => k in c().light && x !== null));
   function takeOut() {
     const id = chosen;
