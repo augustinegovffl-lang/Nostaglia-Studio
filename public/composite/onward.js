@@ -4,8 +4,12 @@
 import { usedTo } from './dark.js';
 import { facingAt } from './moves.js';
 import { cleanScene, planOf } from './plan.js';
+import { turnsOf } from './steady.js';
 import { endsOf, isYou, whereOf } from './you.js';
 
+// Where the way began that the next scene goes on with, see leadsOn in stories.js, or undefined when this one ends it.
+export const spotOf = (e) => Object.fromEntries(['x', 'y', 'z', 'yaw', 'pitch'].map((k) => [k, Math.round(e[k] * 1000) / 1000]));
+const goesOnWith = (plan) => (plan.you.ground?.to && turnsOf(plan).length ? { from: spotOf(turnsOf(plan).at(-1).begins) } : undefined);
 // video: { id, kit }. from: the scene before, as it stands in the video. how: see planOf. Gives the next one, in which nothing happens yet.
 export function onwardFrom(video, from, how) {
   const c = structuredClone(from);
@@ -29,5 +33,5 @@ export function onwardFrom(video, from, how) {
   const pace = c.background.speed ?? 1;
   const begins = (c.background.from ?? 0) + c.seconds * pace;
   const left = film ? (film.seconds - begins) / pace : 0;
-  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: { ...ends.start, used: Math.round(usedTo(plan, plan.seconds) * 100) / 100 }, has: ends.has, car: ends.car } : undefined });
+  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: { ...ends.start, used: Math.round(usedTo(plan, plan.seconds) * 100) / 100 }, has: ends.has, car: ends.car, ground: goesOnWith(plan) } : undefined });
 }

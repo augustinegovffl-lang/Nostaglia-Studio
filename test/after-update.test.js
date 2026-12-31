@@ -87,8 +87,8 @@ test('A scene from an older version begins where the one before it ends, and has
   const p = copy();
   const [walk, can] = [named(p, 'Walking over'), named(p, 'The can')];
   const [long, right] = [walk.composite.seconds, startOf(can)];
-  // As an older version has saved them: they walk faster, in less time than the head needs now, and at the end it is a little elsewhere.
-  Object.assign(walk.composite.you.does.find((d) => d.what === 'walk'), { pace: 1.4 });
+  // As an older version has saved them: they walk faster and look down on the way, in less time than the head needs now, and at the end it is a little elsewhere.
+  Object.assign(walk.composite.you.does.find((d) => d.what === 'walk'), { pace: 1.4, glance: undefined });
   walk.composite.you.stay = -0.5;
   walk.composite.seconds = Math.ceil(planOf(p, walk.composite).you.seconds * 20) / 20;
   Object.assign(can.composite.you.start, { yaw: right.yaw - 0.4, pitch: right.pitch + 0.3, used: Math.max(0, (right.used ?? 0) - 0.1) || undefined, since: right.since - (long - walk.composite.seconds) });
@@ -121,7 +121,7 @@ test('When the scene before is there already, it is the end of that clip that co
   assert.equal(beginAgain(p, can), true);
   assert.deepEqual(startOf(can), ended());
 
-  // Clips of the version before this one didn't say it. This is what that version itself said about the end of this scene.
+  // Clips of the versions before 1a9dd5e didn't say it. This is what the last one of them, b240f30, says itself about the end of this scene.
   const old = copy();
   const [can4, fill] = [named(old, 'The can'), named(old, 'Filling it up')];
   clip(old, can4, { ended: undefined });
@@ -129,7 +129,7 @@ test('When the scene before is there already, it is the end of that clip that co
   fill.composite.you.start = { ...right, yaw: right.yaw + 0.3, used: 0.4 }; // whatever it was put together with
   assert.equal(beginAgain(old, fill), true);
   const { used, yaw, pitch, ...spot } = startOf(fill);
-  assert.deepEqual([spot, yaw, pitch], [{ side: 1.875, far: 4.682, turn: 55.87, since: 20.7 }, -78.907, -0.68]);
+  assert.deepEqual([spot, yaw, pitch], [{ side: 1.875, far: 4.682, turn: 55.87, since: 20 }, -78.919, -0.699]);
   assert.ok(Math.abs(used * BRIGHTER - 0.06 * 0.9) < 0.001, `${used}: the same number stood for less light then`);
   assert.equal(beginAgain(old, fill), false, 'and it is not worked out from itself once more');
 });

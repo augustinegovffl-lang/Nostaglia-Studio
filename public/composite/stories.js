@@ -5,9 +5,10 @@
 // page they can be changed like those of any other scene. Only numbers, no page and no server.
 import { usedTo } from './dark.js';
 import { RAD } from './moves.js';
-import { onwardFrom } from './onward.js';
+import { onwardFrom, spotOf } from './onward.js';
 import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
-import { endsOf, youOf } from './you.js';
+import { isShort, turnsOf } from './steady.js';
+import { endsOf, eyesOf, youOf } from './you.js';
 
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
 // A scene that needs something which isn't there gives none. Nobody dawdles in it: each of these scenes is over as soon as everything in it has happened, and
@@ -65,8 +66,8 @@ export function whatIsNext(project) {
   const at = story.findIndex((s, i) => i > last && s.does({ ...parts, near: 3 }));
   return at < 0 ? null : { name: story[at].name, n: project.scenes.length + 1, at };
 }
-// The same scene with everything in it: { title, composite }. It is as long as what happens in it.
-export function nextOfStory(project) {
+// The same scene with everything in it: { title, composite }. It is as long as what happens in it. alone: without a look at the scenes after it.
+export function nextOfStory(project, alone = false) {
   const next = whatIsNext(project);
   if (!next) return null;
   const { does, fade } = STORIES[project.direction.id][next.at];
@@ -77,7 +78,26 @@ export function nextOfStory(project) {
   composite.you.stay += turnsFor(planOf(project, composite));
   const { seconds, says } = planOf(project, composite).you;
   composite.seconds = Math.ceil(seconds * 20) / 20;
-  return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+  return { title: next.name, composite: alone ? cleanScene(composite) : leadsOn(project, cleanScene(composite)), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+}
+// The ground is shown the way it suits a whole calm way, see steady.js. When the scenes that come next go on with the one at the end of a scene, it has to know where
+// that leads: up to their first quick turn, as long as all of it is short enough. composite: the scene that comes after all of the project.
+function leadsOn(project, composite) {
+  const from = turnsOf(planOf(project, composite)).at(-1)?.begins;
+  let to;
+  for (let scenes = [...project.scenes, { composite }]; from;) {
+    const then = nextOfStory({ ...project, scenes }, true);
+    if (!then) break;
+    const plan = planOf(project, then.composite);
+    const [turn] = turnsOf(plan);
+    const there = eyesOf(plan, turn?.from ?? plan.seconds);
+    if (!isShort(from, there)) break;
+    to = there;
+    if (turn) break;
+    scenes = [...scenes, then];
+  }
+  const { ground, ...you } = composite.you;
+  return cleanScene({ ...composite, you: { ...you, ground: { from: ground?.from, to: to && spotOf(to) } } });
 }
 // The beginning of a film in one short scene, played exactly like its scenes, so that somebody sees how everything moves before any of them is made, see
 // src/motion-test.js. It begins with the opening picture: the viewer sits there for a moment, gets out, walks over, takes what stands in the grass, and looks back at
@@ -140,10 +160,13 @@ export function goOnAgain(project, i) {
     return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
   });
   const { does, wait, stay } = own.you;
-  return inTime(project, i, {
+  const again = cleanScene({
     ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
     things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
   });
+  // A scene after it that was made without knowing it begins with the ground as it is seen from there.
+  const next = project.scenes[i + 1]?.composite;
+  return inTime(project, i, next && !next.you?.ground?.from ? again : leadsOn({ ...project, scenes: project.scenes.slice(0, i) }, again));
 }
 // Where the scene after scene i begins, when that one is there already and goes on from it, or null: its start, see you.js.
 export function nextStart(project, i) {

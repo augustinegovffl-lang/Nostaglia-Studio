@@ -99,7 +99,10 @@ function cleanYou(y, seconds) {
   const runs = (number(y.until, 0, 3600, NaN) - (start?.since ?? 0)) / seconds;
   const until = runs >= 0.5 && runs <= 2 && Math.abs(runs - 1) * seconds > 0.02 ? y.until : undefined;
   const lands = ['yaw', 'pitch', 'used'].every((k) => Number.isFinite(y.lands?.[k])) ? { yaw: number(y.lands.yaw, -540, 540, 0), pitch: number(y.lands.pitch, -90, 90, 0), used: number(y.lands.used, 0, 1, 0) } : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, lands });
+  // From where to where the eyes are on a calm way that the scene before has begun, or the next one ends, see steady.js.
+  const spot = (p) => (['x', 'y', 'z', 'yaw', 'pitch'].every((k) => Number.isFinite(p?.[k])) ? { x: number(p.x, -80, 80, 0), y: number(p.y, -3, 3, 0), z: number(p.z, -80, 80, 0), yaw: number(p.yaw, -540, 540, 0), pitch: number(p.pitch, -90, 90, 0) } : undefined);
+  const ground = only({ from: spot(y.ground?.from), to: spot(y.ground?.to) });
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car, until, lands, ground: Object.keys(ground).length ? ground : undefined });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {

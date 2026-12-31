@@ -8,8 +8,8 @@ import { judgedAt, judgeOf, turnsOf } from '../public/composite/steady.js';
 import { eyesOf } from '../public/composite/you.js';
 
 const { dir, bring } = await ownLibrary(test);
-const { planOf } = await import('../public/composite/plan.js');
-const { shortOf } = await import('../public/composite/stories.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { goOnAgain, shortOf } = await import('../public/composite/stories.js');
 const { createMeeting } = await import('../src/composite/meeting.js');
 const { scenesOf } = await import('../src/mactest/first-person.js');
 const { getProject } = await import('../src/storage.js');
@@ -51,7 +51,8 @@ const spotOf = (plan, e) => [e.x, plan.view.eye + e.y, -e.z];
 
 test('only somebody who turns their head quickly gives the ground a chance to change', () => {
   assert.deepEqual(turnsOf(planFor('The opening')), []);
-  const [first, second, ...more] = turnsOf(planFor('The can'));
+  const [before, first, second, ...more] = turnsOf(planFor('The can'));
+  assert.ok(before.to < 0 && before.ends, 'the one with which they set out for whoever is met was in a scene before');
   assert.ok(first.from < 0.4 && first.to < 1.2 && first.ends, 'to the can');
   assert.ok(second.from > 4 && second.ends && !more.length, 'and back to whoever is met');
   // A camera that is no viewer never has one.
@@ -82,14 +83,41 @@ test('it goes over from one to the other without a jump, and only while the head
   }
 });
 
-test('at both ends of a scene the ground looks as it does for whoever stands there, so the next one goes on with the same picture', () => {
-  for (const s of scenes) {
-    const plan = planOf(project, s.composite);
-    for (const t of [0, plan.seconds]) {
-      const from = spotOf(plan, eyesOf(plan, t));
-      for (const p of seenAt(plan, t)) assert.ok(apart(judgeOf(judgedAt(plan, t), plan.view, p), from) < 0.02, `${s.title} at ${t}`);
-    }
+// So far apart are the spots from which two scenes judge the points of the ground that are in the picture where one goes over into the other.
+const between = (a, b) => Math.max(...seenAt(b, 0).map((p) => apart(judgeOf(judgedAt(a, a.seconds), a.view, p), judgeOf(judgedAt(b, 0), b.view, p))));
+test('a scene begins with the same ground with which the one before it ends, also in the middle of a way', () => {
+  const plans = scenes.map((s) => planOf(project, s.composite));
+  for (let i = 1; i < plans.length; i += 1) assert.ok(between(plans[i - 1], plans[i]) < 0.02, `${scenes[i].title}: ${between(plans[i - 1], plans[i])} m`);
+  // After the first look out of the car every scene ends in the middle of a way that goes on in the next one. Both of them know of it.
+  const known = scenes.map(({ composite: { you: { ground } } }) => [!!ground?.from, !!ground?.to]);
+  assert.deepEqual(known, [[false, false], [false, true], ...Array(scenes.length - 3).fill([true, true]), [true, false]]);
+  // The first scene begins as it looks for whoever sits there, and the last one ends as it looks for whoever stands there.
+  for (const [plan, t] of [[plans[0], 0], [plans.at(-1), plans.at(-1).seconds]]) {
+    const from = spotOf(plan, eyesOf(plan, t));
+    for (const p of seenAt(plan, t)) assert.ok(apart(judgeOf(judgedAt(plan, t), plan.view, p), from) < 0.02);
   }
+});
+
+test('a scene that was changed later goes on with the ground of the one before it again, and what does not fit any more does not count', () => {
+  const at = scenes.findIndex((s) => s.title === 'Walking over');
+  const film = { ...project, scenes: structuredClone(scenes) };
+  // They stop half a metre earlier.
+  film.scenes[at].composite.you.does.find((d) => d.what === 'walk').near += 0.5;
+  const plans = () => film.scenes.map((s) => planOf(film, s.composite));
+  film.scenes[at].composite = goOnAgain(film, at);
+  film.scenes[at + 1].composite = goOnAgain(film, at + 1);
+  assert.ok(between(plans()[at], plans()[at + 1]) < 0.02, `${between(plans()[at], plans()[at + 1])} m`);
+  assert.ok(between(plans()[at - 1], plans()[at]) < 0.55, 'the scene before it stays as it is, so there it is no farther than what was changed');
+  // A scene after it that knows nothing of the way before begins as it looks from there, so this one ends like that.
+  const { ground, ...you } = film.scenes[at + 1].composite.you;
+  film.scenes[at + 1].composite = cleanScene({ ...film.scenes[at + 1].composite, you });
+  film.scenes[at].composite = goOnAgain(film, at);
+  assert.ok(between(plans()[at], plans()[at + 1]) < 0.02);
+  // Where a way began or leads that is nowhere near this scene.
+  const own = structuredClone(scenes[at].composite);
+  own.you.ground = { from: { x: 40, y: 0, z: 40, yaw: 0, pitch: 0 }, to: { x: -40, y: 0, z: 0, yaw: 0, pitch: 0 } };
+  const alone = structuredClone(scenes[at].composite); delete alone.you.ground;
+  assert.deepEqual(turnsOf(planOf(project, cleanScene(own))), turnsOf(planOf(project, cleanScene(alone))));
 });
 
 test('what somebody walks past is judged from a step before it, also when they walk backwards', () => {

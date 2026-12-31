@@ -7,19 +7,21 @@
 // passed by then as it looked from a step before it. Until then nothing changes any more.
 //
 // On a long way that would show paintings from too far away, so there they still change while one walks. And at the end of a way the ground looks as it does for
-// whoever stands there, so a scene that goes on from there begins with the same picture.
+// whoever stands there, so a scene that goes on from there begins with the same picture. A way can also go on in the next scene. Then both know where it begins and
+// where it leads (scene.you.ground), and the ground is the same one in both.
 import { clamp, focal, RAD, soft, turned } from './moves.js';
 import { eyesOf, isYou } from './you.js';
 
 const EACH = 1 / 30; // seconds from one look at the head to the next
 const [TURNS, QUICK] = [35, 50]; // degrees in a second: from where on it counts as a turn, and how quick it has to be at its quickest
-const SHORT = 5; // metres. A longer way is walked as before
+export const SHORT = 5; // metres. A longer way is walked as before
 const RIM = 1.6; // so far beyond the edges of the picture that is seen at the end, one goes over into the other, where 1 is the edge
 const STEP = 1; // metres. From so far one sees a point of the ground as large as it gets, before it goes out of the picture at its lower edge
 
 // The quick turns of the head in a scene, and where the way after each of them ends: [{ from, to, begins, ends }], in seconds of the scene, and as eyes. ends: null on
-// a long way.
+// a long way. The first of them can have been in the scene before, then its seconds are less than nothing.
 const known = new WeakMap();
+export const isShort = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) <= SHORT;
 export function turnsOf(plan) {
   if (known.has(plan)) return known.get(plan);
   const all = [];
@@ -33,9 +35,14 @@ export function turnsOf(plan) {
     if (fast > TURNS) { if (!turn) all.push((turn = { from: at[i - 1], top: 0 })); turn.to = at[i]; turn.top = Math.max(turn.top, fast); } else turn = null;
   }
   const quick = all.filter((x) => x.top > QUICK).map(({ from, to }) => ({ from, to, begins: eyesOf(plan, to) }));
+  // Somebody may have changed the steps of this scene since then. What is too far from where it begins or ends now doesn't count any more.
+  const still = (spot, now) => (spot && isShort(spot, now) ? { ...spot, roll: 0 } : null);
+  const { from, to } = (eyes.length && plan.you.ground) || {};
+  const began = still(from, eyes[0]);
+  if (began) quick.unshift({ from: -2, to: -1, begins: began });
   quick.forEach((x, i) => {
-    const end = eyesOf(plan, quick[i + 1]?.from ?? plan.seconds);
-    x.ends = Math.hypot(end.x - x.begins.x, end.z - x.begins.z) <= SHORT ? end : null;
+    const end = i + 1 < quick.length ? eyesOf(plan, quick[i + 1].from) : still(to, eyes.at(-1)) ?? eyes.at(-1);
+    x.ends = isShort(x.begins, end) ? end : null;
   });
   known.set(plan, quick);
   return quick;
