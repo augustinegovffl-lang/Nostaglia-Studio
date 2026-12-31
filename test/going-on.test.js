@@ -14,6 +14,7 @@ const { describeJob } = await import('../src/autopilot/index.js');
 const { edit, one } = await import('../src/autopilot/db.js');
 const { askingOf, describeFilm } = await import('../src/autopilot/directed.js');
 const { addJob, answer, stopJob } = await import('../src/autopilot/engine.js');
+const { keepClip } = await import('../src/composite/film.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
@@ -40,6 +41,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     'it was sent back': [at([kept, scene(2, 'look', { sent: 'slower', job: { state: 'asking' } })]), 'Open that scene', 'film', 's2'],
     'a note on the page': [at([kept, scene(2, 'wrong')]), 'Open that scene', 'film', 's2'],
     'a changed one': [at([kept, scene(2, 'changed')], { next: { scene: 's2', n: 2, does: 'make' } }), 'Go on with it', 'film', 's2'],
+    'one whose words need more time': [at([kept, scene(2, 'changed', { longer: true })], { next: { scene: 's2', n: 2, does: 'make' } }), 'Go on with it', 'film', 's2'],
     'a picture of theirs waits': [at([kept, scene(2, 'new')], { next: { scene: 's2', n: 2, does: 'make' } }, { asks: [{}] }), 'Look at it', 'film'],
     'the next one is put together': [at([kept], { comes: { n: 2, name: 'Getting out' } }), 'Go on with it', 'film'],
     'the words need a voice': [at([kept], { next: { does: 'voice' } }), 'Go on', 'pilot'],
@@ -59,6 +61,8 @@ test('Wherever the film stands, there is one sentence and one button for it, and
     assert.doesNotMatch(now.says, /undefined|null|NaN/, when);
     assert.equal(!!now.busy, button === 'Show me', `${when}: only what needs nobody has no bright button`);
   }
+  // Nobody has changed anything in a scene that is only made once more because the voice needs longer for its words, and so nothing says so.
+  assert.deepEqual(['a changed one', 'one whose words need more time'].map((when) => all[when][0].says), ['Scene 2, "Getting out", was changed, so it is made again.', 'Scene 2, "Getting out", needs a little more time for your words, so it is made once more.']);
   assert.match(all['the short test is made'][0].says, /^The short test/);
   assert.match(all['the larger test is made'][0].says, /^The movement test/);
   assert.equal(at([kept], { whole: true }, { finished: '2020-01-01T00:00:00Z' }), null, 'an old film doesn\'t stand there for ever');
@@ -66,7 +70,7 @@ test('Wherever the film stands, there is one sentence and one button for it, and
 
 test('Whoever opens the app finds their film there, and its button is the only bright one', { skip: noBrowser || noPage }, async (t) => {
   assert.equal(goingOn(), null, 'as long as nobody has begun one');
-  const page = await openPage(`${base}/`);
+  const page = await openPage();
   t.after(() => page.close());
   // What stands on the first page, and which buttons are bright there.
   const seen = () => page.run(async () => {
@@ -74,7 +78,9 @@ test('Whoever opens the app finds their film there, and its button is the only b
     return { strip: document.querySelector('#going').checkVisibility() ? document.querySelector('#going').innerText.replace(/\s+/g, ' ') : null, bright: [...document.querySelectorAll('button.primary')].filter(shown).map((b) => b.textContent) };
   });
   const comes = (words) => page.run((w) => until(() => document.querySelector('#going').innerText.includes(w), `"${w}" on the first page`).then(() => true), words);
-  await page.run(async () => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); await until(() => !document.querySelector('#new-form').hidden); });
+  await page.first(() => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); });
+  await page.go(`${base}/`);
+  await page.run(() => until(() => !document.querySelector('#new-form').hidden));
   const before = await seen();
   assert.equal(before.strip, null);
   assert.equal(before.bright.length, 2, 'as it always was');
@@ -117,12 +123,15 @@ test('Whoever opens the app finds their film there, and its button is the only b
   await page.run(async () => { await press('Go on with it', { inside: '#going' }); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.deepEqual([(await seen()).strip, (await seen()).bright], [null, ['Make this scene']], 'and there is only one bright button again');
   assert.equal(await page.run(() => document.querySelector('#title').value), 'A can for Betsy');
-  const beside = await page.run(async () => {
-    await until(() => !document.body.innerText.includes('Opening the scene'));
+  const beside = () => page.run(async () => {
+    await until(() => document.querySelector('.composer-makes .primary') && !document.body.innerText.includes('Opening the scene'));
     const at = ['.composer-screen', '.composer-lines', '.composer-makes .primary'].map((x) => document.querySelector(x).getBoundingClientRect());
     return [document.querySelector('#project-list').checkVisibility(), at.map((r) => r.top >= 0 && r.bottom <= innerHeight), at[0].right < at[1].left, document.documentElement.scrollWidth <= innerWidth];
   });
-  assert.deepEqual(beside, [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  assert.deepEqual(await beside(), [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  assert.deepEqual(await page.run(() => wrong), []);
+  await page.go(`${base}/#${id}`);
+  assert.deepEqual(await beside(), [false, [true, true, true], true, true], 'the same on a page that loads itself again, as it does after an update');
   await page.size(1280, 1260);
   assert.equal(await page.run(async () => { await until(() => !document.body.innerText.includes('Opening the scene')); const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), true, 'which can be seen without scrolling');
   // Whoever presses it reads in its place that something is happening, because how far it is stands on top of the page.
@@ -131,6 +140,8 @@ test('Whoever opens the app finds their film there, and its button is the only b
   assert.match(await inPlace(), /When it is there, the next step stands here\. Show me how far it is$/);
   // When several scenes are made one after the other, the first of them may wait for their yes already. They read that here too, and don't have to wait for the others.
   const { scenes: [first] } = getProject(id);
+  const made = (is) => { const p = getProject(id); if (is) keepClip(p, p.scenes[0], { file: 'scene-1.mp4', seconds: 5, beside: { rows: [] } }, new Set()); else p.media[first.id].clips = []; saveProject(p); };
+  made(true);
   const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: first.id }, project: id });
   edit('jobs', job, { state: 'asking', step: 'scene-ok' });
   await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('waits for your yes')));
@@ -144,6 +155,7 @@ test('Whoever opens the app finds their film there, and its button is the only b
   answer(job, { yes: true, pick: 'next' });
   assert.deepEqual([describeFilm(getProject(id)).scenes[0].job.said, describeJob(one('SELECT * FROM jobs WHERE id = ?', job)).answered, askingOf(getProject(id))], [true, true, null]);
   stopJob(job);
+  made(false);
   await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')));
   await page.run(async () => { document.querySelector('#stop').click(); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.match(await inPlace(), /Make this scene$/, 'and it is there again when somebody has stopped it');
@@ -199,6 +211,8 @@ test('Whatever breaks while the app works out how far a film is, the way into it
   const who = await add('betsy', 'can');
   const { id } = await ok('POST', '/api/composites', { title: 'A third can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
   const film = getProject(id);
+  keepClip(film, film.scenes[0], { file: 'scene-1.mp4', seconds: 5, beside: { rows: [] } }, new Set());
+  saveProject(film);
   const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: film.scenes[0].id }, project: id });
   edit('jobs', job, { state: 'asking', step: 'scene-ok', note: 'Scene 1 is made. Only you can say whether it is right.' });
   const [log, usual] = [[], console.error];

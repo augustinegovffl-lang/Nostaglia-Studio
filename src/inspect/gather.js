@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nameOf } from '../../public/composite/check.js';
+import { isLeftOut } from '../autopilot/lines.js';
 import { loudnessDuring, measure } from '../checks.js';
 import { isFilmed } from '../composite/follow.js';
 import { knownOf } from '../expected.js';
@@ -64,7 +65,8 @@ const isSaid = (project, film) => project.scenes.some(hasWords) && !!(film.meeti
   : film.voice || film.unspoken?.length || project.options.kind === 'own' || project.scenes.some((s) => currentSpeech(project, s)));
 
 // What was planned for a finished video of the app: when each scene begins, what is said and who is there. film: one of project.exports.
-// Nothing in here has the name of something that lookAtFile measures, so that both can be put together.
+// Nothing in here has the name of something that lookAtFile measures, so that both can be put together. spoken: when somebody says something in it. A film whose sounds were written down
+// when it was joined (laid) has none only when nobody does.
 export function plannedFor(project, film) {
   const starts = film.starts ?? film.begins ?? null;
   const plans = continuity.output(project);
@@ -72,7 +74,7 @@ export function plannedFor(project, film) {
   const scenes = starts ? project.scenes.filter((s) => Number.isFinite(at.get(s.id))) : [];
   return {
     project: project.id, mode: modeIn(project), title: project.title, oneTake: inOneTake(project), town: isFilm(project.options), ...(isComposite(project.options) && { own: true }),
-    captions: !!project.options.captions && project.scenes.some(hasWords), speaks: isSaid(project, film), unspoken: film.unspoken ?? [], ...(film.spoken?.length && { spoken: film.spoken }), hushed: film.hushed === true, speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
+    captions: !!project.options.captions && project.scenes.some(hasWords), speaks: isSaid(project, film), unspoken: film.unspoken ?? [], ...((film.spoken?.length || film.laid) && { spoken: film.spoken ?? [] }), ...(isLeftOut(project) && { leftOut: true }), hushed: film.hushed === true, speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
     // Who holds what, compared from one planned scene to the next. A story that somebody wrote themselves has no plan.
     plan: plans && !project.scenes.some((s) => s.mine) ? continuity.check(continuity.input(project), plans).map(({ text, at }) => ({ text, n: at + 1 })) : null,
     melts: directionOf(project)?.edit?.places === 'melt',

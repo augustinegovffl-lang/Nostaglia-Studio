@@ -473,6 +473,9 @@ function seenIn(project, direction, e, findings) {
     answer('silence', [...(talks > total * rules.talks ? [{ text: `Somebody speaks ${Math.round((talks / total) * 100)} of 100 seconds.`, scene: null, n: null, at: null }] : []), ...(none ? [{ text: 'There is no real pause between the lines.', scene: null, n: null, at: null }] : [])],
       `You speak for ${once(talks)} of ${once(total)} seconds${said.length > 1 ? `, and the longest silence between two lines takes ${once(longest)}` : ''}.`);
   }
+  // The plan only knows that the words are written. Where nobody says them, the film is silent there, and only whoever has left them out wants that (leftOut).
+  const mute = e.leftOut || (!e.spoken && e.speaks !== false) ? [] : e.scenes.filter((s) => plain(s.line ?? '') && !(e.spoken ?? []).some(([from, to]) => from < s.to && to > s.from));
+  if (mute.length) answers.lines = { state: 'found', items: mute.map((s) => at(s.from, `Nobody says "${s.line}" in the finished film.`)), by: 'film' };
   // Every sound that was laid under the scenes, looked for in the film.
   if (e.sounds) for (const [id, a] of Object.entries(soundsHeard(e.sounds, (t, text) => (t === null ? { text, scene: null, n: null, at: null } : at(t, text)), (n) => e.scenes.find((x) => x.n === n)?.line))) answers[id] = { ...a, by: 'film' };
   // Black at the end, and slowly.

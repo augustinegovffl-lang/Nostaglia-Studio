@@ -149,6 +149,8 @@ test('After one press all lines are said in one go, and only the scene whose wor
   const now = await film();
   assert.deepEqual([now.next, now.voice.job.state, now.voice.open], [null, 'asking', []]);
   assert.deepEqual(now.scenes.map((s) => [s.state, s.longer ?? false]), [['kept', false], ['changed', true], ['kept', false]]);
+  const { shots } = await ok('GET', `/api/projects/${id}`);
+  assert.deepEqual(project().scenes.map((s) => shots[s.id].longer ?? false), [false, true, false], 'and the page of the film knows why it is made once more');
   const asks = await asked(job);
   assert.deepEqual([asks.by, asks.then, asks.lines.map((l) => [l.n, !!l.url, l.own])], ['Sean', { n: 2 }, [[1, true, false], [2, true, false]]]);
 });

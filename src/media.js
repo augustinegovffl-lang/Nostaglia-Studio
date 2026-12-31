@@ -8,6 +8,7 @@ import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, keptOf, mediaDir, mediaOf, openAgain } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { compositeKey, olderIn } from './composite/film.js';
+import { onlyForWords } from './composite/words.js';
 import { clipKey, fingerprint, isComposite, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated, needsTake } from './narration.js';
 import { canPerform } from './elevenlabs.js';
@@ -282,6 +283,7 @@ export function describeMedia(project) {
       ...(isScenes(project.options) && describeScene(project, scene, url)),
       ...(composed && { voice: said(currentSpeech(project, scene), url) }),
       ...(composed && olderIn(project, scene, clip) && { older: olderIn(project, scene, clip) }),
+      ...(composed && onlyForWords(project, scene) && { longer: true }), // it was finished, and its words need more time than there was
       waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: composed ? m.clips.map((v) => ({ file: v.file, current: v === clip, url: url(v), createdAt: v.createdAt, ...(v.along && { filmed: true }) })) : stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),

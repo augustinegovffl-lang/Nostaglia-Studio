@@ -436,23 +436,32 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick, ...(read && { read: true }) }, ended: now() });
   else {
-    const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
-    sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
+    const gave = (name) => stepOf(job.id, name)?.gave ?? null;
+    const [back, about] = [typeof step.back === 'function' ? step.back(gave) : step.back, step.about?.(gave)]; // about: the file that they said it about
+    sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }), ...(about && { about }) });
   }
   note(step.told ? step.told({ yes: yes === true, pick, said }) : yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
-// What a job asks about is another one now, because somebody has changed it elsewhere. So it goes back to this step by itself, and then asks about that.
+// What a job asks about is another one now, because somebody has changed it elsewhere. So it goes back to this step by itself, and then asks about that. The same
+// when it rests until something is changed, and that has happened.
 export function asksAnew(id, name) {
   const job = needJob(id);
-  if (job.state !== 'asking') return;
+  if (!['asking', 'paused', 'failed'].includes(job.state)) return;
   wanted(id);
   sendBack(job, name, '', 'app');
-  edit('jobs', id, { state: 'waiting', note: null, later: null });
+  edit('jobs', id, { state: 'waiting', note: null, later: null, error: null, ended: null });
   soon();
 }
-// The same for what waits for an answer in the video of this job, see src/approval: all of it at once.
+// Somebody has said yes elsewhere to what it is about, so nothing in it is left to do.
+export function closeJob(id, result) {
+  const { title } = needJob(id);
+  edit('jobs', id, { state: 'done', step: null, note: null, later: null, error: null, ended: now(), result });
+  note(`"${title}" is finished.`, { job: id, level: 'good' });
+  soon();
+}
+// An answer to what waits in the video of this job, see src/approval: to all of it at once.
 function answerPictures(job, yes, words) {
   const project = getProject(job.project ?? '');
   const open = project ? asksOf(project) : [];
@@ -465,9 +474,12 @@ function answerPictures(job, yes, words) {
   answered(project, { rests });
 }
 // What somebody was asked about is another one now, because they have changed it themselves, so there is nothing left to answer. The job rests until they go on with
-// it, or until they have answered about what was drawn instead.
-const OVER = 'You changed it while it waited for your yes. When it goes on, it is drawn again first.';
-export const asksNoMore = (id) => edit('jobs', id, { state: 'paused', note: OVER });
+// it, or until they have answered about what was drawn instead. back: the step from which it goes on then, if that isn't the one where it stands.
+export const OVER = 'You changed it while it waited for your yes. When it goes on, it is drawn again first.';
+export function asksNoMore(id, back = null) {
+  if (back) sendBack(needJob(id), back, '', 'app');
+  edit('jobs', id, { state: 'paused', note: OVER, ...(back && { step: back }) });
+}
 // Somebody has answered on the page of the video. After the last answer the job goes on where it was, and first draws what they wanted to be different.
 // rests: they want to change something in the video themselves. Then the job waits until they say that it goes on. Gives whether there is such a job.
 export function answered(project, { rests = false } = {}) {
