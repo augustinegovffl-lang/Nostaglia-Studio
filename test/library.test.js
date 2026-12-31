@@ -136,12 +136,12 @@ test('every scene copies the character from the supplied pictures, and things on
 });
 
 test('what the viewer brings is in their hands, and their own body stays out of the words', () => {
-  const uses = [{ type: 'character', name: 'Bill' }, { type: 'prop', name: 'Fuel can' }];
+  const uses = [{ type: 'character', name: 'Otto' }, { type: 'prop', name: 'Fuel can' }];
   const brought = (idea) => broughtBy(idea, uses, nameIn)?.name;
-  assert.equal(brought('Bill runs out of gas and I bring him the fuel can'), 'Fuel can');
-  assert.equal(brought('Bill runs out of gas and I help him'), 'Fuel can');
+  assert.equal(brought('Otto runs out of gas and I bring him the fuel can'), 'Fuel can');
+  assert.equal(brought('Otto runs out of gas and I help him'), 'Fuel can');
   assert.equal(brought('nostalgia video of me, him running out of gas'), 'Fuel can');
-  assert.equal(brought('I find a fuel can for Bill'), undefined);
+  assert.equal(brought('I find a fuel can for Otto'), undefined);
   const scenes = [{ visual: 'HERO stands by the Jeep on a hill, with a red gas can beside him. The viewer\'s knees are visible.', motion: '' }, { visual: 'The gas can lies in the grass.', motion: '' }];
   putRight(scenes, uses, uses[1], nameIn);
   assert.match(scenes[0].visual, /^HERO stands by the Jeep on a hill\. /);
@@ -199,24 +199,24 @@ test('a prompt brings in everything it is about, and prepared profiles come in o
   const data = ['red', 'blue'].map((c) => picture(c).toString('base64'));
   const game = 'Hill Climb Racing';
   const pack = { profiles: [
-    { type: 'character', name: 'Bill', game, pictures: data }, { type: 'vehicle', name: 'Buggy', game, pictures: data.slice(1) },
+    { type: 'character', name: 'Otto', game, pictures: data }, { type: 'vehicle', name: 'Buggy', game, pictures: data.slice(1) },
     { type: 'prop', name: 'Gas can', game, pictures: data.slice(1) },
   ] };
   assert.equal((await call('POST', '/api/library/import', pack)).status, 201);
   const again = await call('POST', '/api/library/import', pack);
-  assert.deepEqual(again.body.map((p) => [p.name, p.pictures.length]), [['Bill', 2], ['Buggy', 1], ['Gas can', 1]], 'the same file twice adds nothing');
+  assert.deepEqual(again.body.map((p) => [p.name, p.pictures.length]), [['Otto', 2], ['Buggy', 1], ['Gas can', 1]], 'the same file twice adds nothing');
   assert.equal((await call('POST', '/api/library/import', { profiles: [] })).status, 400);
 
   const all = (await call('GET', '/api/library')).body;
   const asked = async (text) => (await call('GET', `/api/library/mentioned?text=${encodeURIComponent(text)}`)).body.map((x) => all.find((p) => p.id === x).name);
-  const team = ['Bill', 'Buggy', 'Gas can'];
-  assert.deepEqual(await asked('hey, make a hill climb racing game of bill running out of gas'), team);
+  const team = ['Otto', 'Buggy', 'Gas can'];
+  assert.deepEqual(await asked('hey, make a hill climb racing game of otto with an empty tank'), team);
   assert.deepEqual(await asked('A hill climb video'), team);
-  assert.deepEqual(await asked('I help Bill'), team);
-  assert.deepEqual(await asked('Billy drives a buggy'), [], 'a thing of a game needs the game or its character');
+  assert.deepEqual(await asked('I help Otto'), team);
+  assert.deepEqual(await asked('Ottokar drives a buggy'), [], 'a thing of a game needs the game or its character');
 
-  tools.setAnswer(JSON.stringify({ title: 'Empty', shots: [{ title: 'a', picture: 'Bill leans on the Buggy.', motion: 'Bill waves.' }] }));
-  const { body } = await call('POST', '/api/projects', { idea: 'I help Bill', sceneCount: 1, options: { kind: 'nostalgia' } });
+  tools.setAnswer(JSON.stringify({ title: 'Empty', shots: [{ title: 'a', picture: 'Otto leans on the Buggy.', motion: 'Otto waves.' }] }));
+  const { body } = await call('POST', '/api/projects', { idea: 'I help Otto', sceneCount: 1, options: { kind: 'nostalgia' } });
   await finished(body.id);
   const p = await get(body.id);
   assert.deepEqual(p.uses.map((u) => u.name), team);

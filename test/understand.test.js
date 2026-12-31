@@ -51,7 +51,7 @@ test('"Give me an idea" shows every finished story once, and the kinds of video 
 
 test('one sentence decides the mode', () => {
   const wanted = {
-    'hey, make a hill climb racing game of Bill. Nostalgia video of me, him running out of gas': 'gaming',
+    'hey, make a hill climb racing game of Otto. Nostalgia video of me, and his tank is empty': 'gaming',
     'An old adventure game hero needs my help on a hillside at sunset': 'gaming',
     'a cartoon character I meet in the real world who lost his coins': 'gaming',
     'Playing video games on the couch with my brother in 1998, I remember the pizza': 'pov',
@@ -123,16 +123,16 @@ test('polite words are left out, and a town story begins with its rule', () => {
 });
 
 test('whoever is in a dropped picture gets the name from the prompt', () => {
-  assert.equal(nameIn('hey, make a hill climb racing game of Bill. Nostalgia video of me'), 'Bill');
+  assert.equal(nameIn('hey, make a hill climb racing game of Otto. Nostalgia video of me'), 'Otto');
   assert.equal(nameIn('Rex goes shopping'), 'Rex');
   assert.equal(nameIn('a dragon called sparky'), 'Sparky');
   assert.equal(nameIn('my old friend waits in the rain'), 'Hero');
 });
 
 test('a narrator in a gaming video is the player who talks to the hero', () => {
-  assert.equal(read('Bill from Hill Climb Racing runs out of gas, with an emotional narrator').options.narrator, true);
-  assert.equal(read('Bill from Hill Climb Racing runs out of gas and I talk to him about when I was a kid').options.narrator, true);
-  assert.equal(read('Bill from Hill Climb Racing, no narrator').options.narrator, false);
-  assert.equal(read('Bill from Hill Climb Racing runs out of gas').options.narrator, undefined);
+  assert.equal(read('Otto from Hill Climb Racing runs out of gas, with an emotional narrator').options.narrator, true);
+  assert.equal(read('Otto from Hill Climb Racing runs out of gas and I talk to him about when I was a kid').options.narrator, true);
+  assert.equal(read('Otto from Hill Climb Racing, no narrator').options.narrator, false);
+  assert.equal(read('Otto from Hill Climb Racing runs out of gas').options.narrator, undefined);
   assert.equal(read('A cinematic short about a storm with a narrator').options.voice, 'first');
 });

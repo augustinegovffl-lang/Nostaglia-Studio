@@ -133,7 +133,7 @@ export function partOf(sound, { from, to }) {
   }
   return part;
 }
-// Words that nobody wrote. A voice with feeling now and then says its last word once more, a second later: "Bill?" and then "Bill." again.
+// Words that nobody wrote. A voice with feeling now and then says its last word once more, a second later: "Otto?" and then "Otto." again.
 // ElevenLabs tells when each letter is heard, so what is spoken while there is none was never written, and silence takes its place. Asking
 // for another take would cost credits, and the next one could do the same.
 // sound: samples. words: from wordsFromLetters. laughs: from laughsIn. Gives { sound, left }, with left: [{ from, to }] in seconds.

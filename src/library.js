@@ -206,7 +206,7 @@ export function mentioned(words) {
   return [...cast, ...things].map((p) => p.id);
 }
 
-// Who a prompt is about, for pictures that were added without saying so: "Bill from Hill Climb Racing" gives Bill and the game.
+// Who a prompt is about, for pictures that were added without saying so: "Otto from Moon Rally" gives Otto and the game.
 const NOT_NAMES = /^(I|I'm|I'll|I've|A|An|The|This|That|My|Me|He|She|It|They|We|You|His|Her|In|On|At|And|But|Then|When|While|Make|Create|Hey|Please|Can|Could|Give|Show|Nostalgia|Video|Cinematic|Gaming|Game|Let|Let's|Have|So|Also|Someone|Somebody)$/i;
 export function whoIn(words) {
   const names = (words.match(/\p{Lu}[\p{L}\p{N}'’-]*(?:\s+\p{Lu}[\p{L}\p{N}'’-]*)*/gu) || [])

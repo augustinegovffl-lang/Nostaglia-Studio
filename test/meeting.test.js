@@ -55,10 +55,10 @@ const colourAt = (file, n, x, y) => [...raw(file, `select='eq(n\\,${n})',crop=iw
 const near = (a, b, off, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= off), `${what ?? 'colour'}: ${a} is not ${b}`);
 const many = (file) => Number(ff('-i', file, '-map', '0:v', '-c', 'copy', '-f', 'framecrc', '-').trim().split('\n').filter((l) => !l.startsWith('#')).length);
 
-const BILL = 'red cap worn backwards with a tuft of brown hair sticking out, big round nose, sleepy half-closed eyes, grey stubble, red plaid shirt, blue jeans, grey sneakers';
+const OTTO = 'red cap worn backwards with a tuft of brown hair sticking out, big round nose, sleepy half-closed eyes, grey stubble, red plaid shirt, blue jeans, grey sneakers';
 const hill = {
-  id: 'x', idea: 'Bill ran out of gas on a hill', options: { kind: 'nostalgia', light: 'red' },
-  uses: [{ id: 'a', type: 'character', name: 'Bill', description: BILL, pictures: ['bill.png'] }, { id: 'b', type: 'vehicle', name: 'Jeep', description: 'a small open red jeep without a roof', pictures: [] }],
+  id: 'x', idea: 'Otto ran out of gas on a hill', options: { kind: 'nostalgia', light: 'red' },
+  uses: [{ id: 'a', type: 'character', name: 'Otto', description: OTTO, pictures: ['otto.png'] }, { id: 'b', type: 'vehicle', name: 'Jeep', description: 'a small open red jeep without a roof', pictures: [] }],
   scenes: [{ id: 's', visual: 'HERO sits at the wheel of the parked Jeep on a grassy hillside.', motion: '' }],
 };
 
@@ -72,10 +72,10 @@ test('the first eight seconds are told by what happens, and the can is nowhere t
   const [x, z] = s.story.setting.things.can.at;
   assert.deepEqual([s.plan.can, inView(s.plan, 'can'), inView(s.plan, [x, 0.2, z])], [undefined, [], []], 'nothing of it is drawn, and nobody looks where it lies');
   const seen = inView(s.plan, 'someone');
-  assert.ok(seen.some(({ from, to }) => from <= 2.4 && to >= 7.9), `Bill is in view from the look up to the end: ${JSON.stringify(seen)}`);
+  assert.ok(seen.some(({ from, to }) => from <= 2.4 && to >= 7.9), `Otto is in view from the look up to the end: ${JSON.stringify(seen)}`);
   // He is busy before anybody comes, hears the voice first, and only then looks up.
   const line = s.plan.lines.find((l) => l.who === 'viewer');
-  assert.equal(line.words ?? line.text, 'Wait... Bill?');
+  assert.equal(line.words ?? line.text, 'Wait... Otto?');
   assert.ok(line.at >= 5 && line.at < 6);
   assert.ok(s.plan.someone.acts.some((a) => a.at < 3), 'he does something before the viewer is there');
   // The feet stand still before anything is said, and every landing has its time.
@@ -84,14 +84,14 @@ test('the first eight seconds are told by what happens, and the can is nowhere t
   assert.ok(w.walk.landings.at(-1).time < 6.2);
 });
 test('clothes and paint come out of somebody\'s own words', () => {
-  const looks = standIn(BILL);
+  const looks = standIn(OTTO);
   assert.equal(looks.beard, 'stubble');
   assert.equal(looks.capBack, true);
   assert.deepEqual([looks.cap, looks.hair, looks.trousers], ['#a3201b', '#6b4227', '#2f5c96']);
   assert.equal(looks.shirt.check[0], '#a3201b');
   assert.equal(meetingOf(hill).looks.car.paint, '#a3201b');
   assert.deepEqual(standIn('a woman in a yellow raincoat with grey hair').cap, null);
-  assert.deepEqual([BILL, 'a girl with a fringe', 'a man with a strand of grey hair', 'a man with a blue cap and ginger hair', 'a boy with curly hair'].map((d) => !!standIn(d).tuft), [true, true, true, false, false]);
+  assert.deepEqual([OTTO, 'a girl with a fringe', 'a man with a strand of grey hair', 'a man with a blue cap and ginger hair', 'a boy with curly hair'].map((d) => !!standIn(d).tuft), [true, true, true, false, false]);
 });
 test('only what the stage has is told like this', () => {
   const like = (visual, more = {}) => meetingOf({ ...hill, ...more, scenes: [{ ...hill.scenes[0], visual }] });
@@ -106,7 +106,7 @@ test('the pieces of a film share a few pictures, and nothing is left out', () =>
 });
 
 // ---------- The words ----------
-test('every picture is told only what is in it, and Bill has stubble and no beard', () => {
+test('every picture is told only what is in it, and stubble is no beard', () => {
   const me = meetingOf(hill);
   for (const id of ORDER) {
     const words = paintWords(hill, me, id, { shown: true });
@@ -133,9 +133,9 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
   assert.match(other('a robot'), /A small robot sits/);
   assert.match(paintWords(hill, me, 'know', { shown: true, note: 'his stubble is lighter' }), / His stubble is lighter\./);
   // A wish only goes to the pictures in which it can be seen.
-  const seen = (note) => ORDER.filter((id) => wishFor(id, note, 'Bill'));
+  const seen = (note) => ORDER.filter((id) => wishFor(id, note, 'Otto'));
   assert.deepEqual(seen('his stubble is lighter'), ['know', 'ask', 'see']);
-  assert.deepEqual(seen('Bill looks happier'), ['know', 'ask', 'see']);
+  assert.deepEqual(seen('Otto looks happier'), ['know', 'ask', 'see']);
   assert.deepEqual(seen('white shoes'), ['glance']);
   assert.deepEqual(seen('my hands are younger'), ['ask', 'walk', 'glance']);
   assert.deepEqual(seen('more orange in the sky'), ['know', 'ask', 'see', 'walk']);
@@ -147,7 +147,7 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
   assert.doesNotMatch(filmWords(hill, me, piecesOf(193)[0], { way: 'depth' }), /3DREAL/);
 });
 test('acting directions stay apart from the words', () => {
-  assert.equal(actedLine('Wait... Bill?'), '[quietly, unsure] Wait... [softly, hopeful] Bill?');
+  assert.equal(actedLine('Wait... Otto?'), '[quietly, unsure] Wait... [softly, hopeful] Otto?');
   assert.equal(actedLine('Is that you?'), '[quietly, unsure] Is that you?');
 });
 
@@ -527,7 +527,7 @@ test('from the rough film to eight finished seconds', async () => {
   const id = await create();
   let { meeting: m } = await get(id);
   assert.equal(m.on, true);
-  assert.deepEqual([m.missing, m.rough, m.take, m.line, m.name], [5, null, null, 'Wait... Bill?', 'Bill']);
+  assert.deepEqual([m.missing, m.rough, m.take, m.line, m.name], [5, null, null, 'Wait... Otto?', 'Otto']);
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'meeting', sceneId: 'film' })).status, 400, 'nothing is filmed before the pictures are there');
 
   // The stage draws, and five pictures are painted.
@@ -610,7 +610,7 @@ test('from the rough film to eight finished seconds', async () => {
   ({ body: { meeting: m } } = await call('PUT', `/api/projects/${id}/meeting`, { who: 'sean' }));
   assert.equal(m.take.heard, false);
   assert.equal((await work(id, 'sound')).status, 'done');
-  assert.deepEqual(eleven.asked.map((a) => [a.text, a.voice]), [['[quietly, unsure] Wait... [softly, hopeful] Bill?', 'v1']]);
+  assert.deepEqual(eleven.asked.map((a) => [a.text, a.voice]), [['[quietly, unsure] Wait... [softly, hopeful] Otto?', 'v1']]);
   m = (await get(id)).meeting;
   assert.deepEqual([m.take.heard, m.voice.who, m.unspoken], [true, 'sean', null]);
   assert.ok(loud(5.4, 6.8) > loud(2, 3) + 12);
@@ -691,7 +691,7 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   // Four of them show somebody's own, and they stand beside the originals. The look at the shoes doesn't. None of them is set in motion before the yes.
   let video = await get(id);
   assert.deepEqual([video.waiting, video.meeting.moving, laid()], [{ kind: 'meeting', sceneId: 'paint', tries: 1, for: 'yes' }, null, 0]);
-  assert.deepEqual(video.asks.map((a) => [a.id, a.made, a.originals.map((o) => o.name).join(' ')]), ['walk', 'see', 'ask', 'know'].map((m) => [`moment-${m}`, 'generated', 'Bill Jeep']));
+  assert.deepEqual(video.asks.map((a) => [a.id, a.made, a.originals.map((o) => o.name).join(' ')]), ['walk', 'see', 'ask', 'know'].map((m) => [`moment-${m}`, 'generated', 'Otto Jeep']));
   run = await work(id, 'film');
   assert.deepEqual([run.status, told.length], ['done', 0], 'nothing is filmed yet');
   assert.deepEqual((await get(id)).waiting, { kind: 'meeting', sceneId: 'film', tries: 1, for: 'yes' });
@@ -840,10 +840,10 @@ test('nonsense is refused', async () => {
   for (const body of [{ way: 'magic' }, { who: 'somebody' }, { who: 'own' }, { take: '1' }, { picture: { id: 'know', version: '1' } }]) assert.ok((await call('PUT', `/api/projects/${id}/meeting`, body)).status >= 400, JSON.stringify(body));
   for (const step of ['again-know', 'sound', 'dance']) assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'meeting', sceneId: step })).status, 400, step);
   const project = structuredClone(hill);
-  changeMeeting(project, { line: '  Is that [shouting] you,   Bill?  ' });
-  assert.equal(describeMeeting(project).line, 'Is that shouting you, Bill?');
+  changeMeeting(project, { line: '  Is that [shouting] you,   Otto?  ' });
+  assert.equal(describeMeeting(project).line, 'Is that shouting you, Otto?');
   changeMeeting(project, { line: '' });
-  assert.equal(describeMeeting(project).line, 'Wait... Bill?');
+  assert.equal(describeMeeting(project).line, 'Wait... Otto?');
   assert.ok(picturesOf(project).every((p) => !p.ready));
 });
 test('while a piece is filmed, the engine tells how far it is and how long a step takes', () => {
@@ -868,9 +868,9 @@ test('a recording is cut down to its words', async () => {
 });
 test('a name that the voice said twice is heard once', async () => {
   const [a, b] = ['twice-in.wav', 'twice-out.wav'].map((n) => path.join(dir, n));
-  // "Wait", "Bill?" and once more "Bill?", as Sean said it in the film of 29 December 2026
+  // "Wait", "Otto?" and once more "Otto?", as Sean said it in the film of 29 December 2026
   ff('-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*220*t)*(between(t,0.4,0.7)+between(t,1.35,1.7)+between(t,2.4,2.8))':d=3.4", a);
-  const text = '[quietly, unsure] Wait... [softly, hopeful] Bill?';
+  const text = '[quietly, unsure] Wait... [softly, hopeful] Otto?';
   const [as, once] = [await onlyWords(a, b), await onlyWords(a, b, { text })];
   assert.ok(as > 2.4 && once > 1.3 && once < 1.75, `${as} and ${once}`);
 });

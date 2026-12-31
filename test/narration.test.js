@@ -8,7 +8,7 @@ import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { fakeEleven, KEY, SEAN } from './fake-eleven.js';
 
-const LINES = ['[quiet] Hey, Bill.', "[soft nervous laugh] You don't remember me, do you?", '', '[shaky exhale] I brought the gas.'];
+const LINES = ['[quiet] Hey, Otto.', "[soft nervous laugh] You don't remember me, do you?", '', '[shaky exhale] I brought the gas.'];
 const dir = sandbox();
 fakeTools(dir, JSON.stringify({
   title: 'Out of gas', same: '',
@@ -55,12 +55,12 @@ test('cues are never words, and lines are found when a word is heard wrongly', (
   const letters = [...'[sad] Hi you'];
   const words = wordsFromLetters({ characters: letters, character_start_times_seconds: letters.map((_, i) => i), character_end_times_seconds: letters.map((_, i) => i + 1) });
   assert.deepEqual(words, [{ text: 'Hi', start: 6, end: 8 }, { text: 'you', start: 9, end: 12 }]);
-  const heard = 'hey bell you do not remember me i brought the gas'.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 }));
-  assert.deepEqual(findLines(['Hey, Bill.', "You don't remember me", '[breath] I brought the gas.'], heard).map((f) => f && [f.start, f.end]), [[0, 0.5], [2, 6.5], [7, 10.5]]);
+  const heard = 'hey otta you do not remember me i brought the gas'.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 }));
+  assert.deepEqual(findLines(['Hey, Otto.', "You don't remember me", '[breath] I brought the gas.'], heard).map((f) => f && [f.start, f.end]), [[0, 0.5], [2, 6.5], [7, 10.5]]);
   assert.equal(findLines(['Something else entirely.'], heard)[0], null);
 });
 
-// "He said Bill like twice for some reason."
+// A voice that acts says a name once more now and then, a second later.
 test('a word that the voice says once more is left out, a breath, a laugh and a real pause stay', () => {
   const take = (long, ...parts) => {
     const sound = new Float32Array(long * RATE);
@@ -69,7 +69,7 @@ test('a word that the voice says once more is left out, a breath, a laugh and a 
     }
     return sound;
   };
-  const words = [{ text: 'Wait...', start: 0.2, end: 0.5 }, { text: 'Bill?', start: 1.2, end: 1.55 }];
+  const words = [{ text: 'Wait...', start: 0.2, end: 0.5 }, { text: 'Otto?', start: 1.2, end: 1.55 }];
   const heardAt = (sound, from, to) => Math.max(...sound.subarray(from * RATE, to * RATE).map(Math.abs)) > 0.001;
   const twice = take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85]);
   const { sound, left } = onlyWritten(twice, words);
@@ -78,16 +78,16 @@ test('a word that the voice says once more is left out, a breath, a laugh and a 
   assert.deepEqual(sound.slice(0, 2 * RATE), twice.slice(0, 2 * RATE), 'nothing else changes');
   // The time of the last letter goes on to the end of the recording now and then.
   assert.deepEqual(onlyWritten(twice, [words[0], { ...words[1], end: 2.85 }]).left, [{ from: 2.5, to: 2.85 }]);
-  assert.deepEqual(onlyWritten(twice, [words[0], { text: 'Bill-Bill!', start: 1.2, end: 2.85 }]).left, [], 'somebody wrote that');
+  assert.deepEqual(onlyWritten(twice, [words[0], { text: 'Otto-Otto!', start: 1.2, end: 2.85 }]).left, [], 'somebody wrote that');
   // Between two words it goes too, but not where somebody is told to laugh.
   const between = take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85], [3.4, 3.8]);
   const more = [...words, { text: 'Hey.', start: 3.4, end: 3.8 }];
   assert.equal(onlyWritten(between, more).left.length, 1);
-  const text = [...'Bill? [laughs] Hey.'];
+  const text = [...'Otto? [laughs] Hey.'];
   const at = text.map((_, i) => (i < 5 ? 1.2 + i * 0.07 : i < 15 ? 2.4 : 3.4));
   const letters = { characters: text, character_start_times_seconds: at, character_end_times_seconds: at.map((t) => t + 0.05) };
   assert.deepEqual(laughsIn(letters).map((l) => l.start), [2.4]);
-  assert.deepEqual(laughsIn({ ...letters, characters: [...'Bill? [softer] Hey.'] }), []);
+  assert.deepEqual(laughsIn({ ...letters, characters: [...'Otto? [softer] Hey.'] }), []);
   const makesASound = (note) => { const all = [...`[${note}] Hey.`]; return laughsIn({ characters: all, character_start_times_seconds: all.map((_, i) => i), character_end_times_seconds: all.map((_, i) => i + 1) }).length > 0; };
   for (const note of ['soft nervous laugh', 'shaky exhale', 'clears throat', 'sobbing', 'hmm']) assert.ok(makesASound(note), note);
   for (const note of ['cheerful', 'fast, out of breath', 'teasing, a bit proud', 'whispering', 'long pause']) assert.ok(!makesASound(note), note);
@@ -110,7 +110,7 @@ test('a line that is too long for its scene moves the next one, never over it', 
 
 let id;
 test('without a key a free voice of this computer says the lines, and the video says so', async () => {
-  const { body } = await call('POST', '/api/projects', { idea: 'Bill runs out of gas and I bring him the can', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'pictures' });
+  const { body } = await call('POST', '/api/projects', { idea: 'Otto runs out of gas and I bring him the can', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'pictures' });
   id = body.id;
   await finished(id);
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
@@ -203,7 +203,7 @@ test('a changed line is a new take, the same lines are not, and a lost cut is no
   await finished(id);
   assert.equal(asked.length, 1);
   plan.letters = false; // and there is no listener here
-  const scenes = p.scenes.map((s, i) => (i === 0 ? { ...s, narration: '[quiet] Hello, Bill.' } : s));
+  const scenes = p.scenes.map((s, i) => (i === 0 ? { ...s, narration: '[quiet] Hello, Otto.' } : s));
   await call('PUT', `/api/projects/${id}`, { scenes });
   for (let i = 0; i < 2; i += 1) {
     await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
