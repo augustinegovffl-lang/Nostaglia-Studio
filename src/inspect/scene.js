@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { filmToSee, goesOnFrom, saidOf } from '../animate/along.js';
 import { planNow } from '../approval/does.js';
-import { olderIn, secondsOf } from '../composite/film.js';
+import { olderIn, secondsOf, seenAsNow } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
 import { stateOf } from '../review.js';
 import { isOf, looksThen, readAlike, saying } from '../sight/alike.js';
@@ -88,7 +88,8 @@ export async function checkScene(project, sceneId, { onChild, file = null, keep 
     rows.push(...readNumbers(clip.sight).filter((r) => ['alike', 'twice', 'stranger', 'gone', 'who'].includes(r.what)).map((r) => ({ id: r.what === 'alike' ? 'alike' : 'who', state: STATE[r.state] ?? 'open', text: r.text, at: r.at })));
   }
   // Blades of grass move in the wind, and the soil under them never does. Only looked at in what the app has drawn: what the video AI films goes its own ways.
-  if (scene.composite && !clip.along) {
+  // In a clip that shows it from elsewhere than today nobody knows where a spot of the ground has to be.
+  if (scene.composite && !clip.along && seenAsNow(clip)) {
     await tried('ground', 'look whether the ground stands still', async () => {
       const ground = await groundIn(planNow(project, scene), at(clip), { onChild: watched });
       return [ground && { id: 'ground', ...groundSays(ground) }];

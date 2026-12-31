@@ -236,6 +236,11 @@ export const hasOldBody = (scene, clip) => !!clip && showsBody(scene) && (clip.b
 export const GROUND = 2;
 const showsGround = (project, { composite: c }) => { const a = project.kit?.[c?.background?.asset]; return a?.kind === 'picture' && (c.background.wind > 0 || !!a.place); };
 const hasOldGround = (project, scene, clip) => !!clip && !clip.along && showsGround(project, scene) && (clip.ground ?? 1) < GROUND;
+// From where it sees a scene in which the viewer does something. The number goes up when a scene that is there already would be seen from elsewhere now. Since 2 the eyes stay
+// where they are while the body begins to turn, in a scene that goes on from another one. The plan tells where everything has to be in the pictures of a clip, and in one with
+// another number it may be somewhere else, see src/inspect/scene.js.
+export const EYES = 2;
+export const seenAsNow = (clip) => (clip.eyes ?? 1) === EYES;
 // What of a finished scene the app draws better now: ['ground', 'body'], only one of them, or null. The words for it stand in public/older.js.
 export function olderIn(project, scene, clip) {
   const older = [hasOldGround(project, scene, clip) && 'ground', hasOldBody(scene, clip) && 'body'].filter(Boolean);
@@ -249,7 +254,7 @@ const endOf = (project, c) => (c.camera.kind === 'you' ? onwardFrom(project, c).
 export const madeWith = (project, scene) => {
   const c = cleanScene(scene.composite);
   const kit = Object.fromEntries(filesOf(project, c).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }]));
-  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), ...(showsGround(project, scene) && { ground: GROUND }), settings: structuredClone(c), kit, ended: endOf(project, c) };
+  return { way: 'manual', ...(showsBody(scene) && { body: BODY }), ...(showsGround(project, scene) && { ground: GROUND }), ...(c.camera.kind === 'you' && { eyes: EYES }), settings: structuredClone(c), kit, ended: endOf(project, c) };
 };
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
