@@ -13,7 +13,7 @@ import { cleanScene, farOf, joinFilm, letGo, planOf, widthOf } from './composite
 import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { hasTime, looksOf, secondsToSay, timed } from './composite/spoken.js';
-import { goesOn, inTime, momentsToSpeak, shareOut, whatIsNext } from './composite/stories.js';
+import { goesOn, inTime, linesIn, momentsToSpeak, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
@@ -1237,9 +1237,8 @@ export function composerPage(box, hooks) {
   }
   // Somebody who has all their lines in one piece pastes them into the first field, and each one goes into its own.
   function pasteLines(e, from) {
-    const all = e.clipboardData.getData('text').split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-•*])\s+/, '').replace(/^["“](.*)["”]$/, '$1')).filter(Boolean);
     const fields = [...lines.querySelectorAll('textarea')].slice(from);
-    const each = shareOut(all, momentsToSpeak(project()).slice(from));
+    const each = linesIn(e.clipboardData.getData('text'), momentsToSpeak(project()).slice(from));
     if (!each) return;
     e.preventDefault();
     for (const [i, text] of each.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }

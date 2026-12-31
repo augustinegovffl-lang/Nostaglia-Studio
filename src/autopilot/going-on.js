@@ -23,7 +23,7 @@ function beforeScenes({ opening, asks, test }) {
   return { says: 'You said yes to the opening picture. Next is the short test: the first 16 seconds, the way your film will play. It costs nothing.', button: 'Go to the short test', to: 'test' };
 }
 // film: see describeFilm() in directed.js. asks: what is shown beside their own pictures and waits for a yes. ready: whether the scenes can be made. finished: when
-// the film was joined, or null.   Gives { says, button, to, scene, busy, watch }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
+// the film was joined, or null.   Gives { says, button, to, scene, busy, watch, asksWords }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
 // scenes that were made before the app drew something better made once more, see makeBetter() in directed.js. scene: the one
 // that is opened in the film. busy: nobody has to do anything, it is only shown. watch: the finished film is to be seen.
 export function whereItStands({ film, asks = [], ready, opening, test, finished = null }) {
@@ -32,7 +32,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   const at = (state) => scenes.find((s) => s.job?.state === state);
   // The app draws something better now than when it made these scenes. That comes first as long as there is no newer one, so that nobody says yes to what gets better with one press.
   const made = scenes.filter((s) => s.file);
-  if (made.length && made.every((s) => s.older) && !asks.length && !whole && !scenes.some((s) => BUSY.includes(s.job?.state))) return { ...whatIsBetter(scenes), to: 'better' };
+  if (made.length && made.every((s) => s.older) && !asks.length && !whole && !scenes.some((s) => BUSY.includes(s.job?.state))) return { ...whatIsBetter(scenes), to: 'better', asksWords: film.asksWords };
   const back = scenes.find((s) => s.state === 'wrong' || (s.sent !== null && s.state === 'look'));
   if (back) return { says: `${called(back)} waits for what you want to change${back.sent ? `: "${back.sent}"` : ''}.`, button: 'Open that scene', to: 'film', scene: back.scene };
   if (asks.length) return { says: 'Before it goes on, it needs your yes to a picture. It stands beside your originals.', button: 'Look at it', to: 'film' };
