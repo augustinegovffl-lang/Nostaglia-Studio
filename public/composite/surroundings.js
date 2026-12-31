@@ -903,8 +903,15 @@ ${NEARER}${WIND}
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
-      vec4 judge = judgeOf(at);
-      c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, at, judge, atX, atY, grain);
+      // How it suits the end of the way, and how much of it is shown yet as it suits the beginning.
+      float early = judgeLate < 1. && lastSeen(at) > 0. ? 1. - judgeLate : 0.;
+      vec3 own = c;
+      for (int n = 0; n < 2; n += 1) {
+        if (n == 0 ? early >= 1. : early <= 0.) continue;
+        vec4 judge = judgeOf(at, float(n));
+        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, at, judge, atX, atY, grain);
+        c = n == 0 ? so : mix(c, so, early);
+      }
     }
     gl_FragColor = vec4(c * light, mix(1., grass, told));
   }

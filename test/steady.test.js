@@ -59,7 +59,7 @@ test('only somebody who turns their head quickly gives the ground a chance to ch
   assert.deepEqual(turnsOf({ ...short, camera: { kind: 'still' } }), []);
 });
 
-test('between two quick turns every point of the ground is judged from one and the same spot', () => {
+test('between two quick turns every point of the ground is judged from one and the same spot, or goes slowly over from one to another', () => {
   for (const plan of [short, planFor('The can'), planFor('Filling it up')]) {
     const turns = turnsOf(plan).filter((x) => x.ends);
     assert.ok(turns.length > 1);
@@ -67,8 +67,22 @@ test('between two quick turns every point of the ground is judged from one and t
       const until = turns[i + 1]?.from ?? plan.seconds;
       const points = [x.to + 0.05, (x.to + until) / 2, until - 0.05].flatMap((t) => seenAt(plan, t));
       const [a, b] = [x.to + 0.01, until - 0.01].map((t) => judgedAt(plan, t));
-      for (const p of points) assert.ok(apart(judgeOf(a, plan.view, p), judgeOf(b, plan.view, p)) < 1e-9);
+      for (const early of [false, true]) for (const p of points) assert.ok(apart(judgeOf(a, plan.view, p, early), judgeOf(b, plan.view, p, early)) < 1e-9);
     });
+  }
+});
+
+test('only on a way that ends with a look down it goes over from one to another, slowly with the steps', () => {
+  const [, over, toCan, back] = turnsOf(short);
+  for (let t = 0; t < toCan.from; t += 0.05) assert.equal(judgedAt(short, t).late, 1, 'whoever is met is at the height of the eyes');
+  assert.ok(over.ends && toCan.ends.pitch < -40);
+  const late = (t) => judgedAt(short, t).late;
+  assert.deepEqual([late(toCan.from + 0.01), late(toCan.to), late(back.from - 0.01), late(short.seconds)], [0, 0, 1, 1]);
+  let [was, eyes] = [0, spotOf(short, eyesOf(short, toCan.to))];
+  for (let t = toCan.to + 1 / 30; t < back.from; t += 1 / 30) {
+    const [now, next] = [late(t), spotOf(short, eyesOf(short, t))];
+    assert.ok(Math.abs(now - was) < apart(eyes, next) + 1e-9, `${(now - was).toFixed(3)} within ${apart(eyes, next).toFixed(3)} m at ${t.toFixed(2)} s`);
+    [was, eyes] = [now, next];
   }
 });
 
@@ -84,7 +98,11 @@ test('it goes over from one to the other without a jump, and only while the head
 });
 
 // So far apart are the spots from which two scenes judge the points of the ground that are in the picture where one goes over into the other.
-const between = (a, b) => Math.max(...seenAt(b, 0).map((p) => apart(judgeOf(judgedAt(a, a.seconds), a.view, p), judgeOf(judgedAt(b, 0), b.view, p))));
+const between = (a, b) => {
+  const [x, y] = [judgedAt(a, a.seconds), judgedAt(b, 0)];
+  const far = [false, true].map((early) => Math.max(...seenAt(b, 0).map((p) => apart(judgeOf(x, a.view, p, early), judgeOf(y, b.view, p, early)))));
+  return Math.max(far[0], far[1] * (1 - Math.min(x.late, y.late)), Math.abs(x.late - y.late));
+};
 test('a scene begins with the same ground with which the one before it ends, also in the middle of a way', () => {
   const plans = scenes.map((s) => planOf(project, s.composite));
   for (let i = 1; i < plans.length; i += 1) assert.ok(between(plans[i - 1], plans[i]) < 0.02, `${scenes[i].title}: ${between(plans[i - 1], plans[i])} m`);
