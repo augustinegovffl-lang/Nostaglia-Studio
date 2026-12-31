@@ -21,7 +21,7 @@ import { cleanFrame, setBase } from '../scene-maker.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { givenAtFirst } from '../sight/given.js';
-import { whoIsIn } from './knows.js';
+import { throughOwnEyes, whoIsIn } from './knows.js';
 import { makeLooks } from './looks.js';
 import { doneBy } from './steps.js';
 import { drawTwin } from './twin.js';
@@ -112,7 +112,7 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
       if (!fs.existsSync(path.join(dir, file))) fs.copyFileSync(from, path.join(dir, file), fs.constants.COPYFILE_FICLONE);
       return { ...one, file };
     });
-    p.knows = { who: whoIsIn(project, scene, p), ...(turns && { turns }), ...(given.length && { given }) };
+    p.knows = { who: whoIsIn(project, scene, p), ...(throughOwnEyes(project, scene) && { own: true }), ...(turns && { turns }), ...(given.length && { given }) };
   }
   const alone = twins ? parts.filter((p) => p.of === 1) : [];
   for (const [i, p] of alone.entries()) {

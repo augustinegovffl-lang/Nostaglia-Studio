@@ -19,6 +19,7 @@ import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
+import { oneIsHeard } from './heard.js';
 import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
 import { stopHere } from './not-right.js';
@@ -730,6 +731,7 @@ function write(text, stay = false) {
   byHand = stay;
   plan = null;
   readPrompt();
+  brightStart();
   showFound().catch(() => {});
   $('#my-words').hidden = !myWords;
   $('#idea').focus({ preventScroll: true });
@@ -739,7 +741,7 @@ const showIdeas = ideaWall($('#idea-wall'), { modes: () => modes, use: write });
 $('#my-words').addEventListener('click', () => write(myWords, byHand));
 
 // The huss story is already written, so its shots go straight to the picture maker.
-$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); brightStart(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = usualHint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
@@ -813,6 +815,7 @@ function startOver() {
   myWords = '';
   $('#my-words').hidden = true;
   $('#idea').value = '';
+  brightStart();
   for (const { url } of picks) URL.revokeObjectURL(url);
   picks = [];
   chosen = null;
@@ -1517,13 +1520,15 @@ function openMoves(at = null) {
   box.addEventListener('close', () => watch.disconnect(), { once: true });
 }
 $('#animate').addEventListener('click', () => openMoves());
-// The film that somebody works on stands on top of the first page, with the one button that goes on with it. As long as it is there no other button is bright, except the
-// one for an idea that somebody writes there.
+// The film that somebody works on stands on top of the first page, with the one button that goes on with it. As long as it is there no other button is bright, until
+// somebody writes an idea there: then it is the one that makes a video of it.
 let filmStands = false;
 function brightStart() {
+  const writes = !!$('#idea').value.trim();
   $('#going').hidden = !!project || !filmStands;
+  for (const b of $('#going').querySelectorAll('.next')) b.classList.toggle('primary', !writes);
   $('#new').classList.toggle('primary', !filmStands && !project?.direction);
-  $('#new-form [name=go][value=video]').classList.toggle('primary', !filmStands || !!$('#idea').value.trim());
+  $('#new-form [name=go][value=video]').classList.toggle('primary', !filmStands || writes);
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
@@ -1531,6 +1536,7 @@ const going = goingPart($('#going'), {
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
+oneIsHeard();
 // The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
 $('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 

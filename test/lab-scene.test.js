@@ -155,6 +155,10 @@ test('Only a press puts a version into the film, and there it waits for a yes of
   const [job, was, before] = [live(), clipOf(2).file, whole()];
   assert.equal((await call('PUT', `/api/lab/${x.id}`, { film: 'nobody' })).status, 404);
 
+  // After an update the app may draw such a scene in another way. What they compared before it can still be watched, and the one that they choose is the one that they get.
+  const fromBefore = (p, file) => { p.media[p.scenes.find((s) => p.media[s.id]?.clips.some((c) => c.file === file)).id].clips.find((c) => c.file === file).key = 'from before an update'; saveProject(p); };
+  const seen = ({ project }) => { const p = getProject(project); return p.media[p.scenes[0].id].clip; };
+  fromBefore(getProject(slower.project), seen(slower));
   x = await put(x, { film: slower.id });
   assert.deepEqual([x.film.has, x.film.kept], [slower.id, false]);
   const made = getProject(slower.project);
@@ -163,7 +167,7 @@ test('Only a press puts a version into the film, and there it waits for a yes of
   assert.deepEqual([whole().scenes[0], whole().scenes[2], whole().direction, whole().kit], [before.scenes[0], before.scenes[2], before.direction, before.kit], 'and so does everything else');
   assert.equal(goesOn(film(), 2), true, 'the scene after it still begins where this one ends');
   const clip = clipOf(2);
-  assert.equal(clip.file, currentClip(made, made.scenes[0]).file, 'the very clip that they have watched');
+  assert.equal(clip.file, seen(slower), 'the very clip that they have watched');
   assert.ok([clip.file, clip.seen.moments].every((f) => fs.existsSync(path.join(mediaDir(id), f))));
   assert.ok(film().media[scene(2).id].clips.some((c) => c.file === was) && fs.existsSync(path.join(mediaDir(id), was)), 'the clip from before is still there');
 
@@ -177,6 +181,7 @@ test('Only a press puts a version into the film, and there it waits for a yes of
 
   // And back again to the one from before: nothing is copied a second time.
   const many = film().media[scene(2).id].clips.length;
+  fromBefore(film(), was);
   x = await put(x, { film: asIs.id });
   assert.deepEqual([x.film.has, clipOf(2).file, film().media[scene(2).id].clips.length], [asIs.id, was, many]);
   now = await over(job.id);

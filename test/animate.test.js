@@ -19,7 +19,7 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { cutIn, letTheAi, shorten } = await import('../src/animate/convert.js');
 const { whyNotByAi } = await import('../src/animate/index.js');
-const { whoIsIn } = await import('../src/animate/knows.js');
+const { throughOwnEyes, whoIsIn } = await import('../src/animate/knows.js');
 const { inWords } = await import('../src/animate/words.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
@@ -223,6 +223,8 @@ test('for every part of a clip the app knows who can be seen in it', () => {
   const out = does([{ what: 'out' }], [{ asset: 'wren', tall: 1.7, keys: [at(0, 0.2, 5)] }], { you: { does: [{ id: 'a1', what: 'out' }], car: { side: 'right' }, wait: 1.5 }, seconds: 8 });
   const [{ seen: through }] = whoIsIn({ kit: YOURS }, out);
   assert.ok(through[0] === '2' && !through.slice(3, 8).includes('2'), through);
+  // Then the viewer's own hands may be in the picture, and they are nobody who came in.
+  assert.deepEqual([gives, fills, out, hill].map((one) => throughOwnEyes({ kit: YOURS }, one)), [true, true, true, false]);
 });
 
 test('the choices that only a picture can answer are never given to the writer, and no sentence is taken for them', () => {

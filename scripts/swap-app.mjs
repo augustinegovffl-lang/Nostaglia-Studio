@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const { root, next, port, state, commit, at } = JSON.parse(process.argv[2]);
 const before = `${root}-before`;
@@ -25,6 +26,9 @@ async function opens() {
   child.once('error', (err) => say(err.message)).unref();
   return until(answers, 45000);
 }
+// The folder that this program was put into for itself.
+const own = path.dirname(fileURLToPath(import.meta.url));
+process.once('exit', () => { if (path.basename(own).startsWith('nostalgia-swap-')) fs.rmSync(own, { recursive: true, force: true }); });
 const ends = (step) => { fs.writeFileSync(`${state}.new`, JSON.stringify({ step, commit, at })); fs.renameSync(`${state}.new`, state); say(step); };
 
 await quit();

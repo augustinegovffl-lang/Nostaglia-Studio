@@ -17,6 +17,7 @@ import { goesOn, inTime, linesIn, momentsToSpeak, whatIsNext } from './composite
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
+import { alsoSounds } from './heard.js';
 import { STAYS, whatIsBetter } from './older.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
@@ -270,12 +271,13 @@ export function composerPage(box, hooks) {
     marked();
     requestAnimationFrame(onward);
   }
+  const nowHeard = alsoSounds(() => setPlaying(false));
   function setPlaying(on) {
     if (on === !!playing) return;
     playing = on ? { from: t >= c().seconds - 0.05 ? 0 : t, since: performance.now() } : null;
     play.textContent = on ? '❚❚' : '▶';
     play.setAttribute('aria-label', on ? 'Stop' : 'Play');
-    if (on) { openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
+    if (on) { nowHeard(); openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
   }
 
   // ---------- The camera of a film ----------
@@ -1298,7 +1300,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'row' }, [
         eyes ? button('Mark the eyes', findItsEyes(who, both, { opens: false }), { class: 'big primary', disabled: busy }) : null,
         button(open ? 'Show me the question' : 'Show it beside my originals', () => { if (open) document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); else startWork({ kind: 'pictures' }); }, { class: `big${eyes ? '' : ' primary'}`, disabled: busy || empty || !hooks.canMake() }),
-        button('See it large', safely(seeLarge), { class: 'big', disabled: !engine }),
+        button('See it large', safely(seeLarge), { class: 'big' }),
       ].filter(Boolean)),
     ];
   }
@@ -1498,10 +1500,12 @@ export function composerPage(box, hooks) {
     drawMakes();
   }
 
-  // The moment that is shown, as a picture in the size of the video and as fine as the video will be.
+  // The moment that is shown, as a picture in the size of the video and as fine as the video will be. While the scene is still being opened, it comes as soon as that is there.
   async function pictureNow() {
-    if (!engine) return null;
+    const asked = [project()?.id, sceneId];
     setPlaying(false);
+    await look();
+    if (!engine || !laid || project()?.id !== asked[0] || sceneId !== asked[1]) return null; // the scene can't be shown, and it says why there, or somebody has gone on meanwhile
     const was = sizeNow();
     try {
       engine.resize(WIDTH, HEIGHT);
@@ -1523,7 +1527,7 @@ export function composerPage(box, hooks) {
   // The whole picture without the page around it, before anything is made.
   async function seeLarge() {
     const blob = await pictureNow();
-    if (!blob) return;
+    if (!blob || document.querySelector('dialog[open]')) return; // or somebody has opened something else meanwhile
     const url = URL.createObjectURL(blob);
     const dialog = el('dialog', { class: 'large-picture', 'aria-label': 'The whole picture' }, [
       zoomable(el('img', { src: url, alt: 'The scene as it is now' })),

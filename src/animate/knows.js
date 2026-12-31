@@ -6,7 +6,7 @@
 import { focal, seenAt, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
 import { coveredBy, rootedAt } from '../../public/composite/seen.js';
-import { eyesOf, whereOf } from '../../public/composite/you.js';
+import { eyesOf, isYou, whereOf } from '../../public/composite/you.js';
 import { leaves } from './words.js';
 
 const ASPECT = 9 / 16;
@@ -60,3 +60,5 @@ export function whoIsIn({ id = '', kit }, scene, { from = 0, to = scene.seconds 
   const all = times.map((t) => new Map(plan.things.map((x) => [x.id, boxOf(plan, x, t)])));
   return plan.things.map((x) => ({ profile: plan.assets[x.asset]?.from?.id ?? null, name: plan.assets[x.asset]?.from?.name ?? x.name, type: typeOf(plan, x), seen: times.map((t, i) => howWell(plan, x, t, all[i])).join('') })).filter((w) => /[12]/.test(w.seen));
 }
+// Whether it is seen through the viewer's own eyes, with their own hands and legs in it, or their car. Nobody has to stand there for that.
+export const throughOwnEyes = ({ id = '', kit }, scene) => { const plan = planOf({ id, kit }, scene); return isYou(plan) || !!plan.you?.car; };

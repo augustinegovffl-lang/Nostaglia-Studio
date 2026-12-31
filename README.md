@@ -631,6 +631,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   taste-part.js      "Your taste" in the Autopilot's window. own-part.js: the three ways, and who may play
   film-part.js       "Your film" there, scene by scene. otherwise.js: what can be changed in a scene with one press. not-right.js: something in the finished film isn't right. pilot-parts.js: what these pages have in common
   going-part.js      The film on top of the first page, with its next step
+  heard.js           Only one film is heard at a time, and nothing whose window is closed
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, brush.js for painting over a picture, and eye-window.js for marking eyes
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips

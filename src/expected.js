@@ -56,7 +56,9 @@ export function expectedIn(project, scene, { still = false } = {}) {
 // Who joins in, who goes away, and whoever comes out of nowhere. Then the first picture says too little about the rest of the clip.
 const COMES = /\b(another|second|third|somebody|someone|friends?|crowds?|others|strangers?|visitors?|guests?|enters?|entering|appears?|appearing|arriv(es?|ing)|joins?|joining|multipl\w+|doubles?|splits?|cop(y|ies)|twins?|(comes?|coming|walks?|walking|runs?|running|jumps?|jumping|fl(y|ies|ying)|drives?|driving|steps?|stepping|rides?|riding) in(to)?)\b/i;
 const GOES = /\b(leaves?|leaving|disappears?|vanish\w*|gone|(goes|going|walks?|walking|runs?|running|fl(y|ies|ying)|drives?|driving) (away|off|out))\b/i;
-// What the clip of a scene is compared with that begins with a picture that somebody brought: { most: how many living beings its words name at least }.
+const OWN_EYES = /\b(my|pov|first[- ]person|own hands?|viewer)\b/i;
+// What the clip of a scene is compared with that begins with a picture that somebody brought: { most: how many living beings its words name at least, own: whether it is
+// seen through the viewer's own eyes, so that their hands may be in it }.
 // Null for every other scene, and where the words bring somebody in or say that there are many. Who it was that began the clip is seen in its picture.
 function likeIt(project, scene) {
   if (!theirPicture(project, scene)) return null;
@@ -65,7 +67,8 @@ function likeIt(project, scene) {
   const cast = castOf(project, scene).filter((u) => u.type === 'character');
   if (cast.some((u) => howManyAre(u.name, u.description ?? ''))) return null;
   const rest = cast.reduce((t, u) => t.replace(nameIn(u.name), ' '), text);
-  return { first: null, most: cast.length + named(rest).filter(({ looks }) => another(looks, rest)).length };
+  const own = OWN_EYES.test(text) || /\bI\b/.test(text) || (scene.direct?.hands ?? 'none') !== 'none';
+  return { first: null, most: cast.length + named(rest).filter(({ looks }) => another(looks, rest)).length, ...(own && { own }) };
 }
 // What the app knew about a clip when it drew the picture that this begins with, or null: somebody has changed the scene since, so it may be about
 // something else now. When the app makes a scene again, it only puts sentences in front of the movement, and none of them brings anybody in.
@@ -88,7 +91,7 @@ export function knownOf(project, scene) {
 // exactly the same second as the scene, so the seconds before and after count as well.
 const AROUND = 0.2;
 const seenAround = (seen, at) => { const tenth = seen.length - 1; return Math.min(...[...seen].filter((_, i) => Math.abs(i / tenth - at) < AROUND + 0.01).map(Number)); };
-function filmedIn(project, scene, { who, first }) {
+function filmedIn(project, scene, { who, first, own }) {
   const use = (w) => project.uses?.find((u) => u.id === w.profile) ?? null;
   const looks = (w) => use(w)?.description ?? '';
   const characters = who.filter((w) => w.type === 'character');
@@ -107,7 +110,7 @@ function filmedIn(project, scene, { who, first }) {
     loose: false,
     alone: one && people.length === 1 && !use(characters[0])?.person && [null, 'person'].includes(one.kind) ? { name: one.name, ...(use(characters[0])?.pictures?.length > 0 && { model: use(characters[0]).pictures.map(media), own: true }) } : null,
     ...(!several && { like: {
-      first, most: people.length, began: characters.filter((w) => w.seen[0] === '2').length,
+      first, most: people.length, began: characters.filter((w) => w.seen[0] === '2').length, ...(own && { own }),
       // Who was there from the beginning and should still be there in each of the moments, and in which of them each thing should be there.
       stay: MOMENTS.map((_, k) => characters.filter((w) => w.seen[0] === '2' && clear(w)[k]).map((w) => w.name)),
       sees: things.map((w) => ({ began: w.seen[0] === '2', at: clear(w) })),
