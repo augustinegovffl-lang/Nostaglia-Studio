@@ -180,7 +180,10 @@ test('a picture can run back for longer beyond its left edge, and everything tha
   assert.ok(jumps(usual, 40) >= 2, 'without it other parts follow soon');
   assert.equal(jumps(longer, 40), 0, 'with it one and the same picture goes on');
   near(seen(longer, TURNS - 1), at.left, step, 'from its left edge on');
-  for (let i = 0; i < TURNS; i += 1) if (past(i) > 80) for (const n of [0, 1, 2]) assert.deepEqual(row(longer, i, n), row(usual, i, n), `the same as before ${past(i)} degrees beyond it`);
+  // Its clouds as well, also where the picture has run back past its own middle. They get longer there, from the left edge on.
+  const cloudy = (i) => { const [a, , b] = row(longer, i, 3); return row(longer, i, 2)[2] < 0.5 ? a : b; };
+  for (let i = TURNS - 1; past(i) < 40; i -= 1) near(cloudy(i), at.left + 0.4 * past(i) * RAD, step, `the clouds ${past(i)} degrees beyond it`);
+  for (let i = 0; i < TURNS; i += 1) if (past(i) > 80) for (const n of [0, 1, 2, 3]) assert.deepEqual(row(longer, i, n), row(usual, i, n), `the same as before ${past(i)} degrees beyond it`);
   assert.deepEqual(wayAround(at, columns), usual);
 });
 
@@ -240,6 +243,18 @@ test('a road that runs out of the picture at its left edge goes on there without
   assert.ok(Math.min(...longer) > 120 && Math.max(...longer) < H - 20, `a road all the way: ${Math.min(...longer)} to ${Math.max(...longer)}`);
   assert.ok(step(usual) > 8, `without it there is a step: ${step(usual)}`);
   assert.ok(step(longer) <= 4, `and with it there is none: ${step(longer)}`);
+});
+
+// The clouds come from the edge at which it turned round, all along. With the nearer edge they would jump where it has run back past its middle.
+test('the sky above a picture that runs back for a long way has no upright line', { skip }, async () => {
+  // Darker to the left than to the right, so both halves of it are told apart.
+  const askew = (x, y) => placeAt(x, y, { path: false, cloud: false }).map((v) => v * (0.7 + 0.5 * x));
+  const middle = (at.right - at.left) / 2 / RAD;
+  const looking = { yaw: at.left / RAD - middle, pitch: 24 };
+  const [get] = await looks('askew', askew, [looking], { edges: { left: 45 } });
+  const strips = Array.from({ length: 30 }, (_, i) => mean(get, [i * 6, 4, i * 6 + 6, 120]));
+  const change = strips.slice(1).map((c, i) => Math.max(...c.map((v, k) => Math.abs(v - strips[i][k]))));
+  assert.ok(Math.max(...change) < 5, `${change.map((v) => v.toFixed(1))}`);
 });
 
 test('no seam where the background ends', { skip }, async () => {
