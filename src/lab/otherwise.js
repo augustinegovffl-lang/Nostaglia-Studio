@@ -4,6 +4,7 @@
 // Nothing is guessed out of what somebody wrote. They press one, the scene is made again with that and nothing else, and then they say yes or no to it.
 import { makesAgain, theFilm, whyNotYet } from '../autopilot/directed.js';
 import { giveTime } from '../composite/words.js';
+import { currentClip } from '../media.js';
 import * as store from '../storage.js';
 import { oneScene } from './film.js';
 import { applyChange, choicesFor, whyNotVary } from './variables.js';
@@ -48,9 +49,10 @@ export function makeOtherwise(id, which) {
   const wanted = changesFor(project, id).find((c) => c.id === which);
   if (!wanted) throw fail('That can\'t be changed in this scene any more.', 409);
   const [{ composite, durationSec, sayAt }] = applyChange(oneScene(project, id), wanted.change).scenes;
+  const [file, yes] = [currentClip(project, scene)?.file, project.review?.[id]]; // perhaps that one was better after all, see src/composite/before.js
   if (project.review) delete project.review[id]; // this is what they want instead, and whether it is right they say when they see it
   Object.assign(scene, { composite, durationSec }, sayAt !== undefined && { sayAt });
   giveTime(project, scene); // words that were written after it was drawn have no time in it yet
   store.saveProject(project);
-  makesAgain(project, id, wanted.says);
+  makesAgain(project, id, wanted.says, file ? { about: file, ...(yes?.state === 'kept' && yes.clip === file && { was: yes }) } : {});
 }

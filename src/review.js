@@ -25,6 +25,8 @@ import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
 import { usedIn } from './library.js';
 import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
+import { anyway } from './anyway.js';
+import { notesOn } from './autopilot/notes.js';
 import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
 import { framing, inJerks, ranAway, standStill } from './production/camera.js';
@@ -418,7 +420,7 @@ export function describeReview(project) {
   const count = (state) => scenes.filter((s) => s.made && s.state === state).length;
   return {
     scenes, counts: { all: scenes.length, made: scenes.filter((s) => s.made).length, kept: count('kept'), wrong: toFix(project).length, stuck: scenes.filter((s) => s.stuck).length, again: count('again'), open: count('open') },
-    ...(isDrawnHere(project.options) ? {} : { note: true }), ...(isComposite(project.options) && { own: true }), ...(isForEyes(project) && (canLook() || canMeasure()) && { eyes: { left: left.size, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
+    ...(isDrawnHere(project.options) ? {} : { note: true }), ...(isComposite(project.options) && { own: true }), ...(project.direction && { notes: anyway('What somebody wrote down about their film', () => notesOn(project), []) }), ...(isForEyes(project) && (canLook() || canMeasure()) && { eyes: { left: left.size, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
   };
 }
 // The finished videos, the newest first: what was measured in each, what is different in it, and whether it can come back.

@@ -121,8 +121,9 @@ export const canBeBetter = (better, { again, bright }) => el('div', { class: 'ca
 // seconds } the film from its beginning to the end of this scene, because a scene alone doesn't say how it follows the one before it.
 // changes(): what the app can change in it by itself, one press each, see otherwise.js.
 // better: what the app draws better now than when it made this scene, see older.js. That comes before the yes. again(): has every such scene made once more.
+// before: the scene as it was before they wanted something else in it. They can look at that one too, and take it back.
 export function askAboutScene(asks, { goesOn, answer, compare, changes, again }) {
-  const { n, name, url, upTo, given, rows, then, byAi, compares, text, better } = asks;
+  const { n, name, url, upTo, given, rows, then, byAi, compares, text, better, before } = asks;
   const next = then && (then.join ? 'join all scenes' : then.name ? `make the next one: ${then.name}` : `${then.look ? 'look at' : 'make'} scene ${then.n}`);
   const more = next && (!goesOn || !!then.name);
   const quiet = [
@@ -133,16 +134,17 @@ export function askAboutScene(asks, { goesOn, answer, compare, changes, again })
   const box = sideBySide({
     question: `Is scene ${n} right? "${name}"`, says,
     made: byAi ? 'generated' : 'composited', originals: given, result: { url, kind: 'clip' }, checks: sceneChecks(rows),
-    names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
+    names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: before ? 'The one before was better' : 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
     example: 'Something else? Write it down, for example: I turn my head too early', ready: changes, first: better ? canBeBetter(better, { again, bright: true }) : null,
-    onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
+    onAnswer: (what, note) => answer(what === 'no' && before ? { yes: true, pick: 'before' } : { yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
     more: quiet.length ? [el('div', { class: 'also' }, quiet)] : [],
   });
   const film = box.querySelector('.side-result > video');
   playSign(film);
-  if (upTo) {
-    const ways = [['Only this scene', url], [`Your film up to here, ${Math.round(upTo.seconds)} seconds`, upTo.url]].map(([what, from]) => button(what, () => {
-      for (const w of ways) w.setAttribute('aria-pressed', String(w === ways[from === url ? 0 : 1]));
+  if (upTo || before) {
+    const all = [[before ? 'The new one' : 'Only this scene', url], before && ['The one before', before], upTo && [`Your film up to here, ${Math.round(upTo.seconds)} seconds`, upTo.url]].filter(Boolean);
+    const ways = all.map(([what, from], i) => button(what, () => {
+      for (const w of ways) w.setAttribute('aria-pressed', String(w === ways[i]));
       film.src = from;
       film.play().catch(() => {});
     }, { class: 'chip', 'aria-pressed': String(from === url) }));
@@ -153,8 +155,8 @@ export function askAboutScene(asks, { goesOn, answer, compare, changes, again })
 
 // How their words sound. asks: { lines, open, by, plan, then, text }, see linesOf() in src/autopilot/lines.js. then: what comes after a yes, { n } for a scene that is
 // made again, { join } for the whole film, or null when they have to say something else before.   goesOn: whether that happens by itself.   open(scene): shows a
-// scene, so that they can write other words.
-export function askAboutLines(asks, { goesOn, answer, open: show }) {
+// scene, so that they can write other words.   first: the scene whose line they want to hear in another way, or null. Then they can say how right away.
+export function askAboutLines(asks, { goesOn, answer, open: show, first = null }) {
   const { lines, open, by, plan, then, text } = asks;
   const next = then && (then.join ? 'join all scenes' : `make scene ${then.n} again`);
   const takesAbout = (n) => (plan ? ` (about ${n} credits)` : '');
@@ -162,20 +164,23 @@ export function askAboutLines(asks, { goesOn, answer, open: show }) {
     const how = el('input', { type: 'text', maxLength: 80, value: l.how, placeholder: 'For example: quieter, close to tears', 'aria-label': `How the line of scene ${l.n} should sound` });
     // What the voice is told about how to say it takes credits as well.
     const takes = () => { const wish = how.value.trim().length; return `Say it again${takesAbout(Math.ceil((l.again + (wish && wish + 3)) / 10) * 10)}`; };
-    const again = button(takes(), () => answer({ yes: false, words: how.value, scenes: [l.scene] }));
+    const again = button(takes(), () => answer({ yes: false, words: how.value, scenes: [l.scene] }), { class: l.scene === first ? 'primary' : '' });
     how.oninput = () => { again.textContent = takes(); };
-    const more = el('div', { class: 'row', hidden: true }, [how, again, button('Write other words', () => show(l.scene), { class: 'text' })]);
-    const change = button('Change it', () => { more.hidden = !more.hidden; change.setAttribute('aria-expanded', String(!more.hidden)); if (!more.hidden) { how.focus({ preventScroll: true }); more.scrollIntoView({ block: 'nearest' }); } }, { class: 'text' });
+    const more = el('div', { class: 'row', hidden: l.scene !== first }, [how, again, button('Write other words', () => show(l.scene), { class: 'text' })]);
+    const toField = () => { change.setAttribute('aria-expanded', String(!more.hidden)); if (!more.hidden) { how.focus({ preventScroll: true }); more.scrollIntoView({ block: 'nearest' }); } };
+    const change = button('Change it', () => { more.hidden = !more.hidden; toField(); }, { class: 'text' });
+    if (l.scene === first) requestAnimationFrame(toField); // as soon as it is on the page
     const [isOpen, number] = [open.includes(l.n), el('span', { class: 'story-n', textContent: l.n, title: `Scene ${l.n}` })];
     if (isOpen || !l.url) return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), hint('New words. Nobody has said them yet.')]);
     return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), l.own ? hint('Your own recording') : change, el('audio', { src: l.url, controls: true, preload: 'metadata' }), ...(l.own ? [] : [more])]);
   }));
   const right = lines.length === 1 ? 'It sounds right' : 'They sound right';
+  const bright = lines.some((l) => l.scene === first) ? 'big' : 'primary big';
   return el('div', {}, [
     el('div', { class: 'between' }, [el('h3', { textContent: lines.length === 1 ? 'Does your line sound right?' : 'Do your lines sound right?' }), lines.length > 1 && !open.length ? button('Play them all', () => inARow(list)) : null].filter(Boolean)),
     el('p', { textContent: text }), list,
     el('div', { class: 'row' }, open.length ? [button(`Let ${by} say the new words${takesAbout(asks.credits)}`, () => answer({ yes: false, scenes: [] }), { class: 'primary big' })] : [
-      button(next && !goesOn ? `${right}, ${next}` : right, () => answer({ yes: true, ...(next && { pick: 'next' }) }), { class: 'primary big' }),
+      button(next && !goesOn ? `${right}, ${next}` : right, () => answer({ yes: true, ...(next && { pick: 'next' }) }), { class: bright }),
       next && !goesOn ? button(lines.length === 1 ? 'Only keep it' : 'Only keep them', () => answer({ yes: true }), { class: 'text' }) : null,
     ].filter(Boolean)),
     next && goesOn && !open.length ? hint(`After your yes it goes on by itself: ${next}.`) : null,

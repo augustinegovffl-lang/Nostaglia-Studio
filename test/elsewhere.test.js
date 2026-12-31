@@ -9,7 +9,7 @@ import { ownLibrary } from './own-library.js';
 const { ok, add } = await ownLibrary(test);
 const { nextOfStory } = await import('../public/composite/stories.js');
 const { lookKey } = await import('../src/approval/look.js');
-const { add: write, edit, one } = await import('../src/autopilot/db.js');
+const { add: write, all, edit, one } = await import('../src/autopilot/db.js');
 const { askingOf, describeFilm, wishOf } = await import('../src/autopilot/directed.js');
 const { addJob, quiet, stopEverything } = await import('../src/autopilot/engine.js');
 const { goingOn } = await import('../src/autopilot/going-on.js');
@@ -164,6 +164,31 @@ test('Whether a finished film is any good is only asked for as long as it is fin
   assert.deepEqual([await asked(), describeFilm(getProject(id)).whole], [[], false], 'they have written another line, and that needs a voice first');
 });
 
+test('The app still looks at a finished film, and they change something in it: that comes first, and nobody looks at the old one any more', async () => {
+  const { id, second, now, change, keep } = await film('Betsy waits for nobody', { asks: false });
+  await keep();
+  const p = getProject(id);
+  p.exports = [{ file: 'film.mp4', film: true, preview: false, scenes: p.scenes.map((s) => currentClip(p, s).file).join(' '), createdAt: new Date().toISOString() }];
+  saveProject(p);
+  // The film is joined, and what comes after that has not begun yet.
+  const job = addJob({ kind: 'joined', title: p.title, project: id, wants: {} });
+  const state = () => one('SELECT state, step, later FROM jobs WHERE id = ?', job);
+  edit('jobs', job, { step: 'joined', later: '2999-01-01T00:00:00.000Z' });
+  for (const name of ['whole', 'film']) write('steps', { job, name, state: 'done', gave: {} });
+  assert.deepEqual([describeFilm(getProject(id)).joins?.state, describeFilm(getProject(id)).whole], ['waiting', true], 'until the film is written down it is still being joined');
+  write('steps', { job, name: 'joined', state: 'done', gave: {} });
+  edit('jobs', job, { step: 'inspect' });
+  const card = () => { const { whole, joins, next } = describeFilm(getProject(id)); return [whole, joins, next && [next.does, next.scene]]; };
+  assert.deepEqual(card(), [true, null, null]);
+  await change(0.4);
+  assert.deepEqual(card(), [false, null, ['make', second]], 'the card of the film doesn\'t say that it is being joined');
+  assert.match((await now()).strip.says, CHANGED);
+  edit('jobs', job, { later: null });
+  addJob({ kind: 'joined', title: 'Another one', project: 'nowhere', wants: {} }); // wakes the engine up
+  for (let i = 0; i < 100 && state().state !== 'done'; i += 1) await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual([state().state, all('SELECT name, gave FROM steps WHERE job = ? AND name IN (\'inspect\', \'finish\') ORDER BY name', job).map((s) => [s.name, s.gave])], ['done', [['finish', { left: true }], ['inspect', { left: true }]]]);
+});
+
 test('What has stopped doesn\'t stand in the way once something else comes first, or once it is done in another way', async () => {
   const { id, second, now, change, keep } = await film('Betsy and the wind', { asks: false });
   const stopped = (kind, step) => { const job = addJob({ kind, title: 'Betsy', project: id, wants: {} }); edit('jobs', job, { state: 'failed', step, error: 'No room', ended: new Date().toISOString() }); return () => one('SELECT state FROM jobs WHERE id = ?', job).state; };
@@ -174,6 +199,10 @@ test('What has stopped doesn\'t stand in the way once something else comes first
   await change(0.4);
   assert.match((await now()).strip.says, CHANGED);
   assert.equal(joined(), 'stopped');
+  // The same when the app could not look at a film that is another one since then.
+  const seen = stopped('joined', 'inspect');
+  await now();
+  assert.equal(seen(), 'stopped');
   // A line that no voice could say yet, and then they record it themselves.
   await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: second, narration: 'Here we are.' }] });
   const said = stopped('lines', 'speak');

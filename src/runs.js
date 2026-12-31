@@ -23,6 +23,7 @@ import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { giveNotes } from './composite/how-said.js';
 import { beginAgain } from './composite/begins.js';
+import { filesIn } from './composite/made.js';
 import { giveTime, staysAsDrawn } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
@@ -2545,7 +2546,7 @@ async function join(run) {
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');
   const narrated = isNarrated(options);
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
-  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, soft, laid, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), spoken, speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed, voice: narrated ? null : speakerIn(project), unspoken });
+  await addFilm(run, { file, target, seconds, warnings, plain, preview, faded, soft, laid, ...(!preview && project.direction && { scenes: filesIn(project) }), key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), spoken, speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed, voice: narrated ? null : speakerIn(project), unspoken });
   if (!preview && isComposite(options)) forgetJoined(project, 0); // it is all in there now
 }
 // The scenes of a project one after the other in one file, with everything that is heard in it. dir: the folder for what is only needed meanwhile. quick: only to look at for now.
@@ -2683,8 +2684,8 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted,
 }
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time. unspoken: the scenes whose words nobody
-// says, because the voice did not work.
-async function addFilm(run, { take, meeting, starts, begins, cuts, faded, soft, laid, spoken, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+// says, because the voice did not work. scenes: see filesIn in src/composite/made.js.
+async function addFilm(run, { take, meeting, scenes, starts, begins, cuts, faded, soft, laid, spoken, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const drawn = isFilm(store.getProject(run.projectId).options);
   const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, faded, spoken, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
@@ -2693,7 +2694,7 @@ async function addFilm(run, { take, meeting, starts, begins, cuts, faded, soft, 
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(hushed && { hushed }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), ...(spoken?.length && { spoken: spoken.map((p) => p.map((v) => Math.round(v * 100) / 100)) }), ...(soft?.length && { soft }), ...(laid && { laid }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(scenes && { scenes }), ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(hushed && { hushed }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), ...(spoken?.length && { spoken: spoken.map((p) => p.map((v) => Math.round(v * 100) / 100)) }), ...(soft?.length && { soft }), ...(laid && { laid }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ];
     for (const x of [...old, ...p.exports.splice(10)]) forgetVersion(p, x.file);

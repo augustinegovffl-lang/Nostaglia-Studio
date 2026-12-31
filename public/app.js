@@ -21,6 +21,7 @@ import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
 import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
+import { stopHere } from './not-right.js';
 import { copier, otherStories, part, playSign, saysEarlier, when } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { askScenes } from './scenes-part.js';
@@ -386,7 +387,7 @@ const openTests = () => testsWindow($('#tests'), {
 $('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
-const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: openFilm, lab: openLab, voices: openVoices }); };
+const openPilot = ({ line = null } = {}) => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: openFilm, lab: openLab, voices: openVoices, line }); };
 // In a small window the one bright button of a film lies below the edge, and nobody looks for what they can't see.
 const toBright = () => { if (isComposite() && $('#asks').hidden) [...$('#composer').querySelectorAll('.primary')].find((b) => b.offsetParent)?.scrollIntoView({ block: 'nearest' }); };
 // watch: somebody wants to see the finished film. It comes to the top and plays, wherever the page stood before. A browser that wants a press on the film itself
@@ -1248,6 +1249,7 @@ function nextStep() {
 
 // video: the newest one. full: the newest one in full size, when the newest is only a preview. next: what comes after that preview.
 let filmChange = null;
+let filmStop = null; // the button for whoever finds something wrong in a film that follows a plan, see not-right.js
 let filmNext = null;
 // The voice that fits couldn't be asked when this video was made, and now it can.
 const voiceWaits = (video) => !!video?.voice?.free && !!project.betterVoice;
@@ -1260,28 +1262,31 @@ function aboutCredits({ name, credits }) {
 // The app checks all of a video when somebody presses here. The Autopilot does that by itself right after it was joined, and then the button leads to what was found.
 function wholeCheck(video, open) {
   const at = base();
-  const press = el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: open });
-  const says = el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' });
+  const [press, says] = [el('button', { type: 'button', onclick: open }), el('span', { class: 'hint' })];
+  const name = (what, about) => { press.textContent = what; says.textContent = about; };
   const look = async () => {
     const { report, job } = await api(`${at}/inspect`);
-    if (report?.file === video.file) {
-      press.textContent = 'See what the app has found';
-      says.textContent = `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`;
-    } else if (['waiting', 'working'].includes(job?.state)) {
-      says.textContent = job.state === 'working' ? 'The app is checking it right now.' : job.note ? `The app checks it by itself. ${job.note}` : 'The app checks it as soon as it is its turn.';
+    if (report?.file === video.file) name('See what the app has found', `It has checked all of it. ${[report.points, report.of].map((n) => Math.round(n * 10) / 10).join(' of ')} points, for what could be checked.`);
+    else if (['waiting', 'working'].includes(job?.state)) {
+      name('See how far it is', job.state === 'working' ? 'The app is checking it right now.' : job.note ? `The app checks it by itself. ${job.note}` : 'The app checks it as soon as it is its turn.');
       setTimeout(() => { if (press.isConnected) look().catch(() => {}); }, 5000);
-    }
+    } else notYet();
   };
+  const notYet = () => name('Let the app check all of it', 'More than 30 checks and up to 100 points, for what can be checked');
+  notYet();
   look().catch((err) => console.error(err));
   return el('div', { class: 'row' }, [press, says]);
 }
 function renderFilm(video, full, next = null) {
   filmChange?.show(true, isActive(myRun()));
+  filmStop?.show();
   filmNext?.show(next);
   $('#film').hidden = !video;
   // While a film in one take is being made, an earlier video is only kept at hand.
   const earlier = !!project.meeting?.on || (!!project.oneTake && !project.oneTake.finished);
-  const now = video && JSON.stringify([video.url, project.verdict, voiceWaits(video), earlier]);
+  // Of a film that follows a plan one scene is changed at a time, and it says yes or no to it. Until the scenes are joined again, this is still the film from before.
+  const [follows, before] = [!!project.direction, !!project.direction && !!video && !video.preview && video.key !== project.filmKey];
+  const now = video && JSON.stringify([video.url, project.verdict, voiceWaits(video), earlier, before]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
   if (earlier) $('#film').before($('#take'));
@@ -1304,33 +1309,37 @@ function renderFilm(video, full, next = null) {
     name();
     filmChange.show(true, isActive(myRun()));
   }
+  filmStop = follows && starts.length && !small && !earlier ? stopHere({ film, starts, project: () => project, open: (id, at) => review.open(id, { wrong: { at } }), notes: { load: async () => (await api(`${base()}/notes`)).text, forget: safely(async (id) => take(await api(`${base()}/review`, { method: 'POST', body: { forget: id } }))) } }) : null;
+  filmStop?.show();
   const seen = el('div', { class: 'film-seen' }, [film]);
   playSign(film); // one that stands still looks like a photo
   const all = [
     seen,
     el('div', {}, [
-      el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : 'Your video is ready' }),
+      el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : before ? 'Your film from before the last change' : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
       ...(video.warnings || []).filter((w) => !(voiceWaits(video) && w.startsWith('A free voice'))).map((w) => el('p', { class: 'warn', textContent: w })),
       ...(voiceWaits(video) ? [
         el('p', { textContent: `A free voice speaks in this one. ${speakerOf(project.options.voice)} can speak now.` }),
         el('button', { class: 'primary', textContent: `Make it again with ${speakerOf(project.options.voice)}`, onclick: () => startWork({ kind: small ? 'preview' : 'video' }) }),
       ] : []),
+      before ? el('p', { textContent: 'You have changed something since then. The new film comes here as soon as its scenes are joined, and this one stays too.' }) : null,
       video.voice?.credits ? aboutCredits(video.voice) : null,
-      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      filmStop,
+      filmStop ? null : el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
       ...(small || earlier ? [] : [wholeCheck(video, () => { film.pause(); openReport(); })]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
-        el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
+        el('a', { class: earlier || before ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
         video.plainUrl ? el('a', { class: 'button', href: video.plainUrl, download: fileName(' (no music)'), textContent: 'Save without music' }) : null,
       ]),
       ...(video.plainUrl ? [
         el('p', { class: 'hint', textContent: 'Want a famous song? Save without music, then add the song in TikTok or YouTube when you post.' }),
       ] : []),
-      isOwn() ? null : verdictBox(project.verdict, safely(async (body) => { take(await api(`${base()}/verdict`, { method: 'PUT', body })); learned = await api('/api/learned'); })),
+      isOwn() ? null : verdictBox(project.verdict, safely(async (body) => { take(await api(`${base()}/verdict`, { method: 'PUT', body })); learned = await api('/api/learned'); }), filmStop ? 'To have something in this one made another way, stop it there and press "Something is wrong here".' : ''),
     ]),
   ];
   $('#film').replaceChildren(...(earlier ? [el('details', {}, [el('summary', { textContent: 'Your earlier video' }), el('div', { class: 'film' }, all)])] : all));
@@ -1386,6 +1395,7 @@ const references = referencePage($('#masters'), {
 const review = reviewPanel($('#review'), {
   project: () => project, run: () => myRun(), newest: () => (project.exports || []).find((x) => x.film), api, base, safely, take, flush: () => flushSave(), pickFile,
   startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => (isComposite() ? (review.close(), composer.openScene(id)) : showCard(id)),
+  pilot: openPilot, toFilm: () => $('#film').scrollIntoView({ block: 'start' }),
   closed: async (again) => {
     if (!again) return refresh();
     if (await openProject(project.id)) review.open('all');

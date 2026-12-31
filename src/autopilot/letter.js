@@ -6,11 +6,13 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { planNow } from '../approval/does.js';
 import { describeDrawer } from '../drawer.js';
 import { result as examResult } from '../inspect/exam.js';
 import { describeInspection, inspectionOf } from '../inspect/index.js';
 import { describeExperiment } from '../lab/index.js';
 import { writerModelDir } from '../local.js';
+import { currentClip } from '../media.js';
 import { entries } from '../record.js';
 import { listRuns } from '../runs.js';
 import * as store from '../storage.js';
@@ -19,6 +21,7 @@ import { all, canRemember, isThere, one } from './db.js';
 import { describeEngine, nameOfKind, stepsOf } from './engine.js';
 import { GB, macNow, MODES, settings, spentThisMonth } from './guard.js';
 import { nameOf } from './learning.js';
+import { notesOn } from './notes.js';
 import { tasteLines } from './taste.js';
 
 const MOST = 16000; // letters, so that it fits into one message
@@ -94,7 +97,7 @@ function mendedIn(project) {
   const list = project ? all('SELECT n, what, try, outcome, seconds FROM repairs WHERE project = ? ORDER BY at DESC LIMIT 8', project).reverse() : [];
   return list.map((r) => `  Scene ${r.n}, ${r.what}: try ${r.try}, ${r.outcome}${r.seconds ? `, ${mins(r.seconds)}` : ''}.`);
 }
-const saidOf = (project) => (project ? all('SELECT kind, value, words, about FROM feedback WHERE project = ? ORDER BY id LIMIT 10', project) : [])
+const saidOf = (project) => (project ? all("SELECT kind, value, words, about FROM feedback WHERE project = ? AND kind <> 'note' ORDER BY id LIMIT 10", project) : [])
   .map((f) => `  You said: ${f.kind}${f.value === null ? '' : ` ${f.value}`}${f.words ? ` "${f.words}"` : ''}.`);
 
 // Whom Gemma saw in the clips in which something was odd to it, next to the picture that each of them began with. How steady its counting is, nobody knows yet.
@@ -192,4 +195,29 @@ export async function letter({ experiment = null } = {}) {
   ];
   // What is at the end can be left out most easily.
   return withoutPrivate(parts.map((p) => p.filter(Boolean)).filter((p) => p.length > 1).map((p) => p.join('\n')).join('\n\n')).slice(0, MOST);
+}
+
+// What somebody has written down about their finished film, see notes.js, with everything that is needed to see the same moments again: the version of the app, when each of these
+// scenes was made, what happens in it, and how it is set. The film itself isn't in it.
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export function filmLetter(project) {
+  const [film, notes] = [(project.exports ?? []).find((x) => x.film && !x.preview), notesOn(project)];
+  if (!film || !notes.length) throw Object.assign(new Error('Nothing is written down about this film yet.'), { status: 409 });
+  const numberOf = (id) => project.scenes.findIndex((s) => s.id === id) + 1;
+  const begins = (id) => film.starts?.find((s) => s.id === id)?.at ?? 0;
+  const facts = [...new Set(notes.map((n) => n.scene))].flatMap((id) => {
+    const scene = project.scenes[numberOf(id) - 1];
+    const clip = currentClip(project, scene);
+    const [set, rows] = [clip?.settings ?? scene.composite, clip?.beside?.rows ?? []];
+    const does = planNow(project, { ...scene, composite: set }).you?.does ?? [];
+    return [
+      `Scene ${numberOf(id)}: ${scene.durationSec} s, made ${clip ? when(clip.createdAt) : 'not at all'}, ground ${clip?.ground ?? 0}, body ${clip?.body ?? 0}. ${does.map((d) => `${d.what} ${d.from.toFixed(1)} to ${d.to.toFixed(1)}`).join(', ')}.`,
+      ...rows.filter((r) => r.state === 'found').map((r) => `  Found by the app: ${r.text}`), `  ${JSON.stringify(set)}`,
+    ];
+  });
+  return withoutPrivate([
+    `What should be different in my film "${project.title}", made with Nostalgia Studio:`,
+    ...notes.map(({ scene, at, words }, i) => `${i + 1}. Scene ${numberOf(scene)}, "${project.scenes[numberOf(scene) - 1].title}"${at === null ? '' : `, at ${clock(begins(scene) + at)} of the film (${at} s into the scene)`}: ${quoted(words)}`),
+    '', `For whoever looks into it: version ${version()}, the film was joined ${when(film.createdAt)} and lasts ${Math.round(film.durationSec * 10) / 10} s, ${film.width}x${film.height}.`, ...facts,
+  ].join('\n')).slice(0, MOST);
 }

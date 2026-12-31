@@ -57,7 +57,7 @@ test('Nobody is asked for their lines who has written one, has said that nobody 
   assert.equal(asks((p) => { p.scenes[0].narration = 'Hm. Hello.'; }), null);
   assert.equal(asks((p) => { p.media[p.scenes[0].id].recording = { file: 'own.wav' }; }), null, 'or has recorded one');
   assert.equal(asks((p) => { delete p.approval; delete p.review; }), null, 'before the yes to the opening there is nothing to say yet');
-  assert.equal(asks((p) => { p.exports = [{ file: 'film.mp4', film: true, preview: false, scenes: p.scenes.map((s) => `${s.id}.mp4`).join(' ') }]; }), null, 'a finished film stays as it is');
+  assert.equal(asks((p) => { for (const s of p.scenes) say(p, s, { state: 'kept' }); p.exports = [{ file: 'film.mp4', film: true, preview: false, scenes: p.scenes.map((s) => `${s.id}.mp4`).join(' ') }]; }), null, 'a finished film stays as it is');
   await ok('PUT', `/api/projects/${id}`, { words: Object.fromEntries(MOMENTS.map((key) => [key, ''])) });
   assert.deepEqual([asks(), goingOn().asksWords, getProject(id).scenes.map((s) => s.narration ?? '')], [null, null, ['', '']]);
 });

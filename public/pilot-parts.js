@@ -18,8 +18,9 @@ export function when(at) {
 }
 // Copies a text that has to be fetched first. A page may only copy right when somebody presses, and for that Safari takes a promise of the text.
 // Where nothing may be copied, the text is shown, so that somebody can do it by hand.
-export function copier(load, text = 'Copy it for Claude') {
-  const says = hint('Times, faults, what you chose and what is said in the video, to paste into the chat with Claude. No key and no picture is in it.');
+// about: what is in it.
+export function copier(load, text = 'Copy it for Claude', about = 'Times, faults, what you chose and what is said in the video, to paste into the chat with Claude. No key and no picture is in it.') {
+  const says = hint(about);
   const box = el('div', { class: 'copier' });
   const press = button(text, async () => {
     press.disabled = true;

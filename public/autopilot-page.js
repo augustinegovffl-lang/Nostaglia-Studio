@@ -21,8 +21,8 @@ const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project, scene, { watch }): shows a video in the app, at a certain scene, or the finished film, which plays. lab(experiment, take): opens the AI Lab, see
-// labWindow() for what take can be. voices(what): opens the window with all voices, see film-part.js.
-export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
+// labWindow() for what take can be. voices(what): opens the window with all voices, see film-part.js. line: the scene whose line somebody came for, because it should sound different.
+export function autopilotWindow(box, { api, open, lab, voices, tab = 'now', line = null }) {
   let data = null;
   let videos = null;
   let learned = null;
@@ -86,7 +86,10 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   const again = (of) => wordsFirst(async () => { await onFilm({ better: true }, of)(); body.scrollTop = 0; });
   const ASKS = {
     'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job, !asks.then?.look), compare: () => lab(null, { base: job.project, scene: asks.scene }), again: () => again(job.project), changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}&of=${job.project}`), take: async (change) => { await onFilm({ scene: asks.scene, change }, job.project)(); body.scrollTop = 0; } }) })],
-    'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
+    'lines-ok': (job, asks, on) => {
+      const tell = answered(job);
+      return [asks.lines ? askAboutLines(asks, { goesOn: on, first: line, answer: (told) => { line = null; return tell(told); }, open: (scene) => go(job.project, scene) }) : hint(asks.text)];
+    },
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.

@@ -126,6 +126,13 @@ async function turn() {
     if (!closing && isThere() && !emergency()) soon(every());
   }
 }
+// The app looks at a finished video for some minutes. Whoever wants something else in the same video meanwhile doesn't wait for that: the look rests, and goes on after it.
+const MADE_WAY = 'It goes on after what you have pressed.';
+function makesWay({ id = null, project }) {
+  const at = doing && doing.id !== id && jobOf(doing.id);
+  const { looks } = kinds[at?.kind] ?? {};
+  if (at?.project && at.project === project && (looks === true || looks?.includes(doing.step))) rests(doing, new Halt('waiting', MADE_WAY), { atOnce: true });
+}
 // Whether it goes on by itself in a while: it tries again after an error, the memory gets free, or its hours begin. Until then the Mac doesn't
 // fall asleep, or one small error in the night would be the end of it.
 function goesOn() {
@@ -167,8 +174,10 @@ async function nextJob() {
   const mac = await macNow();
   const waitsFor = (why) => { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; };
   if (ready.length) {
-    // One that is begun comes first. When this Mac has no room for it, something light may still be made.
-    const [first, ...others] = [...ready.filter((job) => job.began), ...ready.filter((job) => !job.began)];
+    // One that is begun comes first. When this Mac has no room for it, something light may still be made. A look that has made way comes after everything else about its video.
+    const rest = ready.filter((job) => job.note === MADE_WAY).map((job) => job.project);
+    const rank = (job) => (job.note === MADE_WAY ? 2 : job.began ? 0 : rest.includes(job.project) ? 1 : 3);
+    const [first, ...others] = [...ready].sort((a, b) => rank(a) - rank(b));
     for (const job of [first, ...others]) {
       const why = whyNotNow(job, mac);
       if (!why) { held.delete(job.id); return job; }
@@ -363,7 +372,7 @@ export function addJob({ kind, title, wants = {}, origin = 'person', experiment 
   const id = newId();
   const { place } = one('SELECT coalesce(max(place), 0) + 1 AS place FROM jobs');
   add('jobs', { id, kind, title: String(title).slice(0, 120), state: 'waiting', origin, place, project, experiment, wants, made: now() });
-  if (origin === 'person') { lift(); soon(); }
+  if (origin === 'person') { lift(); makesWay({ project }); soon(); }
   return id;
 }
 export function turnOn(on) {
@@ -421,6 +430,7 @@ export function goOn(id) {
   if (job.step && stepOf(job.id, job.step)?.state !== 'done') setStep(job.id, job.step, { state: 'waiting', tries: 0, error: null });
   // After the longest time somebody wants to go on all the same, so it gets that time once more.
   edit('jobs', job.id, { state: 'waiting', later: null, error: null, note: null, ended: null, worked: 0 });
+  makesWay(job);
   soon();
 }
 export function stopJob(id) {
@@ -439,6 +449,7 @@ export function jobFirst(id) {
 export function answer(id, { yes, words = '', pick = null, read = false, scenes = [] }) {
   const step = kinds[needJob(id).kind]?.steps.find((s) => s.id === jobOf(id).step);
   if (jobOf(id).state !== 'asking' || !step) throw fail('This job doesn\'t wait for an answer.', 409);
+  makesWay(jobOf(id));
   if (!step.asks) return answerPictures(jobOf(id), yes === true, words);
   wanted(id);
   const job = jobOf(id);

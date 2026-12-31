@@ -497,7 +497,7 @@ test('The page of a finished film leads to what the app has found in it, as soon
     globalThis.fetch = (url, ...more) => (/\/inspect$/.test(url) ? Promise.resolve(new Response(JSON.stringify(answers.length > 1 ? answers.shift() : answers[0]), { headers: { 'content-type': 'application/json' } })) : real(url, ...more));
     await until(() => document.querySelector('#project-list button'));
     await press('Only a can', { begins: true, inside: '#project-list' });
-    const row = () => { const b = [...document.querySelectorAll('#film button')].find((x) => /the app/.test(x.textContent)); return b ? [b.textContent, b.nextSibling.textContent] : null; };
+    const row = () => { const b = [...document.querySelectorAll('#film button')].find((x) => /the app|how far/.test(x.textContent)); return b ? [b.textContent, b.nextSibling.textContent] : null; };
     const all = [];
     for (const words of ['Only 16 GB', 'checking it right now', 'has checked']) { await until(() => row()?.[1].includes(words), words); all.push(row()); }
     return all;
@@ -527,8 +527,8 @@ test('The page of a finished film leads to what the app has found in it, as soon
   }, id);
   assert.deepEqual(watched, { line: ['Waits for its turn. Only 16 GB are free. Make some room. Less than a minute of work.', 'Waits for its turn', 'Paused: You stopped it. About 2 minutes of work.'], above: true, top: true, played: 1, open: false }, 'the film lies at the top of the window, and it plays');
   assert.deepEqual(seen, [
-    ['Let the app check all of it', 'The app checks it by itself. Only 16 GB are free. Make some room.'],
-    ['Let the app check all of it', 'The app is checking it right now.'],
+    ['See how far it is', 'The app checks it by itself. Only 16 GB are free. Make some room.'],
+    ['See how far it is', 'The app is checking it right now.'],
     ['See what the app has found', 'It has checked all of it. 37 of 44 points, for what could be checked.'],
   ]);
 });
