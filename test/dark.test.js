@@ -13,32 +13,61 @@ if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_D
 const { behindDoor, BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
 const { fadesOf, filmProblems } = await import('../src/checks.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
-const { carAt } = await import('../public/composite/you.js');
+const { turnsOf } = await import('../public/composite/steady.js');
+const { carAt, eyesOf } = await import('../public/composite/you.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
 const video = { id: 'dark', kit: {} };
 const sceneOf = (does, seconds, more = {}) => cleanScene({ ...blankScene(), background: { colour: '#402018' }, view: VIEW, seconds, camera: { kind: 'you' }, you: { wait: 0, does: does.map((d, i) => ({ id: `d${i}`, ...d })) }, ...more });
 const DOWN = [{ what: 'look', at: 'ahead', seconds: 1 }, { what: 'look', at: 'feet', seconds: 3 }, { what: 'look', at: 'ahead', seconds: 3 }];
 
+// How fast the head turns at a moment, in degrees a second.
+const turning = (plan, t) => { const [a, b] = [eyesOf(plan, t - 0.01), eyesOf(plan, t + 0.01)]; return Math.hypot((b.yaw - a.yaw) * Math.cos((b.pitch * Math.PI) / 180), b.pitch - a.pitch) / 0.02; };
+// How much the light changes from one moment to the next, where 1 is twice as much of it: the most of it at once, while the head turns and while it is calm.
+function changes(plan, step = 1 / 24) {
+  const most = { turning: 0, calm: 0 };
+  for (let t = step; t < plan.seconds; t += step) {
+    const by = Math.abs(Math.log2((1 + BRIGHTER * usedTo(plan, t)) / (1 + BRIGHTER * usedTo(plan, t - step))));
+    const how = turning(plan, t - step / 2) > 25 ? 'turning' : 'calm';
+    most[how] = Math.max(most[how], by);
+  }
+  return most;
+}
+
 test('eyes get used to the dark when no sky is before them, and to the light again', () => {
   const plan = planOf(video, sceneOf(DOWN, 7));
   const at = (t) => usedTo(plan, t);
   for (const t of [0, 0.5, 1]) assert.equal(at(t), 0, `with the sky before them, at ${t} s`);
-  assert.ok(at(1.25) < 0.2 && at(1.4) < 0.5 && at(1.8) > 0.8 && at(3.9) > 0.95, [1.25, 1.4, 1.8, 3.9].map(at).join());
-  assert.ok(at(4.3) > 0.3 && at(5.4) < 0.1 && at(7) < 0.01, [4.3, 5.4, 7].map(at).join());
-  // Gently: nothing flickers, and it comes a moment after the look.
-  let last = at(0);
-  for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.06, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
+  const [down, up, ...more] = turnsOf(plan);
+  assert.ok(down && up && !more.length);
+  const [first, last] = [(x) => x.from + 0.35 * (x.to - x.from), (x) => x.from + 0.65 * (x.to - x.from)];
+  assert.ok(at(first(down)) < 0.05 && at(down.to) > 0.95 && at(up.from) > 0.95, 'as long as the sky is still there it stays as it is, and it is done when they have arrived');
+  assert.ok(at(last(up)) < 0.05 && at(7) < 0.01, 'before the sky is there again it is done as well');
+  const { turning: most, calm } = changes(plan);
+  assert.ok(most < 0.5 && calm < 0.02, `nobody sees it change while they look at something: ${calm.toFixed(3)} at once, and ${most.toFixed(3)} while the head turns`);
   assert.ok(BRIGHTER > 1.8 && BRIGHTER <= 2.4, 'enough to see what the own hand does at a door in the evening, and still an evening');
   // The grass of an evening, a dark forest, a street by day.
   assert.deepEqual([0.01, 0.05, 0.19].map(duskOf).map((v) => Math.round(v * 100) / 100), [1, 0.5, 0]);
 });
 
+test('whoever looks down slowly gets used to it a moment after the look', () => {
+  // Down to the own feet in three seconds, and as slowly up again. No turn of that is quick.
+  const pitch = (t) => -50 * Math.max(0, Math.min(1, t < 5 ? (t - 1) / 3 : (9 - t) / 3));
+  const plan = planOf(video, cleanScene({ ...blankScene(), background: { colour: '#402018' }, view: VIEW, seconds: 10, camera: { kind: 'led', eyes: Array.from({ length: 240 }, (_, i) => [0, 0, 0, 0, pitch(i / 24), 0]) } }));
+  assert.deepEqual(turnsOf(plan), []);
+  const at = (t) => usedTo(plan, t);
+  assert.ok(at(1) < 0.01 && at(2.3) > 0.05 && at(2.3) < 0.8 && at(4.5) > 0.97, [1, 2.3, 4.5].map(at).join());
+  assert.ok(at(7.5) < 0.9 && at(7.5) > 0.05 && at(9.8) < 0.03, [7.5, 9.8].map(at).join());
+  assert.ok(changes(plan).calm < 0.12, 'gently: nothing flickers');
+});
+
 test('a scene that goes on begins as bright as the one before ended', () => {
-  const first = sceneOf(DOWN.slice(0, 2), 2);
+  // The head is lowered a little, so there is some sky left. Then the eyes are used to the dark by half.
+  const first = sceneOf([{ what: 'wait', seconds: 1 }], 1, { you: { wait: 0, start: { side: 0, far: 0, turn: 0, yaw: 0, pitch: -20 }, does: [{ id: 'a', what: 'wait', seconds: 1 }] } });
   const [before, next] = [planOf(video, first), planOf(video, cleanScene({ ...onwardFrom(video, first), seconds: 4 }))];
-  assert.ok(usedTo(before, 2) > 0.5 && usedTo(before, 2) < 0.98, `${usedTo(before, 2)}`);
-  assert.ok(Math.abs(usedTo(before, 2) - usedTo(next, 0)) < 0.006, `${usedTo(before, 2)} and then ${usedTo(next, 0)}`);
+  const ends = usedTo(before, before.seconds);
+  assert.ok(ends > 0.1 && ends < 0.9, `${ends}`);
+  assert.ok(Math.abs(ends - usedTo(next, 0)) < 0.006, `${ends} and then ${usedTo(next, 0)}`);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 7 } } }).you.start.used, 1);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 0 } } }).you.start.used, undefined, 'in the light nothing has to be known about it');
 });
@@ -125,7 +154,6 @@ test('in the evening somebody who gets out, and who picks something up, always s
   const { stillAt } = await import('../src/composite/film.js');
   const { getProject } = await import('../src/storage.js');
   const { scenesOf } = await import('../src/mactest/first-person.js');
-  const { eyesOf } = await import('../public/composite/you.js');
   const { focal, turned } = await import('../public/composite/moves.js');
   const server = createServer().listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));

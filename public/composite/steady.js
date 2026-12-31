@@ -54,6 +54,8 @@ export function turnsOf(plan) {
   known.set(plan, quick);
   return quick;
 }
+// Whether somebody looks steeply down at something at the end of the way after such a turn.
+export const endsDown = ({ ends }) => !!ends && ends.pitch <= -DOWN;
 // From where the ground is judged at a moment. much: from 0, all of it from a, to 1, all of it along the way from one spot to another. late: how far they have gone
 // over from how it looks at the beginning of the way to how it looks at its end. now: the eyes at that moment.
 export function judgedAt(plan, t, now = eyesOf(plan, t)) {
@@ -66,7 +68,7 @@ export function judgedAt(plan, t, now = eyesOf(plan, t)) {
 function lateIn(begins, ends, now) {
   const [x, z] = [ends.x - begins.x, ends.z - begins.z];
   const goes = x * x + z * z;
-  return goes < FEW ** 2 || ends.pitch > -DOWN ? 1 : soft(clamp((((now.x - begins.x) * x + (now.z - begins.z) * z) / goes - SOON) / (DONE - SOON), 0, 1));
+  return goes < FEW ** 2 || !endsDown({ ends }) ? 1 : soft(clamp((((now.x - begins.x) * x + (now.z - begins.z) * z) / goes - SOON) / (DONE - SOON), 0, 1));
 }
 // A step towards where the eyes look at the end of the way, in the axes of the drawing: to the right, and towards the viewer. Somebody who walks backwards looks the
 // other way than they go, so what they come past appears in front of their feet, and doesn't vanish there.
