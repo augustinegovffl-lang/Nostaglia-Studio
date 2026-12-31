@@ -23,9 +23,9 @@ function beforeScenes({ opening, asks, test }) {
   return { says: 'You said yes to the opening picture. Next is the short test: the first 16 seconds, the way your film will play. It costs nothing.', button: 'Go to the short test', to: 'test' };
 }
 // film: see describeFilm() in directed.js. asks: what is shown beside their own pictures and waits for a yes. ready: whether the scenes can be made. finished: when
-// the film was joined, or null.   Gives { says, button, to, scene, busy }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
+// the film was joined, or null.   Gives { says, button, to, scene, busy, watch }. to: the 'film', the short 'test', 'pilot' for the window of the Autopilot, or 'better' to have the
 // scenes that were made before the app drew something better made once more, see makeBetter() in directed.js. scene: the one
-// that is opened in the film. busy: nobody has to do anything, it is only shown.
+// that is opened in the film. busy: nobody has to do anything, it is only shown. watch: the finished film is to be seen.
 export function whereItStands({ film, asks = [], ready, opening, test, finished = null }) {
   if (!ready) return beforeScenes({ opening, asks, test });
   const { scenes, next, comes, voice, films, whole, joins } = film;
@@ -46,7 +46,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   if (films?.busy) return { says: 'The video AI films it now.', button: 'Show me', to: 'pilot', busy: true };
   if (BUSY.includes(joins?.state)) return { says: 'Every scene has your yes, and they are joined to one film now.', button: 'Show me', to: 'pilot', busy: true };
   if (joins) return { says: 'Every scene has your yes. Joining them to one film has stopped.', button: 'Look at it', to: 'pilot' };
-  if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film' } : null;
+  if (whole) return finished && Date.now() - Date.parse(finished) < DAYS * 86400000 ? { says: 'Your film is finished.', button: 'Watch it', to: 'film', watch: true } : null;
   if (comes) return { says: `You said yes to scene ${comes.n - 1}. The next one is "${comes.name}".`, button: 'Go on with it', to: 'film' };
   if (next?.does === 'look') return { says: `${called(scenes[next.n - 1])} is made. Look at it beside your originals, and say whether it is right.`, button: 'Go on with it', to: 'film', scene: next.scene };
   if (next?.does === 'make') {
@@ -57,7 +57,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
   return next ? { says: `Every scene has your yes. ${THEN[next.does]}`, button: 'Go on', to: 'pilot' } : { says: 'It waits for you.', button: 'Open it', to: 'film' };
 }
 
-// { project, title, picture, says, button, to, scene, busy } for the first page, or null when there is nothing to go on with. picture: its opening
+// { project, title, picture, says, button, to, scene, busy, watch } for the first page, or null when there is nothing to go on with. picture: its opening
 // picture, as soon as it was shown.
 export function goingOn() {
   answeredElsewhere();
