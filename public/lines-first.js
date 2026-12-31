@@ -4,18 +4,27 @@ import { linesIn } from './composite/stories.js';
 import { el } from './dom.js';
 import { button, hint } from './pilot-parts.js';
 
-// film: { project, asksWords } as the server has told it. api(url, { method, body }).   Gives whether it goes on with what they have pressed: yes at once when there is nothing to ask,
-// and no when they have closed the window without an answer.
-export function askForLines(film, api) {
-  const moments = film?.asksWords;
-  if (!moments) return Promise.resolve(true);
+// film: { asksWords } as the page knows it. api(url, { method, body }).   Gives whether it goes on with what they have pressed: yes at once when there is nothing to ask, and no when they
+// have closed the window without an answer, or when it is a second press while the first one is on its way.
+let asks = false;
+export async function askForLines(film, api) {
+  if (!film?.asksWords) return true;
+  if (asks) return false;
+  asks = true;
+  try {
+    // Somebody may have written them a second ago on the page of the film, and what the button knows is older than that. So it is looked up once more, or their lines would be written over.
+    const { project, asksWords } = (await api('/api/autopilot')).film ?? {};
+    return !asksWords || await ask(project, asksWords, api);
+  } finally { asks = false; }
+}
+function ask(project, moments, api) {
   return new Promise((done) => {
     let answered = false;
     const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
     const keep = async (speaks) => {
       go.disabled = none.disabled = true;
       try {
-        await api(`/api/projects/${film.project}`, { method: 'PUT', body: { words: Object.fromEntries(moments.map(({ key }, i) => [key, speaks ? fields[i].value.trim() : ''])) } });
+        await api(`/api/projects/${project}`, { method: 'PUT', body: { words: Object.fromEntries(moments.map(({ key }, i) => [key, speaks ? fields[i].value.trim() : ''])) } });
         answered = true;
         box.close();
       } catch (err) { Object.assign(failed, { textContent: err.message, hidden: false }); none.disabled = false; look(); }
