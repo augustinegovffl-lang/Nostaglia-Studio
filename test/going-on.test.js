@@ -250,7 +250,7 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
       const answer = await real(url, ...more);
       if (!/\/api\/autopilot$/.test(url)) return answer;
       const now = await answer.json();
-      const job = { id: 'j1', kind: 'scene', state: 'asking', title: 'Scene 1 of a film', steps: [], asks };
+      const job = { id: 'j1', kind: 'scene', state: 'asking', title: 'Scene 1 of a film', project: 'its-film', steps: [], asks };
       return new Response(JSON.stringify({ ...now, jobs: [job], needs: [{ what: 'answer', job: 'j1', title: job.title, text: asks.text }] }), { headers: { 'content-type': 'application/json' } });
     };
     await until(() => !document.querySelector('#new-form').hidden);
@@ -325,7 +325,7 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   });
   assert.deepEqual([wrong.says, wrong.example], ['What should be different in this scene?', 'Something else? Write it down, for example: I turn my head too early']);
   assert.deepEqual([wrong.chips.slice(0, 2), wrong.chips.length], [['I walk slower', 'I walk faster'], 3]);
-  assert.deepEqual(wrong.sent, ['scene=s1', { scene: 's1', change: 'steps-2' }]);
+  assert.deepEqual(wrong.sent, ['scene=s1&of=its-film', { scene: 's1', change: 'steps-2', of: 'its-film' }], 'about the film of this scene, also when another one was changed since');
   assert.equal(wrong.inSight, true, 'and all of it is in sight');
 });
 
@@ -478,7 +478,7 @@ test('After the yes to the last scene the button for the voice is in sight, and 
   });
   assert.deepEqual(seen, [
     ['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect'], true], ['Let Sean say them', true],
-    ['Every scene has your yes, and the film is joined, without your words.', ['Watch your film', true]], ['Let Sean say them', true], [{ silent: true }, { silent: false }],
+    ['Every scene has your yes, and the film is joined, without your words.', ['Watch your film', true]], ['Let Sean say them', true], [{ silent: true, of: 'film' }, { silent: false, of: 'film' }],
   ]);
 });
 
