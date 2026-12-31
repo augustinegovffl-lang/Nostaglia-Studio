@@ -5,7 +5,8 @@
 // again. What moves, what is heard and what is said can be changed without being asked once more, with one exception: when the eyes of a drawing are to look
 // elsewhere than in its file, its face is another one for that moment. So that is shown too, and belongs to the yes. When it happens doesn't.
 //
-// In a film that follows a plan, a scene that only goes on from the one before needs no yes of its own beforehand, see onlyGoesOn.
+// In a film that follows a plan, a scene that only goes on from the one before needs no yes of its own beforehand, see onlyGoesOn. Whoever or whatever was seen in the
+// short test of that film counts as seen there, once somebody has said yes to the test.
 //
 // Kept in project.approval.looks[id of the scene]: { key, eyes, parts, pictures: [{ at, file, shows, looks, anew }], madeAt, said, note, saidAt, before }.
 //   eyes: whose eyes look elsewhere, if anybody's do.   pictures: the first one of the scene, and more only for whoever is not in that one yet, or looks
@@ -27,7 +28,7 @@ import { FILM } from '../film.js';
 import { stateOf } from '../review.js';
 import { showKit } from '../shelf.js';
 import { mediaDir } from '../shot-files.js';
-import { dataDir, newId, readJson } from '../storage.js';
+import { dataDir, getProject, newId, readJson } from '../storage.js';
 import { fingerprint } from '../storyboard.js';
 import { blinksThen, eyesAway, listed, looksAway, paintedHere, planNow } from './does.js';
 
@@ -98,15 +99,21 @@ function eyesTold(project, scene) {
 // A yes to a face that looks elsewhere is also one to the face as it is in the file, but not the other way round.
 const isCovered = (look, project, scene) => look?.key === lookKey(project, scene) && eyesTold(project, scene).every((id) => look.eyes?.includes(id));
 // A yes that was given somewhere else: the motion test asks for the same scene itself, see src/motion-test.js.
+const motionTest = () => readJson(path.join(dataDir(), 'motion-test', 'roadside.json'), null);
 function yesFromTest(project, scene) {
-  const test = readJson(path.join(dataDir(), 'motion-test', 'roadside.json'), null);
+  const test = motionTest();
   return test?.project === project.id && !!test.approved && test.approved === drawnKey(project, scene);
 }
 // In the AI Lab somebody has said yes to the scene that all versions come from, see copyOf in src/lab/copies.js. The versions are there to be compared.
 export const isVersion = (project) => project.from === 'lab' && project.approval?.base === true;
 // What was filmed already with exactly these pictures is not filmed again, for example when only the sound is another one.
 const isFilmed = (project, scene) => { const key = drawnKey(project, scene); return !!project.media?.[scene.id]?.clips.some((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file))); };
-export const hasYes = (project, scene) => { const look = looksOf(project)[scene.id]; return (look?.said === 'yes' && isCovered(look, project, scene)) || isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene) || onlyGoesOn(project, scene); };
+// Whoever is being asked about a scene, or wanted something else in it, has the last word. Then nothing that they know from elsewhere stands for their yes.
+export function hasYes(project, scene) {
+  const look = looksOf(project)[scene.id];
+  if (look?.said === 'yes' && isCovered(look, project, scene)) return true;
+  return isVersion(project) || isFilmed(project, scene) || yesFromTest(project, scene) || ((!look || look.said === 'yes') && onlyGoesOn(project, scene));
+}
 export const allHaveYes = (project) => project.scenes.every((s) => !s.composite || hasYes(project, s));
 // The app has worked out once more where a scene begins, because a newer version of it moves the viewer a little otherwise, see src/composite/begins.js. Nobody can
 // see that, and everybody in it looks as before. So what somebody has said about it still counts.
@@ -242,10 +249,24 @@ function asItBegins(project, n, on) {
   });
   return { ...on, you: { ...on.you, start: own.you?.start }, things };
 }
+// Whoever has looked at the short test of their film and said that it is made like that, see keepMotionTest in src/motion-test.js, knows everybody who was seen there,
+// but only exactly as they were there: the same file, as large, at the same spot of the same place, in the same light. Gives those of scene, [{ plan, thing }] in the
+// plan of the test. Nobody knows what stands in a test that was changed after it was drawn.
+const THE_SAME = ['picture', 'size', 'place', 'look', 'cap', 'eyes', 'wheels'];
+function knownFromTest(project, scene) {
+  const test = motionTest();
+  const made = test?.short && test.saved && test.from?.id === project.id ? getProject(test.project) : null;
+  const shown = made?.scenes[0];
+  if (!shown?.composite || test.start?.look !== drawnKey(made, shown)) return [];
+  const [then, now] = [partsOf(made, shown), partsOf(project, scene)];
+  if (then.light !== now.light || shown.composite.background.asset !== scene.composite.background.asset) return [];
+  const plan = planNow(made, shown);
+  return plan.things.filter(({ id }) => now.things[id] && THE_SAME.every((key) => then.things[id][key] === now.things[id][key])).map((thing) => ({ plan, thing }));
+}
 // In a film that follows a plan every scene waits for a yes once it is made, and stands beside their originals then. So when all scenes before this one have
-// theirs, this one begins exactly with the picture on which the last of them ended, and everything of theirs in it was seen there already, a picture of its
-// beginning would show nothing new, and nobody is asked beforehand once more. What is seen for the first time is still shown before anything is filmed: one
-// more file, or a look to the side.
+// theirs, this one begins exactly with the picture on which the last of them ended, and everything of theirs in it was seen there already, or in the short test
+// that they have said yes to, a picture of its beginning would show nothing new, and nobody is asked beforehand once more. What is seen for the first time is
+// still shown before anything is filmed: one more file, or a look to the side.
 export function onlyGoesOn(project, scene) {
   const n = project.scenes.findIndex((s) => s.id === scene.id);
   if (!project.direction || n < 1) return false;
@@ -253,13 +274,16 @@ export function onlyGoesOn(project, scene) {
   if (!before.every((s) => s.composite && isKept(project, s))) return false;
   const [key, on] = [lookKey(project, scene), onwardFrom(project, cleanScene(before.at(-1).composite))];
   if (key !== lookKey(project, { composite: on }) && key !== lookKey(project, { composite: asItBegins(project, n, on) })) return false;
-  const plans = before.map((s) => planNow(project, s));
+  const seen = before.map((s) => planNow(project, s)).flatMap((p) => p.things.map((thing) => ({ plan: p, thing })));
   const [plan, looks] = [planNow(project, scene), eyesTold(project, scene)];
   const { best } = judgedIn(plan);
   // Seen before, and not only as a small spot far away. Whose eyes look elsewhere here were seen looking elsewhere, too.
-  const isKnown = (x) => plans.some((p) => p.things.some((b) => b.asset === x.asset && judgedIn(p).best[b.id] >= ENOUGH * best[x.id]))
-    && (!looks.includes(x.id) || plans.some((p) => p.things.some((b) => b.asset === x.asset && typeof whenAway(p, b, []) === 'number')));
-  return plan.things.filter((x) => best[x.id] > 0 || looks.includes(x.id)).every(isKnown);
+  const isKnownFrom = (all) => (x) => {
+    const was = all.filter(({ thing }) => thing.asset === x.asset);
+    return was.some(({ plan: p, thing }) => judgedIn(p).best[thing.id] >= ENOUGH * best[x.id]) && (!looks.includes(x.id) || was.some(({ plan: p, thing }) => typeof whenAway(p, thing, []) === 'number'));
+  };
+  const fresh = plan.things.filter((x) => best[x.id] > 0 || looks.includes(x.id)).filter((x) => !isKnownFrom(seen)(x));
+  return !fresh.length || fresh.every(isKnownFrom([...seen, ...knownFromTest(project, scene)]));
 }
 
 // ---------- The pictures ----------
