@@ -1590,13 +1590,14 @@ export async function createComposition(canvas, { width, height, clear = false }
 
   // The two outermost wheels of a drawing are seldom drawn equally low, and only the lowest point of the picture stands on the ground. Without this the other
   // one would hang in the air, with no shade below it. list: each wheel, how many metres to the right of the foot of the picture it stands, how high above it,
-  // and how large it is. level: how high the ground lies at that foot, and how much it rises for each metre to the right.
-  function feetOf(wheels, { cut, whole, apart: parts }, size, pivot, flip) {
+  // and how large it is. level: how high the ground lies at that foot, and how much it rises for each metre to the right. Only out of the numbers, so it is the same
+  // before the wheels are cut out to turn.
+  function feetOf(wheels, { cut, whole }, size, pivot, flip) {
     if (!wheels?.length) return null;
     const [W, H] = whole ?? [cut[2], cut[3]];
-    const list = wheels.slice(0, WHEELS).map((w, i) => ({
+    const list = wheels.slice(0, WHEELS).map((w) => ({
       x: ((w.x * W - cut[0]) / cut[2] - pivot[0]) * size[0] * flip,
-      up: clamp(pivot[1] - (parts?.list?.[i]?.low ?? ((w.y + w.r) * H - cut[1]) / cut[3]), 0, 0.2) * size[1],
+      up: clamp(pivot[1] - ((w.y + w.r) * H - cut[1]) / cut[3], 0, 0.2) * size[1],
       r: ((w.r * H) / cut[3]) * size[1],
     }));
     const [a, b] = [list.reduce((p, q) => (q.x < p.x ? q : p)), list.reduce((p, q) => (q.x > p.x ? q : p))];
