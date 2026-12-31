@@ -105,7 +105,7 @@ test('it is seen: dark grass gets brighter, before the look nothing changes, and
   still.forEach((v, i) => assert.ok(Math.abs(v - day[i]) < 1.5, `${day} and then ${still}`));
 });
 
-test('in the evening somebody who gets out and walks over always sees their own hands and shoes', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+test('in the evening somebody who gets out, and who picks something up, always sees their own hands and shoes', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
   const { createServer } = await import('../server.js');
   const { stillAt } = await import('../src/composite/film.js');
   const { getProject } = await import('../src/storage.js');
@@ -127,7 +127,7 @@ test('in the evening somebody who gets out and walks over always sees their own 
   const project = getProject((await call('POST', '/api/composites', { title: 'Evening', meeting: { vehicle: await bring('Block', 'vehicle', '406080', '600x360'), fuel: await bring('Tin', 'prop', '305070', '300x400') } })).id);
   const scenes = scenesOf(project);
   // How bright it is, as the app's own check of a finished film measures it: all of it, and the brightest tenth. A quarter of a second is too long.
-  for (const name of ['Getting out', 'Walking over']) {
+  for (const name of ['Getting out', 'The can']) {
     const scene = scenes.find((s) => s.title === name);
     project.scenes[0].composite = scene.composite;
     const plan = planOf(project, scene.composite);

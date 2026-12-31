@@ -100,7 +100,7 @@ test('the real gas can comes with the app, names its maker, and gets into the li
   const film = getProject((await ok('POST', '/api/composites', { title: 'With the real one', meeting: { vehicle: fileIn(wagon), fuel: { app: GAS_CAN } } })).id);
   const thing = film.scenes[0].composite.things.find((t) => t.asset === film.direction.fuel);
   const about = aboutThing(GAS_CAN);
-  assert.deepEqual([film.kit[thing.asset].app, thing.tall, thing.sink], [GAS_CAN, about.tall, about.sink]);
+  assert.deepEqual([film.kit[thing.asset].app, thing.tall, thing.sink, thing.grass], [GAS_CAN, about.tall, about.sink, true], 'and grass grows around its foot');
   assert.ok(Math.abs(thing.look.facing) <= 180);
   assert.equal((await call('POST', '/api/composites', { title: 'Nothing', meeting: { vehicle: fileIn(wagon), fuel: { app: 'no-such-thing' } } })).status, 404);
   assert.equal(broughtAs({ kind: 'picture' }, { side: 3, far: 4 }).look, undefined, 'a picture of somebody\'s own stands as it always did');
@@ -109,7 +109,7 @@ test('the real gas can comes with the app, names its maker, and gets into the li
 test('something else is brought in the whole film: the yes to the opening and its clip still count, and their own one can come back', async () => {
   const film = await agreed('Another can');
   const all = told(film);
-  film.scenes = all.scenes;
+  film.scenes = structuredClone(all.scenes);
   const [opening, , , withCan] = film.scenes;
   const clip = (s) => [{ id: `clip-${s.id}`, file: `${s.id}.mp4`, key: compositeKey(film, s), drawn: drawnKey(film, s) }];
   film.media = { [opening.id]: { images: [], clips: clip(opening) }, [withCan.id]: { images: [], clips: clip(withCan) } };
@@ -122,12 +122,13 @@ test('something else is brought in the whole film: the yes to the opening and it
   assert.deepEqual([belongs(opening), belongs(withCan)], [true, false], 'a scene in which it is seen has to be made anew');
   // Every scene still works with it. That a cart has no eyes which could glance is all there is to say.
   for (const s of film.scenes) assert.deepEqual((planOf(film, s.composite).you?.problems ?? []).filter((p) => !/without marked eyes/.test(p.text)), [], s.title);
-  // And back again. Their own file never left the library.
-  assert.deepEqual(film.direction.before, { profile: mine.can, asset: own });
-  bringInstead(film, film.direction.before);
+  // And back again. Their own file never left the library, and it stands there exactly as it did.
+  const { stood, ...before } = film.direction.before;
+  assert.deepEqual([before, stood.tall], [{ profile: mine.can, asset: own }, all.scenes[0].composite.things.find((t) => t.asset === own).tall]);
+  bringInstead(film, JSON.parse(JSON.stringify(film.direction.before)));
   assert.equal(film.direction.fuel, own);
   assert.ok(saidYes(film));
-  assert.equal(film.scenes[0].composite.things.find((t) => t.asset === own).look?.facing, all.scenes[0].composite.things.find((t) => t.asset === own).look?.facing);
+  assert.deepEqual(film.scenes.map((s) => s.composite.things), all.scenes.map((s) => s.composite.things));
 });
 
 test('the beginning of a film as one short scene starts with its opening picture and ends with the can in the hand', async () => {

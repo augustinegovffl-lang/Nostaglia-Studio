@@ -123,12 +123,12 @@ test('the viewer turns their head calmly, not half as fast as somebody can, and 
     for (let t = 0.03; t <= plan.seconds; t += 1 / 30) { const turn = turns(plan, t); if (turn > most.turn) most = { turn, t }; }
     assert.ok(most.turn < 135, `scene ${i + 1}: ${Math.round(most.turn)} degrees in a second at ${most.t}`);
   }
-  // They walk over slowly, not much more than a metre in a second, and see their own shoes and hands for about a second on the way.
+  // They walk over slowly, not much more than a metre in a second, and keep their eyes on whoever they go to. Nobody has to look at the ground.
   const walk = planOf(project, project.scenes[2].composite);
   const [from, to] = [1, 2.5].map((t) => eyesOf(walk, t));
   near(Math.hypot(to.x - from.x, to.z - from.z) / 1.5, 1, 0.1, 'metres in a second');
-  const down = Array.from({ length: Math.floor(walk.seconds * 30) }, (_, i) => eyesOf(walk, i / 30)).filter((e) => e.pitch < -40).length / 30;
-  assert.ok(down > 0.75 && down < 1.4, `they look down for ${down} seconds`);
+  const lowest = Math.min(...Array.from({ length: Math.floor(walk.seconds * 30) }, (_, i) => eyesOf(walk, i / 30).pitch));
+  assert.ok(lowest > -12, `they look down as far as ${lowest} degrees`);
   // A video that was begun before has scenes that end a little earlier. There the head is at rest by then as well, and looks where the next scene begins.
   const [then, now] = [planOf(project, { ...project.scenes[2].composite, seconds: walk.seconds - 0.15 }), walk].map((plan) => ({ turn: turns(plan, plan.seconds), ...eyesOf(plan, plan.seconds) }));
   assert.ok(then.turn < 8, `it still turns with ${then.turn} degrees in a second`);

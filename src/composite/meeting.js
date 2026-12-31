@@ -65,7 +65,7 @@ async function fillIn(project, { vehicle, fuel, place }) {
   // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
   // Where grass grows, some of it is in front of its foot.
   const { grass, ...beside } = spots.fuel;
-  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), ...(grass && { sink: grass, grass: true }), ...broughtAs(can.asset, beside), keys: [{ t: 0, ...beside }] });
+  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), ...broughtAs(can.asset, beside), ...(grass && { sink: grass, grass: true }), keys: [{ t: 0, ...beside }] });
   const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: LOOKS_OUT, car: { side: 'right' } } });
   const { seconds, says } = planOf(project, opening).you;
   opening.seconds = Math.ceil(seconds * 10) / 10;
@@ -75,21 +75,26 @@ async function fillIn(project, { vehicle, fuel, place }) {
 }
 
 // Something else is brought in a whole film: it stands where the one before stood, in every scene. Where nobody sees it, such as in the opening, a yes still counts, and
-// so does a finished clip. other: { profile, asset } from the library. The one before stays in the library, and direction.before says which it was.
+// so does a finished clip. other: { profile, asset } from the library, and stood, when it stood there before. The one before stays in the library, and direction.before
+// says which it was and how it stood there, so that it can come back exactly like that.
+const ITS = ['tall', 'sink', 'grass', 'look', 'turn', 'yaw', 'tip', 'lean', 'flat', 'sway'];
+const only = (t, keys) => Object.fromEntries(keys.map((k) => [k, t[k]]));
 export function bringInstead(project, other) {
   const { direction } = project;
   const was = project.kit?.[direction?.fuel];
   if (!was) throw fail('Nothing is brought in this film.');
   const now = bringAsset(project, other.profile, other.asset);
   if (now.id === was.id) return project;
+  let stood = {};
   for (const s of project.scenes) {
     const mine = s.composite?.things.find((t) => t.asset === was.id);
     if (!mine) continue;
-    const change = () => { s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === was.id ? { ...t, asset: now.id, name: now.from?.name ?? now.name, turn: undefined, yaw: undefined, tip: undefined, lean: undefined, ...broughtAs(now, t.keys[0]) } : t)) }); };
+    if (s === project.scenes[0]) stood = only(mine, ITS);
+    const change = () => { s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === was.id ? { ...t, asset: now.id, name: now.from?.name ?? now.name, ...only({}, ITS), ...(other.stood ?? broughtAs(now, t.keys[0])) } : t)) }); };
     const { never } = momentsOf(planNow(project, s));
     if (never.includes(mine.name)) staysDrawn(project, s, () => staysSaid(project, s, change)); else change();
   }
-  Object.assign(direction, { fuel: now.id, ...(was.from && { before: { profile: was.from.id, asset: was.id } }) });
+  Object.assign(direction, { fuel: now.id, ...(was.from && { before: { profile: was.from.id, asset: was.id, stood } }) });
   return project;
 }
 

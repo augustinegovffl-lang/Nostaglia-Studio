@@ -10,7 +10,7 @@ import { readJson } from '../storage.js';
 const HERE = fileURLToPath(new URL('../../public/composite/things/', import.meta.url));
 export const GAS_CAN = 'gas-can';
 // What the app knows about one, or null: { id, name, type, description, tall, sink, facing, from: { name, by, license, url, changed } }.
-//   tall: metres.   sink: how much grass stands before its foot, in metres.   facing: how far its wide side is turned past somebody who comes to it, so that it isn't
+//   tall: metres.   sink: how high the grass is that grows around its foot, in metres.   facing: how far its wide side is turned past somebody who comes to it, so that it isn't
 //   seen flat from the front, in degrees.
 export const aboutThing = (id) => { const about = /^[\w-]+$/.test(id ?? '') ? readJson(path.join(HERE, id, 'thing.json'), null) : null; return about && { id, ...about }; };
 // For the page: all of them, with a picture of each.
@@ -44,8 +44,8 @@ const CAN = 0.42; // metres that a fuel can is tall, with its handle, when nobod
 const COMES = [0.2, 3.2]; // from about there the viewer sees it first
 export function broughtAs(asset, at) {
   const about = asset.app ? aboutThing(asset.app) : null;
-  if (!about) return { tall: CAN, sink: undefined, look: undefined };
+  if (!about) return { tall: CAN, sink: undefined, grass: undefined, look: undefined };
   const comes = (Math.atan2(at.side - COMES[0], Math.max(0.3, at.far - COMES[1])) * 180) / Math.PI;
   const facing = Math.round(180 - about.facing - comes);
-  return { tall: about.tall, sink: about.sink, look: { facing: facing > 180 ? facing - 360 : facing } };
+  return { tall: about.tall, sink: about.sink, grass: true, look: { facing: facing > 180 ? facing - 360 : facing } };
 }

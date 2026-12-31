@@ -493,7 +493,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   };
   passing.none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   passing.fronts.value = passing.none;
-  Object.assign(shared, { bare: passing.bare, now: new THREE.Matrix4() }); // now: from the world onto the screen, as it is seen right now
+  Object.assign(shared, { bare: passing.bare, now: new THREE.Matrix4(), points: { value: height } }); // now: from the world onto the screen, as it is seen right now
   let masks = { key: '[]', stack: null };
   let bare = null; // the picture for the last of them, once something drives or stands in the grass
   let inGrass = false; // whether something does that right now
@@ -1074,13 +1074,14 @@ export async function createComposition(canvas, { width, height, clear = false }
       camera.updateProjectionMatrix();
     }
     shared.now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
+    shared.points.value = height;
     around.mesh.visible = only !== 'things' && only !== 'cut';
     const files = only !== 'place' && only !== 'you'; // whether the own files are seen
     // What drives along a road right now. It can be seen from anywhere, so what is behind it is taken from the place as it is seen in this moment.
     const driving = new Map(plan.things.filter((x) => x.drive && loaded.has(x.asset)).map((x) => [x.id, driveOf(x.drive)]).filter(([, d]) => t >= d.begins));
     passing.bareSize.value.set(width, height, Math.max(0, ...[...driving.values()].map((d) => ease((t - d.begins) / 0.6))));
     // The same picture of the place alone says which blades of grass are in front of whoever stands in it.
-    inGrass = files && plan.things.some((x) => x.sink > 0 && loaded.has(x.asset) && standsInGrass(x, whereNow(x, t), t));
+    inGrass = plan.things.some((x) => x.sink > 0 && loaded.has(x.asset) && ((files && standsInGrass(x, whereNow(x, t), t)) || (only !== 'place' && only !== 'things' && isSeen(growsAt(x, whereNow(x, t), t), 0.6))));
     const car = figures?.car ? carAt(plan, t) : null;
     if (car) lookAround(); // its mirror shows what is behind the viewer
     if (inGrass && plan.background.kind === 'picture') lookAround(); // it knows where the grass is
@@ -1137,7 +1138,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       const order = orderOf(thing.id);
       const drive = driving.get(thing.id) ?? null;
       const shines = lightAt(lit.light, level, boxOf(thing, drive ? drive.begins : t, along ? e : null), { much: thing.look?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (thing.look?.bright ?? 0), warm: (light.warm ?? 0) + (thing.look?.warm ?? 0) });
-      if (had.model) { solid.push({ thing, where, order, shines, ground: groundOf(thing, where, t).tells }); continue; }
+      if (had.model) { solid.push({ thing, where, order, shines, ground: groundOf(thing, where, t).tells, grows: growsAt(thing, where, t) }); continue; }
       const c = cardOf(thing);
       show(had, frameAt(thing, t));
       const { size: own_, pivot: foot } = sizeOf(thing, where);
@@ -1361,9 +1362,20 @@ export async function createComposition(canvas, { width, height, clear = false }
   // Whether any of it is so low, and on the screen.
   function standsInGrass(thing, where, t) {
     if (groundOf(thing, where, t).up >= thing.sink || where.seen <= 0) return false;
-    const p = V4(where.side, (where.above ?? 0) + where.tall / 2, -where.far, 1).applyMatrix4(shared.now);
-    const large = 1 + (Math.max(where.tall, widthOf(plan.assets[thing.asset], where.tall)) * camera.projectionMatrix.elements[0]) / Math.max(1e-3, p.w);
+    return isSeen({ ...where, above: (where.above ?? 0) + where.tall / 2 }, Math.max(where.tall, widthOf(plan.assets[thing.asset], where.tall)));
+  }
+  // Whether anything of that size around a spot is on the screen.
+  function isSeen(spot, size) {
+    if (!spot) return false;
+    const p = V4(spot.side, spot.above, -spot.far, 1).applyMatrix4(shared.now);
+    const large = 1 + (size * camera.projectionMatrix.elements[0]) / Math.max(1e-3, p.w);
     return p.w > 0 && Math.max(Math.abs(p.x), Math.abs(p.y)) < large * p.w;
+  }
+  // Where grass grows around the foot of a 3D thing, see tufts.js: where it stands, and as long as somebody has it, where it stood before.
+  function growsAt(thing, where, t) {
+    if (!(thing.sink > 0) || !thing.grass || !loaded.get(thing.asset)?.model || where.by) return null;
+    const spot = where.held ? thingAt(thing, t) : where;
+    return { side: spot.side, far: spot.far, above: spot.above ?? 0, facing: (where.held ? null : where.facing) ?? facingAt(thing, t) };
   }
   // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand, and what a 3D figure was given where that one has its own.
   function whereNow(thing, t) {
