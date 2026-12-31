@@ -5,7 +5,7 @@ import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
@@ -13,6 +13,8 @@ const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { facingAt, RAD, thingAt } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
+const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
+const { cleanWords, putNext } = await import('../src/composite/next.js');
 const { checkDirection } = await import('../src/inspect/direction.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
@@ -211,6 +213,36 @@ test('what the viewer says has its place in three of these scenes, takes no time
   assert.ok(Math.abs(begins(quiet) - 0.1) < 0.01 && Math.abs(said.seconds - quiet.seconds - 1.6) < 0.06, 'and without any words nobody waits for them');
   // The scenes stay as short as they are when somebody changes something in them.
   for (const [i, s] of project.scenes.entries()) if (i) assert.ok(Math.abs(plans[i].you.seconds - s.composite.seconds) < 0.051, `scene ${i + 1}`);
+});
+
+test('somebody writes their words once for the whole film, each for its moment, and every scene is put together with its own and the time they take', () => {
+  const moments = (project) => momentsToSpeak(project).map((m) => [m.key, m.scene && project.scenes.indexOf(m.scene) + 1]);
+  const [quiet, said] = [opening(), opening()];
+  assert.deepEqual(moments(said), [['opening', 1], ['walk', null], ['take', null], ['pour', null]], 'nobody says anything any more once the engine runs');
+  assert.deepEqual(cleanWords({ walk: 'a', take: 5, drives: 'b', pour: 'c'.repeat(700) }), { walk: 'a', pour: 'c'.repeat(600) });
+  said.direction.words = { opening: 'This one is there already.', walk: 'It has been such a long time.', take: 'Is it empty again? Wait there, I will help you.', pour: '  ' };
+  for (const p of [quiet, said]) while (putNext(p));
+  assert.deepEqual(said.scenes.map((s) => s.title), quiet.scenes.map((s) => s.title));
+  assert.deepEqual(said.scenes.map((s) => s.narration), ['', '', said.direction.words.walk, said.direction.words.take, '', '', ''], 'only what comes afterwards is told by it');
+  assert.deepEqual(moments(said), [['opening', 1], ['walk', 3], ['take', 4], ['pour', 5]]);
+  for (const [i, { composite, narration: words, sayAt, durationSec }] of said.scenes.entries()) {
+    const long = secondsToSay(words);
+    assert.ok(hasTime(said, composite, { words, long }) && durationSec === composite.seconds, `scene ${i + 1}`);
+    if (long) assert.ok(sayAt + long < composite.seconds, `scene ${i + 1}: ${long} seconds of words from ${sayAt} on in ${composite.seconds}`);
+    else near(composite.seconds, quiet.scenes[i].composite.seconds, 0.11, `scene ${i + 1} without words`);
+  }
+  // Whoever walks says it on the way. At the can they ask first, and only then the head turns.
+  const longer = (i) => said.scenes[i].composite.seconds - quiet.scenes[i].composite.seconds;
+  assert.ok(longer(2) < 0.2 && longer(3) > 0.5, `${longer(2)} and ${longer(3)} seconds longer`);
+  // Each of them still goes on where the one before has ended, which is later now.
+  const plans = plansOf(said);
+  for (let i = 1; i < plans.length; i += 1) {
+    const [a, b] = [eyesOf(plans[i - 1], plans[i - 1].seconds), eyesOf(plans[i], 0)];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.012 && Math.abs(a.yaw - b.yaw) < 0.6 && Math.abs(a.pitch - b.pitch) < 0.6, `scene ${i + 1} begins somewhere else`);
+  }
+  // Nobody is asked for words to a moment that never comes, and a video without a direction has no such moments.
+  assert.deepEqual(moments(opening({ can: false })).map(([key]) => key), ['opening', 'walk']);
+  assert.deepEqual(moments({ ...opening(), direction: undefined }), []);
 });
 
 test('all rules of the direction are kept, only its length is told', () => {

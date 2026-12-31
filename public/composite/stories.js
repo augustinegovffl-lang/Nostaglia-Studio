@@ -15,7 +15,8 @@ import { endsOf, eyesOf, youOf } from './you.js';
 // the next one begins from there, so all of them together are one single movement.
 //
 // say: here the words of the viewer have their place, if there are any in this scene. As long as somebody has written none, it takes no time. upTo: what comes
-// next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js.
+// next begins when so much of them has been said, usually the first sentence, see firstPart in public/composer-you.js. when: what that moment is called when somebody
+// is asked for their words.
 const REST = 0.1; // seconds before the first step, and after the last one
 const USUAL_REST = 0.6; // what a scene has after its last step otherwise, see you.js
 const SLOW = 1; // metres in a second, for somebody who can hardly believe whom they see there
@@ -29,10 +30,10 @@ const GETS_OUT = 4.2; // seconds
 const STORIES = {
   stranded: [
     { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out', seconds: GETS_OUT, ...UP }] },
-    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP }] },
+    { name: 'Walking over', key: 'walk', when: 'On your way over', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP }] },
     // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
-    { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can, ...UP }] },
-    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS, glance: 0.8 }] },
+    { name: 'The can', key: 'take', when: 'When you see what is missing, and what stands in the grass', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can, ...UP }] },
+    { name: 'Filling it up', key: 'pour', when: 'While it runs into the tank', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS, glance: 0.8 }] },
     // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
     // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
     {
@@ -55,6 +56,17 @@ function partsOf(project) {
   const thing = (asset) => (asset ? last.things.find((t) => t.asset === asset)?.id ?? null : null);
   const { car } = last.you ?? {};
   return { who: thing(vehicle) ?? thing(driver), can: thing(fuel), road: !!project.kit?.[last.background?.asset]?.road, sits: !!car && !car.out };
+}
+// The moments of a story in which the viewer can say something, in the order of the film: { key, when, scene }. scene: the one that is this moment, or null as long
+// as it isn't there. What was left out on the way isn't in it.
+const OPENING = { key: 'opening', when: 'In your car, when you see who is over there' };
+export const SPOKEN = [OPENING, ...Object.values(STORIES).flat()].filter((s) => s.when).map((s) => s.key);
+export function momentsToSpeak(project) {
+  const story = STORIES[project?.direction?.id];
+  if (!story || !project.scenes?.at(-1)?.composite) return [];
+  const next = whatIsNext(project)?.at ?? story.length;
+  const is = (key) => project.scenes.find((s) => s.composite?.you?.does?.some((d) => d.what === key)) ?? null;
+  return [{ ...OPENING, scene: project.scenes[0] }, ...story.map(({ key, when, does }, i) => ({ key, when, scene: is(key), comes: i >= next && !!does({ ...partsOf(project), near: 3 }) })).filter((m) => m.when && (m.scene || m.comes)).map(({ comes, ...m }) => m)];
 }
 // The scene that comes next in the story of a video, or null when all of them are there: { name, n }.
 export function whatIsNext(project) {

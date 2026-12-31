@@ -937,6 +937,9 @@ dialog.card.brush p { margin: 0; }
 .composer-right h3 { margin: 0; }
 .composer-makes { margin-bottom: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
 .composer-makes p { margin: 0; }
+.composer-lines { margin-bottom: 1rem; }
+.composer-lines .fold { border-bottom: 1px solid var(--line); }
+.composer-lines textarea { field-sizing: content; }
 .filmed-by { display: grid; gap: 0.6rem; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .filmed-by .tick { margin: 0; }
 .who-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.5rem; margin-top: 0.6rem; }

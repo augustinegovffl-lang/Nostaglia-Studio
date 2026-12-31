@@ -786,8 +786,8 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options, cast, lines, setup } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, options, cast, lines, setup } });
+  const { id, title, scenes, options, cast, lines, setup, direction } = project;
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, knows: [...known.keys()], options, cast, lines, setup, words: direction?.words } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -828,6 +828,8 @@ function takeScenes(all) {
       if (SHOWN.includes(k)) stale = true;
     }
   }
+  // The next scene of a film may have been put together somewhere else meanwhile. One that was known here, and isn't here any more, was taken away on this page.
+  if (isComposite()) for (const [i, s] of all.entries()) if (!known.has(s.id) && !project.scenes.some((x) => x.id === s.id)) { project.scenes.splice(i, 0, s); stale = true; }
   know(all);
 }
 const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName);
@@ -837,6 +839,7 @@ function take(saved) {
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
+  if (saved.direction) project.direction = { ...saved.direction, ...(saveTimer && { words: project.direction?.words }) }; // what is just being written stays
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });

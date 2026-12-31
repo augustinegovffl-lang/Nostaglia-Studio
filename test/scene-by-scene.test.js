@@ -19,6 +19,7 @@ const { quiet } = await import('../src/autopilot/engine.js');
 const { GB, pretend } = await import('../src/autopilot/guard.js');
 const { currentClip } = await import('../src/media.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
@@ -232,4 +233,38 @@ test('A certain scene is looked at once more on the page of the film', { skip: n
   const one = now.scenes.find((s) => s.scene === scene);
   assert.ok(one.checked > at && one.rows.some((r) => r.id === 'glance'), JSON.stringify(one));
   assert.equal((await call('POST', `/api/projects/${id}/direction`, { scene: 'nowhere' })).status, 404);
+});
+
+test('After a yes the next scene is put together with the words that were written for it, made and shown, and nobody has said yes to that one', { skip: noBrowser || noPython }, async () => {
+  const live = () => one("SELECT * FROM jobs WHERE state IN ('waiting', 'working', 'asking', 'paused')");
+  // Another film, of which only the first scene is there: they stand on the road, and somebody is over there.
+  const film = await filmOf();
+  const here = () => getProject(film).scenes;
+  saveProject({ ...getProject(film), title: 'Wren waits again', scenes: here().slice(0, 1) });
+  await ok('POST', `/api/projects/${film}/runs`, { kind: 'pictures' });
+  await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === film && ['queued', 'running'].includes(r.status)), 'the picture never came');
+  await sayYes(film);
+  // As the page sends what somebody writes. The words for a scene that isn't there yet wait in the film.
+  await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It has been a while.', drives: 'Nobody says anything there.' } });
+  assert.deepEqual(getProject(film).direction.words, { walk: 'It has been a while.' });
+  await ok('POST', '/api/autopilot/film', {});
+  let job = await agreed(live().id);
+  const then = async () => (await pilot()).jobs.find((j) => j.id === job.id).asks.then;
+  assert.deepEqual([job.project, job.title, job.step], [film, 'Scene 1 of Wren waits again', 'scene-ok'], job.error ?? job.note);
+  assert.deepEqual([await then(), here().length], [{ n: 2, name: 'Walking over' }, 1], 'it is told, and nothing is put together before the yes');
+  job = await answer(job.id, { yes: true, pick: 'next' });
+  assert.equal(job.state, 'done', job.error ?? job.note);
+  const [, second] = here();
+  assert.deepEqual([here().length, second.title, second.narration, second.composite.you.does.map((d) => d.what)], [2, 'Walking over', 'It has been a while.', ['say', 'walk']]);
+  assert.ok(hasTime(getProject(film), second.composite, { words: second.narration, long: secondsToSay(second.narration) }), 'and those words have their time in it');
+  job = await agreed(live().id);
+  assert.deepEqual([job.title, job.step], ['Scene 2 of Wren waits again', 'scene-ok'], job.error ?? job.note);
+  assert.deepEqual(scenesNow(getProject(film)).map((s) => s.state), ['kept', 'look']);
+  // Meanwhile somebody has put the one after it together on the page. Then it is that one, and there is no second one of the same kind.
+  await ok('POST', `/api/projects/${film}/composite/scene`, { story: true });
+  assert.deepEqual([await then(), here().map((s) => s.title)], [{ n: 3 }, ['He is there', 'Walking over', 'The can']]);
+  job = await answer(job.id, { yes: true, pick: 'next' });
+  assert.deepEqual([job.state, here().length, live().title], ['done', 3, 'Scene 3 of Wren waits again'], job.error ?? job.note);
+  await ok('PUT', `/api/autopilot/jobs/${live().id}`, { what: 'stop' });
+  await quiet();
 });

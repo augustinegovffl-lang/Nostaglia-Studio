@@ -24,7 +24,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, describeFilm, isSettled, nextJobOf, onlyJoins, QUIET, soFar, theFilm } from './directed.js';
+import { answeredElsewhere, comesNext, describeFilm, isSettled, nextJobOf, onlyJoins, QUIET, soFar, theFilm } from './directed.js';
 import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
@@ -147,7 +147,8 @@ function asksOf(job) {
     const at = film.find((s) => s.scene === job.wants.scene);
     const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
     const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
-    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : onlyJoins(project) ? { join: true } : null, byAi } : asks;
+    const comes = comesNext(project, left);
+    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : onlyJoins(project) ? { join: true } : comes ? { n: comes.n, name: comes.name } : null, byAi } : asks;
   }
   // The two versions of a scene to choose from: the one that the app has drawn, and the film of the video AI with their own files on it.
   if (job.step === 'film-ok') {

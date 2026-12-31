@@ -13,7 +13,7 @@ import { cleanScene, farOf, joinFilm, letGo, planOf, widthOf } from './composite
 import { isTurned } from './composite/seen.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { hasTime, looksOf, secondsToSay, timed } from './composite/spoken.js';
-import { goesOn, inTime, whatIsNext } from './composite/stories.js';
+import { goesOn, inTime, momentsToSpeak, whatIsNext } from './composite/stories.js';
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
@@ -81,11 +81,12 @@ export function composerPage(box, hooks) {
   const about = el('div', { class: 'composer-about' });
   const parts = el('div', { class: 'composer-parts' });
   const makes = el('div', { class: 'composer-makes' });
+  const lines = el('div', { class: 'composer-lines', hidden: true }); // what the viewer says in the whole film, see drawLines
   box.replaceChildren(
     story,
     el('div', { class: 'composer' }, [
       el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [steps, spots, line]), clock, loudness]), doing_, film_, el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'See it large', onclick: safely(seeLarge) }), el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
-      el('div', { class: 'composer-right' }, [makes, people, about, parts]),
+      el('div', { class: 'composer-right' }, [lines, makes, people, about, parts]),
     ]),
     strip,
   );
@@ -579,7 +580,7 @@ export function composerPage(box, hooks) {
   const plain = (v) => (Math.abs(v) < 0.005 ? 'As it is' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}`);
 
   // What the viewer does there, see composer-you.js.
-  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; const short = parts.querySelector('[data-part=words] > summary > small'); if (short) short.textContent = wordsInShort(); changed(); refit(); speaker(); soonHeard(); } })]);
+  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { class: 'own-words', rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => write(momentsToSpeak(project()).find((m) => m.scene === scene()) ?? { scene: scene() }, e.target.value) })]);
   const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, look: seeWith, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
@@ -1173,6 +1174,7 @@ export function composerPage(box, hooks) {
 
   // ---------- Making it ----------
   function drawMakes() {
+    drawLines();
     const busy = hooks.busy();
     const shots = project().scenes.map((s) => project().shots?.[s.id] ?? {});
     const open_ = shots.filter((s) => !s.ready).length;
@@ -1197,6 +1199,48 @@ export function composerPage(box, hooks) {
       ...(asks ? filmedBy() : []),
     );
   }
+  // What the viewer says in a film that follows a plan. Each line is written once, for its moment, see momentsToSpeak in composite/stories.js. A scene that is there has
+  // its words itself, and the others get theirs when they are put together.
+  const lineOf = ({ key, scene: s }) => (s ? s.narration : project().direction.words?.[key]) ?? '';
+  function write({ key, scene: s }, text) {
+    if (key) (project().direction.words ??= {})[key] = text;
+    if (s) s.narration = text;
+    changed();
+    if (s && s === scene()) {
+      for (const field of parts.querySelectorAll('.own-words')) if (field !== document.activeElement) field.value = text;
+      const short = parts.querySelector('[data-part=words] > summary > small');
+      if (short) short.textContent = wordsInShort();
+      refit(); speaker(); soonHeard();
+    }
+    drawLines();
+  }
+  // Somebody who has all their lines in one piece pastes them into the first field, and each one goes into its own.
+  function pasteLines(e, from) {
+    const all = e.clipboardData.getData('text').split('\n').map((l) => l.trim().replace(/^(\d+[.)]|[-•*])\s+/, '').replace(/^["“](.*)["”]$/, '$1')).filter(Boolean);
+    const fields = [...lines.querySelectorAll('textarea')].slice(from);
+    if (all.length < 2 || all.length > fields.length) return;
+    e.preventDefault();
+    for (const [i, text] of all.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
+  }
+  let linesShown = null;
+  // While somebody writes in it, the box stays as it is.
+  function drawLines() {
+    const all = project().direction && project().steps?.ready ? momentsToSpeak(project()) : [];
+    lines.hidden = !all.length;
+    const written = all.filter((m) => lineOf(m).trim()).length;
+    const short = lines.querySelector('small');
+    if (short) short.textContent = inShort(written);
+    const now = JSON.stringify([project().id, all.map((m) => [m.key, lineOf(m)])]);
+    if (now === linesShown || lines.contains(document.activeElement)) return;
+    const open = linesShown && JSON.parse(linesShown)[0] === project().id ? !!lines.querySelector('details')?.open : !written;
+    linesShown = now;
+    lines.replaceChildren(el('details', { class: 'fold', open }, [
+      el('summary', {}, [el('span', { textContent: 'What you say in your film' }), el('small', { textContent: inShort(written) })]),
+      el('p', { class: 'hint', textContent: 'Write your words here once, and every scene gets its own. You can also paste all of them into the first field, each on its own line. Where a field is empty, it stays quiet.' }),
+      ...all.map((m, i) => el('label', {}, [m.when, el('textarea', { rows: 1, maxLength: 600, value: lineOf(m), oninput: (e) => write(momentsToSpeak(project())[i], e.target.value), onpaste: (e) => pasteLines(e, i) })])),
+    ]));
+  }
+  const inShort = (n) => (n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'Nothing yet');
   // The first picture of a video that follows a plan: somebody sees it beside their originals and says yes to it, before anything else is made.
   function theOpening(busy, empty) {
     const open = (project().asks ?? []).some((a) => a.scene === scene().id);

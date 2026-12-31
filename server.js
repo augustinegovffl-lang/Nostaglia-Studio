@@ -50,10 +50,11 @@ import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { looksOf } from './public/composite/spoken.js';
 import { inTime } from './public/composite/stories.js';
-import { bringMore } from './src/composite/film.js';
+import { bringMore, isComposite } from './src/composite/film.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
 import { lastTogether, leanCloser } from './src/composite/meeting.js';
 import { showThings } from './src/composite/things.js';
+import { cleanWords } from './src/composite/next.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { giveTime } from './src/composite/words.js';
@@ -581,12 +582,17 @@ async function handle(req, res) {
           if (body.scenes !== undefined) {
             const before = new Map(project.scenes.map((s) => [s.id, s]));
             // The page only sends what somebody changed in a scene (part), because the work on the video can change the rest meanwhile.
-            project.scenes = sanitizeScenes(body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes);
+            const sent = body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes;
+            // The next scene of a film may have been put together somewhere else in that time. The page doesn't know it yet (knows), so nobody has taken it away there.
+            if (isComposite(project.options) && Array.isArray(body.knows)) for (const [i, s] of project.scenes.entries()) if (!body.knows.includes(s.id)) sent.splice(i, 0, s);
+            project.scenes = sanitizeScenes(sent);
             // The scene after one that has become longer or shorter may be there already.
             for (const [i, s] of project.scenes.entries()) {
               const was = before.get(s.id)?.composite;
               if (s.composite && was && looksOf(s.composite) !== looksOf(was)) s.composite = inTime(project, i); // another sound changes nothing that is seen
             }
+            // Words for a scene get their time in it. Of the scene that is open on the page that is known there already, and of the others only here.
+            for (const s of project.scenes) if (s.composite && before.has(s.id) && (s.narration ?? '') !== (before.get(s.id).narration ?? '')) giveTime(project, s);
             // A scene that somebody kept and then changes by hand is open again.
             for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
@@ -600,6 +606,7 @@ async function handle(req, res) {
               else if (was && s.motion !== was.motion) byHand(project, s.id, 'clip');
             }
           }
+          if (body.words !== undefined && project.direction) project.direction.words = cleanWords(body.words); // for scenes that aren't there yet
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
