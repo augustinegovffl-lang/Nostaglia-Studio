@@ -106,6 +106,26 @@ test('every painting has its picture and its shape, no part of a hand moves far 
   }
 });
 
+const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+
+// Three fingers in the shade were red like paint once, in the picture of the hand that hangs down over the can.
+test('no part of a painted hand is redder than skin gets in that light', async () => {
+  const { uv } = (await hands()).right.mesh.geometry.attributes;
+  const size = 512;
+  const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  for (const { name, gain } of looks) {
+    const p = spawnSync(FF, ['-v', 'error', '-i', path.join(REAL, `${name}.webp`), '-vf', `scale=${size}:${size}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout;
+    assert.equal(p.length, size * size * 3, name);
+    let red = 0;
+    for (let i = 0; i < uv.count; i += 1) {
+      const [x, y] = [uv.getX(i), uv.getY(i)].map((v) => Math.min(size - 1, Math.floor(v * size)));
+      const [r, g] = [0, 1].map((c) => linear(p[(y * size + x) * 3 + c] / 255) * gain[c]);
+      if (r > 2.5 * g) red += 1;
+    }
+    assert.ok(red < 0.01 * uv.count, `${name}: ${(100 * red / uv.count).toFixed(1)} percent of the hand is red like paint`);
+  }
+});
+
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 
@@ -121,7 +141,6 @@ test('in a film the hand is there, with the colour of skin, light and dark sides
   const call = async (method, url, body, type = 'application/json') => (await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) })).json();
   // A dark blue evening over dark blue ground: nothing there looks like skin.
   const [w, h] = [360, 640];
-  const FF = process.env.FFMPEG_PATH || 'ffmpeg';
   const place = path.join(dir, 'blue.png');
   assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'gradients=s=720x1280:c0=0x5a6a9c:c1=0x18203a:x0=0:y0=0:x1=0:y1=1279:d=1', '-frames:v', '1', place]).status, 0);
   const { id } = await call('POST', '/api/library/trays', {});
