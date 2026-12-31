@@ -21,6 +21,8 @@
     {"file": "nearer-cap.webp", "x": -1.2, "y": 0, "z": 7.9, "yaw": 14, "pitch": -42, "fov": 84, "width": 1024, "height": 1792},
     {"file": "nearer-door.webp", "x": -1.17, "y": 0, "z": 8.7, "yaw": 54, "pitch": 2, "fov": 84, "width": 1232, "height": 2156},
     {"file": "nearer-path.webp", "x": 0.1, "y": 0, "z": 3.5, "yaw": 0, "pitch": -62, "fov": 84, "width": 1024, "height": 1792},
+    {"file": "nearer-path-left.webp", "x": 0.1, "y": 0, "z": 3.5, "yaw": -48, "pitch": -70, "fov": 92, "width": 1232, "height": 2156, "above": false},
+    {"file": "nearer-path-right.webp", "x": 0.1, "y": 0, "z": 3.5, "yaw": 44, "pitch": -66, "fov": 92, "width": 1232, "height": 2156, "above": false},
     {"file": "nearer-stay.webp", "x": -0.73, "y": 0, "z": 6.27, "yaw": 86, "pitch": -8, "fov": 84, "width": 1232, "height": 2156, "on": "right"},
     {"file": "nearer-walk.webp", "x": 0.2, "y": 0, "z": 6.75, "yaw": 0, "pitch": -56, "fov": 84, "width": 1232, "height": 2156, "above": false},
     {"file": "nearer-beside.webp", "x": 0.2, "y": 0, "z": 6.75, "yaw": 47, "pitch": -64, "fov": 84, "width": 1232, "height": 2156, "above": false},

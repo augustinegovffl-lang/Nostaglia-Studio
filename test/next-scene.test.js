@@ -176,13 +176,21 @@ test('the can stands to the right where the viewer stops, and stays in their han
   for (const plan of plans.slice(4)) for (const t of [0, plan.seconds / 2, plan.seconds - 0.1]) assert.ok(held(plan, t).above > 0.05, 'it is not on the ground any more');
 });
 
-test('whoever looks down on the way back with the can sees ground that was painted from close by, to the edges of the picture', () => {
-  const place = JSON.parse(fs.readFileSync(new URL('../public/composite/places/evening-hill/place.json', import.meta.url), 'utf8'));
-  const painted = place.nearer.filter((n) => n.pitch < -40).map((n) => ({ ...n, turn: turnOf(n), lens: lensOf(n) }));
-  const plan = plansOf(whole(opening()))[4];
+// From how many metres away the ground was painted that is seen at a spot of the picture, x from the left and y from above. The paintings of the ground know it.
+const evening = JSON.parse(fs.readFileSync(new URL('../public/composite/places/evening-hill/place.json', import.meta.url), 'utf8'));
+const groundPainted = evening.nearer.filter((n) => n.pitch < -40).map((n) => ({ ...n, turn: turnOf(n), lens: lensOf(n) }));
+function paintedFrom(plan, eyes, x, y) {
   const tall = 1 / focal(plan.view);
-  // How far inside of the edges of a painting a point of the ground lies, less than nothing when it isn't in there.
-  const inside = (n, [x, y, z]) => { const d = [x - n.x, y - plan.view.eye - n.y, z + n.z]; const [r, u, f] = [0, 3, 6].map((k) => n.turn[k] * d[0] + n.turn[k + 1] * d[1] + n.turn[k + 2] * d[2]); return f > -0.05 ? -1 : 0.5 - 0.5 * Math.max(Math.abs((r / -f) * n.lens[0]), Math.abs((u / -f) * n.lens[1])); };
+  const way = turned(eyes, [((x - 0.5) * tall * 9) / 16, (plan.view.horizon - y) * tall, -1]);
+  const far = -(plan.view.eye + eyes.y) / way[1];
+  const spot = [eyes.x + way[0] * far, 0, -eyes.z + way[2] * far];
+  // How far inside of the edges of a painting that point of the ground lies, less than nothing when it isn't in there.
+  const inside = (n) => { const d = [spot[0] - n.x, -plan.view.eye - n.y, spot[2] + n.z]; const [r, u, f] = [0, 3, 6].map((k) => n.turn[k] * d[0] + n.turn[k + 1] * d[1] + n.turn[k + 2] * d[2]); return f > -0.05 ? -1 : 0.5 - 0.5 * Math.max(Math.abs((r / -f) * n.lens[0]), Math.abs((u / -f) * n.lens[1])); };
+  return Math.min(...groundPainted.filter((n) => inside(n) > 0.05).map((n) => Math.hypot(n.x - eyes.x, n.z - eyes.z)));
+}
+
+test('whoever looks down on the way back with the can sees ground that was painted from close by, to the edges of the picture', () => {
+  const plan = plansOf(whole(opening()))[4];
   let looked = 0;
   for (let t = 1; t < 3; t += 0.1) {
     const e = eyesOf(plan, t);
@@ -190,14 +198,23 @@ test('whoever looks down on the way back with the can sees ground that was paint
     looked += 1;
     // Below that are the can and the own arm.
     for (let y = 0.45; y < 0.9; y += 0.1) for (let x = 0.05; x < 1; x += 0.1) {
-      const way = turned(e, [((x - 0.5) * tall * 9) / 16, (plan.view.horizon - y) * tall, -1]);
-      const far = -(plan.view.eye + e.y) / way[1];
-      const spot = [e.x + way[0] * far, 0, -e.z + way[2] * far];
-      const steps = Math.min(...painted.filter((n) => inside(n, spot) > 0.05).map((n) => Math.hypot(n.x - e.x, n.z - e.z)));
+      const steps = paintedFrom(plan, e, x, y);
       assert.ok(steps < 1.2, `after ${t.toFixed(1)} seconds the ground at ${x.toFixed(2)} from the left and ${y.toFixed(2)} from above was painted from ${steps.toFixed(1)} metres away`);
     }
   }
   assert.ok(looked >= 4, `they look down for ${looked} tenths of a second`);
+});
+
+test('whoever stands beside the open door and walks off sees sharp meadow in both lower corners as well', () => {
+  const plans = plansOf(whole(opening()));
+  // The last second of getting out, and the way over. The piece in the middle was painted from the first steps, the corners are two pieces from the same spot.
+  for (const [plan, from] of [[plans[1], plans[1].seconds - 1], [plans[2], 0]]) for (let t = from; t <= plan.seconds; t += 0.2) {
+    const e = eyesOf(plan, t);
+    for (const y of [0.86, 0.91, 0.97]) for (const x of [0.03, 0.15, 0.5, 0.85, 0.97]) {
+      const steps = paintedFrom(plan, e, x, y);
+      assert.ok(steps < 2.6, `after ${t.toFixed(1)} seconds the ground at ${x.toFixed(2)} from the left and ${y.toFixed(2)} from above was painted from ${steps.toFixed(1)} metres away`);
+    }
+  }
 });
 
 test('the engine is turned on once and runs until it is out of sight, the glance comes a second later, and then it drives off at once', () => {
