@@ -223,9 +223,9 @@ test('In the finished film the glance is looked for when it should come, and at 
   const project = film();
   const [from] = rulesOf(project).glance.how.match(/[\d.]+/).map(Number);
   // How the eyes look, as it was measured twice a second: 1 like in the picture, less when they look somewhere else.
-  const seen = (looks) => {
+  const seen = (looks, rule = 'glance') => {
     const moments = Array.from({ length: 78 }, (_, i) => [i / 2, { size: 200, seen: 1, fits: 0.8, same: 0.9, firm: 0.9, bent: 0.001, colours: 0, tint: 1, wide: 1, should: 1, away: 0.001, eyes: looks(i / 2) }, null]);
-    return rulesOf(project, { findings: {}, evidence: { seen: { seconds: 39.5, dark: null }, scenes: [], words: null, moments: null, alike: [{ asset: 'rover', name: 'Pip in the Rover', sort: 'vehicle', made: false, marked: true, parts: [], moments }] } }).glance;
+    return rulesOf(project, { findings: {}, evidence: { seen: { seconds: 39.5, dark: null }, scenes: [], words: null, moments: null, alike: [{ asset: 'rover', name: 'Pip in the Rover', sort: 'vehicle', made: false, marked: true, parts: [], moments }] } })[rule];
   };
   const when = (a, b) => (t) => (t >= a && t <= b ? 0.2 : 0.95);
   assert.match(told(seen(when(from, from + 1.4))), /^fine: Seen in the finished film from [\d.]+ to [\d.]+ seconds\.$/);
@@ -235,6 +235,10 @@ test('In the finished film the glance is looked for when it should come, and at 
   assert.match(told(seen(when(from + 6, from + 8))), /^found: The glance can't be seen in the finished film\.$/);
   // Where the eyes can't be measured the scenes themselves say how it is.
   assert.match(told(seen((t) => (Math.abs(t - from) < 3 ? null : 0.95))), /^fine: From .* after the engine has started\.$/);
+  // Nobody laid a 3D file next to a picture, and that is said.
+  assert.doesNotMatch(told(seen(() => 0.95, 'alike')), /3D file/);
+  Object.assign(project.kit.can, { kind: 'model' });
+  assert.match(told(seen(() => 0.95, 'alike')), /^fine: Pip in the Rover .* Fuel can is a 3D file: the app draws it anew in every picture and can't compare it\.$/);
 });
 
 test('The report says scene by scene what was measured, and nothing of a clip that is not the one in the film any more', () => {

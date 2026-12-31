@@ -423,11 +423,13 @@ function seenIn(project, direction, e, findings) {
   if (e.moments) answer('words', words.length > 1 ? [at(words[0].at, 'Words can be seen on the screen.')] : [], 'No words were found in the finished film.');
   // Everybody next to the picture that they were given as. Clips of the video AI were compared one by one, right after they were filmed.
   const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: isOf(x.a, direction.driver) }) }));
+  // A 3D file looks different from every side, so there is no picture that it could be laid next to.
+  const solid = isPlayed(project) ? [direction.driver, direction.vehicle, direction.fuel].filter((id, i, ids) => project.kit?.[id]?.kind === 'model' && ids.indexOf(id) === i).map((id) => `${nameIn(project, id)} is a 3D file: the app draws it anew in every picture and can't compare it.`) : [];
   if (all.length) {
     const wrong = all.filter(({ r }) => r.state === 'changed');
     const unsure = all.filter(({ r }) => r.state === 'unsure');
     const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
-    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: (unsure.length ? unsure : all).map(text).join(' '), by: 'film' };
+    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: [...(unsure.length ? unsure : all).map(text), ...solid].join(' '), by: 'film' };
     // His eyes in the finished film.
     const mine = all.filter(({ a }) => isOf(a, direction.driver)).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
     const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
