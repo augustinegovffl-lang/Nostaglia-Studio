@@ -326,6 +326,7 @@ test('Who has what in the film: from when to when a hand has something, also ove
   assert.deepEqual([all.length, lost, told], [1, [], true]);
   assert.ok(Math.abs(all[0].from - starts[1].at - take.from) < 0.06, `${all[0].from}`);
   assert.equal(sayHeld(all), `Your right hand takes the Fuel can at ${all[0].from} seconds, and has it until the end.`, 'one sentence, though it has it in two scenes');
+  assert.equal(rulesOf(project).can.how, `It stands on the ground until ${all[0].from} seconds, and is picked up once.`, 'the direction names the same second');
 
   // It is put down in the second scene, and nobody has it in the third.
   const put = held(film({ steps: [DO('s', 'back'), DO('p', 'put', { thing: 't2' }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }));

@@ -55,7 +55,7 @@ const CRITERIA = [
   ['voice', 'person', 3, 'You like the voice', (e) => said(e, 'voice')],
   ['look', 'seen', 2, 'Nothing is black and nothing flashes', (e, f) => both(f.black, f.flash, 'Every moment can be seen.')],
   ['look', 'light', 2, 'Light and colours stay', (e, f) => clean(f.light, 0.8, 'The light stays the same within a place.')],
-  ['look', 'letters', 3, 'The words can be read', (e, f) => both(f.small, f.covers, e.captions === false && f.small.how ? f.small.how : 'The words are large enough and cover nobody.')],
+  ['look', 'letters', 3, 'The words can be read', (e, f) => (e.captions === false && f.small.how ? { share: null, why: f.small.how } : both(f.small, f.covers, 'The words are large enough and cover nobody.'))],
   ['look', 'person', 3, 'You like the style', (e) => said(e, 'look')],
   ['editing', 'rhythm', 4, 'The pictures change at the right pace', (e, f, story, r) => {
     if (e.oneTake || e.oneGo) return { share: null, why: 'There is no cut in it, so nobody counts how long one picture stays.' };

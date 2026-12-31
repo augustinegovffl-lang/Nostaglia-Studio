@@ -379,7 +379,7 @@ test('each kind of video is measured with its own numbers', () => {
   const go = { ...slow, mode: 'composite', oneGo: true, captions: false, moments: slow.moments?.map((m) => ({ ...m, words: [] })) ?? [] };
   const parts = Object.fromEntries(scoreOf(go, findingsIn(go), {}).parts.flatMap((p) => p.criteria.map((c) => [`${p.id} ${c.id}`, c])));
   assert.deepEqual([parts['editing rhythm'].of, parts['editing rhythm'].why], [0, 'There is no cut in it, so nobody counts how long one picture stays.']);
-  assert.equal(parts['look letters'].why, 'There are no words on the screen.', 'nobody says that words are large enough when there are none');
+  assert.deepEqual([parts['look letters'].of, parts['look letters'].why], [0, 'There are no words on the screen.'], 'no points for words that are not there');
   // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
   const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
   assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
