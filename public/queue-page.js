@@ -23,6 +23,8 @@ export function queueList(box, { runs, left, openId, act, open, stop, time, pilo
     ]);
   };
   box.hidden = !runs.length && !left.length;
+  // The open video says how far it is itself. In a narrow window this list stands right above that, so it is left out there, see styles.css.
+  box.classList.toggle('only-open', !left.length && runs.every((run) => run.projectId && run.projectId === openId));
   box.replaceChildren(
     ...(left.length ? [el('div', { class: 'banner', role: 'status' }, [
       el('p', { textContent: `${count(left.length)} not finished when the app was closed: ${names}` }),

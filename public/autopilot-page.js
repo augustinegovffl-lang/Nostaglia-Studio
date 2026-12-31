@@ -401,7 +401,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     if (tab === 'now') {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })), goesOn());
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
-      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, idle, left }) => ({ id, title, state, note, idle, left: roughly(left) })));
+      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && !j.answered && j.id !== working?.id).map(({ id, title, state, note, idle, left }) => ({ id, title, state, note, idle, left: roughly(left) })));
       kind ??= (data.film && data.kinds.find((k) => k.own)?.id) || data.kinds[0].id;
       const mine = data.kinds.find((k) => k.id === kind).own ? data.own : null;
       own.placeholder = mine ? OWN_IDEA[plays.way ?? s.way] : 'Your idea, or leave it empty and the app thinks one up';
