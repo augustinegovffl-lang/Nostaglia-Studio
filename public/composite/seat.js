@@ -18,6 +18,9 @@ const lerp = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
 export const OPEN = 68; // degrees of the door when it is open
 export const LONG = 4.9; // seconds from the first look at the handle until one stands outside
 const CLICK = 1.1; // when the lock lets go of the door
+// How the right hand comes to the handle. up: degrees that its wrist is bent up, so that the fingers point at the handle and the eyes see them. before, above:
+// how far from there it still is, in metres. Both end at [when, how long that takes]: first it is over the handle, then down behind it. shuts: when it closes.
+const COMES = { up: 30, before: 0.05, above: 0.045, there: [0.52, 0.34], down: [0.62, 0.28], shuts: [0.56, 0.34] };
 const LANDS = { right: 3.34, left: 4.26 }; // when the feet are on the ground
 export const HEARD = [['car-handle', 0.96, 0.32], ['car-door-open', 1.13, 0.6], ['car-door-stop', 2.98, 0.24]]; // [recording, when, how loud]
 
@@ -168,9 +171,14 @@ export function rideOf({ car, view, look, life, from = Infinity, seconds = LONG,
   };
   const hold = (u) => { // the right one has the handle
     const open = doorAt(u);
-    const [along, back] = [[-0.5, -0.36, -0.79], [-0.12, 0.93, -0.34]].map((v) => turnedWith(v, open * 0.7));
-    const closed = ease((u - 0.72) / 0.2) * (1 - ease((u - lets + 0.08) / 0.16));
-    return { at: wristOf(W(onLever(open, pullAt(u))), along, back, true, s, 0.036), along, back, pose: { open: 1 - closed, hook: closed }, much: 1 };
+    const closed = ease((u - COMES.shuts[0]) / COMES.shuts[1]) * (1 - ease((u - lets + 0.08) / 0.16));
+    const [short, over] = u < CLICK ? [COMES.there, COMES.down].map(([t, takes]) => 1 - ease((u - t) / takes)) : [0, 0];
+    const [way, up] = [unit([-0.5, -0.36, -0.79]), [-0.12, 0.93, -0.34]].map((v) => turnedWith(v, open * 0.7));
+    const above = unit(plus(up, way, -dot(up, way)));
+    const [cos, sin] = [Math.cos(over * COMES.up * RAD), Math.sin(over * COMES.up * RAD)];
+    const [along, back] = [plus(way.map((v) => v * cos), above, sin), plus(above.map((v) => v * cos), way, -sin)];
+    const at = plus(W(onLever(open, pullAt(u))), [0, COMES.above * over, COMES.before * short], s);
+    return { at: wristOf(at, along, back, true, s, 0.036), along, back, pose: { walking: (1 - closed) * over, open: (1 - closed) * (1 - over), hook: closed }, much: 1 };
   };
   const push = { at: W([0.14, -0.4, 0.17]), along: unit([0.35, -0.75, -0.4]), back: unit([0.75, 0.3, -0.35]), pose: { open: 1 }, much: 1 }; // the right one pushes away from the seat
   const rest = (u) => { // the left one has the upper edge of the door
