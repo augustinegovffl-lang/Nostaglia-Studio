@@ -586,6 +586,11 @@ export function composerPage(box, hooks) {
   const tick = (label, checked, use) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked, onchange: (e) => { use(e.target.checked); fresh(); } }), label]);
   const number = (label, value, use, { min, max, step = 0.1, unit = '' } = {}) => el('label', {}, [label, el('span', { class: 'with-unit' }, [el('input', { type: 'number', value: two(value), min, max, step, onchange: (e) => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) { use(clamp(v, min ?? -Infinity, max ?? Infinity)); fresh(); } } }), unit ? el('span', { textContent: unit }) : null])]);
   const choice = (label, options, value, use) => el('label', {}, [label, el('select', { onchange: (e) => { use(e.target.value); fresh(); } }, options.map(([id, text]) => el('option', { value: id, textContent: text, selected: String(id) === String(value) })))]);
+  // The parts beside the picture. In a film that follows a plan only its next step is a bright button, see drawMakes. Whatever can be set in a scene waits quietly there.
+  function beside(part, ...inside) {
+    part.replaceChildren(...inside);
+    if (project().direction) for (const b of part.querySelectorAll('button.primary')) b.classList.remove('primary');
+  }
   // Parts that are folded away until somebody needs them. Only one is open at a time.
   function fold(id, title, short, inside) {
     const d = el('details', { class: 'fold', open: openPart === id }, [el('summary', {}, [el('span', { textContent: title }), el('small', { textContent: short })]), ...(openPart === id ? inside() : [])]);
@@ -637,7 +642,7 @@ export function composerPage(box, hooks) {
       const side = aside(x);
       return `${two(x.tall)} m tall${side ? `, on your ${side}, outside of this picture` : x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}`;
     };
-    people.replaceChildren(
+    beside(people,
       el('div', { class: 'between' }, [el('h3', { textContent: 'In this scene' }), button('Add a character or thing', addThing, { class: s.things.length ? '' : 'primary' })]),
       el('div', { class: 'who-list' }, [
         ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: inShort(x) })])])),
@@ -657,7 +662,7 @@ export function composerPage(box, hooks) {
     const all = c().seconds;
     const spot = x.keys.findIndex((k) => Math.abs(k.t - t) < 0.03);
     const moves = isMoving(a);
-    return about.replaceChildren(
+    return beside(about,
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
       ...newerParts(a),
       ...besideParts(x),
@@ -1052,7 +1057,7 @@ export function composerPage(box, hooks) {
     const followed = goesAlong(planNow()) ? takeOf(back.way, s.background) : null;
     const setLight = (key) => (v, hold) => edit((d) => { d.light[key] = v; }, hold);
     const wayOf = (v) => (Math.abs(v) < 8 ? 'Straight behind it' : Math.abs(v) > 172 ? 'Behind you' : `${Math.abs(Math.round(v))}° ${v > 0 ? 'right' : 'left'}`);
-    parts.replaceChildren(
+    beside(parts,
       fold('place', 'Background', back ? back.from?.name ?? back.name : 'One colour', () => [
         el('div', { class: 'row' }, [button(back ? 'Choose another place' : 'Choose a place', chooseBackground, { class: back ? '' : 'primary' }), back ? button('No background, one colour', safely(async () => { await ask('background', { colour: '#7d8790' }); draw(); }), { class: 'quiet' }) : el('label', { class: 'inline' }, ['Colour', el('input', { type: 'color', value: s.background.colour, oninput: (e) => edit((d) => { d.background.colour = e.target.value; }, 'colour') })])]),
         ...(back ? [

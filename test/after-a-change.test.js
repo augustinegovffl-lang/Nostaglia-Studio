@@ -69,6 +69,33 @@ test('In a film whose scenes each wait for a yes, the look at it scene by scene 
   assert.deepEqual(seen, [true, [], 'You changed something since, so this is the film from before. What comes next stands below.', []]);
 });
 
+test('Whatever somebody sets in a scene, only the next step of their film is bright', { skip: noBrowser || noPage }, async (t) => {
+  const { id } = await ok('POST', '/api/composites', { title: 'Nobody there', background: { profile: who.hill }, seconds: 2 });
+  // Which bright buttons somebody sees beside the picture, one part of the settings after the other unfolded.
+  const look = async () => {
+    const page = await openPage(`${base}/#${id}`);
+    t.after(() => page.close());
+    return page.run(async () => {
+      const folds = () => [...document.querySelectorAll('.composer-parts details')];
+      await until(() => folds().length, 'the settings');
+      const all = [];
+      for (const name of folds().map((d) => d.dataset.part)) {
+        const part = () => folds().find((d) => d.dataset.part === name);
+        part().querySelector('summary').click();
+        await until(() => part().open, name);
+        all.push(...[...document.querySelectorAll('.composer-right button')].filter((b) => b.checkVisibility() && getComputedStyle(b).backgroundColor === 'rgb(212, 255, 0)' && !b.closest('.composer-makes')).map((b) => b.textContent));
+      }
+      return [...new Set(all)];
+    });
+  };
+  const free = await look();
+  for (const name of ['Add a character or thing', 'Let the app find the light', 'Paint over what stands in front']) assert.ok(free.includes(name), `${name} is bright in a video without a plan: ${free}`);
+  const project = getProject(id);
+  project.direction = { id: 'stranded', driver: null, vehicle: null, fuel: null };
+  saveProject(project);
+  assert.deepEqual(await look(), []);
+});
+
 test('A 3D figure can stand in a place, but it can\'t be one', { skip: noBrowser || noPage }, async (t) => {
   const { id } = await ok('POST', '/api/composites', { title: 'On the hill', uses: [{ profile: who.can }], background: { profile: who.hill }, seconds: 2 });
   const scene = getProject(id).scenes[0];
