@@ -129,9 +129,10 @@ export const NEARER = `
       if (n >= 0) {
         // Close to the viewer the better one of two is seen alone, up to about a metre around where they meet. With a little of the other one over it the grass there
         // was soft, although both of them are sharp. Further away that metre is only a few points high, and one would see a line there instead. Where a picture ends, it
-        // still goes over softly: beyond its edge there may be none that fits.
+        // still goes over softly: beyond its edge there may be none that fits. And so does all of it while the head turns quickly, when the paintings change places (see
+        // steady.js). That strip runs over the whole meadow then, and if it were narrow, all of the ground would be another one from one picture to the next.
         float better = 1. / (1. + exp(clamp(1.8 * (its - off) / slow, -30., 30.)));
-        much *= mix(better, smoothstep(.27, .73, better), 1. - smoothstep(7., 14., length(at - from)));
+        much *= mix(better, smoothstep(.27, .73, better), (1. - smoothstep(7., 14., length(at - from))) * abs(2. * judgeMuch - 1.));
       }
       if (much < .002) continue;
       vec3 seen = toLight(textureGrad(nearer, vec3(p, float(i)), px, py).rgb);

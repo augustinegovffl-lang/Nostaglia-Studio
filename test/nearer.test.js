@@ -17,6 +17,7 @@ const { getProject } = await import('../src/storage.js');
 const { toGroundFrom, turned } = await import('../public/composite/moves.js');
 const { lensOf, mirrorOf, MOST_NEARER, spotsFor, turnOf, viewKey } = await import('../public/composite/nearer.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const { turnsOf } = await import('../public/composite/steady.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 
@@ -226,6 +227,19 @@ test('every painting lies where it belongs, and one goes over into the other', {
   const all = seen.one + seen.other + seen.both;
   assert.ok(seen.one / all > 0.25 && seen.other / all > 0.25, `each has its side: ${JSON.stringify(seen)}`);
   assert.ok(seen.both / all < 0.1, `both are seen at once in ${seen.both / all} of the picture`);
+  // Only while somebody turns their head quickly one goes over softly into the other there as well: that is when the paintings change places, see steady.js.
+  const { composite } = scene;
+  scene.composite = cleanScene({ ...composite, seconds: 4, camera: { kind: 'you' }, you: { wait: 0, start: { side: 1.5, far: 5, turn: 12 }, does: [{ id: 'a', what: 'look', at: 'ahead', seconds: 1 }, { id: 'b', what: 'look', at: 'feet', seconds: 2.6 }] } });
+  const [turns] = turnsOf(planOf(project, scene.composite));
+  const softly = async (t) => {
+    const pixels = await draw(`turns-${t.toFixed(2)}`, t);
+    const blues = [];
+    for (let y = 240; y < 460; y += 3) for (let x = 8; x < w - 8; x += 3) blues.push(pixels[(y * w + x) * 3 + 2]);
+    return blues.filter((v) => v > 112 && v < 188).length / blues.length;
+  };
+  const [turning, calm] = [await softly((turns.from + turns.to) / 2), await softly(turns.to + 0.5)];
+  assert.ok(turning > 1.5 * calm, `both are seen at once in ${turning} of the picture while the head turns, and in ${calm} of it afterwards`);
+  scene.composite = composite;
   // For another view of the place it isn't used.
   scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [{ ...nearer[0], of: 'something else' }] } });
   assert.deepEqual(await draw('other', 5.5), alone.there);
