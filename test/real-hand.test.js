@@ -25,7 +25,7 @@ const much = (view, curl) => { const out = looks.map(() => 0); for (const { i, m
 test('a hand that is held and seen as it was painted wears that painting', () => {
   for (const [i, look] of looks.entries()) {
     assert.ok(Math.abs(V(...look.from).length() - 1) < 1e-3, look.name);
-    assert.ok(much(look.from, look.curl)[i] > 0.7, `${look.name}: ${much(look.from, look.curl)}`);
+    assert.ok(much(look.from, look.curl)[i] > 0.9, `${look.name}: ${much(look.from, look.curl)}`);
   }
 });
 
@@ -44,7 +44,7 @@ test('no painting jumps in or out, whatever a hand does and from wherever it is 
       const now = much(view, p.curl + (q.curl - p.curl) * (k / steps));
       assert.ok(now.every((x) => x >= 0 && x <= 1), `${now}`);
       assert.ok(Math.abs(now.reduce((s, x) => s + x, 0) - 1) < 1e-9, `${now}`);
-      if (last) for (const [i, x] of now.entries()) assert.ok(Math.abs(x - last[i]) < 0.55, `${looks[i].name} goes from ${last[i].toFixed(2)} to ${x.toFixed(2)} within one step of ${way}`);
+      if (last) for (const [i, x] of now.entries()) assert.ok(Math.abs(x - last[i]) < 0.45, `${looks[i].name} goes from ${last[i].toFixed(2)} to ${x.toFixed(2)} within one step of ${way}`);
       last = now;
     }
   }

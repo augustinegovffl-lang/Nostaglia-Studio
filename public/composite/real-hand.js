@@ -19,7 +19,7 @@ export const ROOM = [0.015, 0.015, 0.34, 0.25];
 const UNIT = 1e-5;
 const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 const RAD = Math.PI / 180;
-const NEAR = { view: 10 * RAD, curl: 12 }; // so far away a look counts a good half of what it counts at its own place. More, and two paintings of the same skin blur each other
+const NEAR = { view: 10 * RAD, curl: 12 }; // so much from another side counts as much as fingers that are bent so much more
 
 // The light of a place as skin shows it in a photograph. A hand at sunset is warm, but it never loses its blue as much as the light does: skin colour times the
 // light would be orange paint. In plain daylight nothing changes.
@@ -46,10 +46,10 @@ export function looksFor(looks, { view, curl }) {
     const away = Math.acos(Math.min(1, Math.max(-1, x * look.from[0] + y * look.from[1] + z * look.from[2])));
     return { i, far: (away / NEAR.view) ** 2 + ((curl - look.curl) / NEAR.curl) ** 2 };
   }).sort((p, q) => p.far - q.far).slice(0, 4);
-  const calm = Math.max(1, Math.sqrt(all[0].far) / 2); // far away from all of them one degree more would count too much
-  const [p, q = 0, r = 0, rest = 0] = all.map((o) => Math.exp((all[0].far - o.far) / (2 * calm)));
+  // Between two that are far apart, as an open hand and a fist, one goes over into the other more slowly than between two that are alike.
+  const [p, q = 0, r = 0, rest = 0] = all.map((o) => (o.far + 0.03) ** -1.5);
   const sum = p + q + r - 3 * rest;
-  return [p, q, r].map((x, k) => ({ i: (all[k] ?? all[0]).i, much: k && !all[k] ? 0 : sum > 1e-6 ? (x - rest) / sum : 1 / 3 }));
+  return [p, q, r].map((x, k) => ({ i: (all[k] ?? all[0]).i, much: k && !all[k] ? 0 : sum > 1e-9 * p ? (x - rest) / sum : 1 / 3 }));
 }
 
 const ONE = ['A', 'B', 'C'];
