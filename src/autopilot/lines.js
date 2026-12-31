@@ -24,7 +24,7 @@ const isLeftOut = (project) => !project.options.voice && !!project.unsaid && pro
 //            long as nobody has said it. url: the voice, or null as
 //            long as nobody has said it. own: it is a recording of theirs. again: how many credits it takes to say this one once more, without what somebody writes
 //            about how it should sound
-//   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words
+//   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words, and then out is true
 //   by       whose voice says them. plan: whether it comes from their ElevenLabs plan. credits: about how many that takes. left: how many there are, if that is known
 //   why      why this voice can't speak right now, or null. offline: whether that is because of "Only on this Mac". other: that it isn't the one that was meant for
 //            this film, because their account doesn't have that one
@@ -35,7 +35,8 @@ export function linesOf(project) {
   const voice = options.voice || voiceFor(kindOf(project));
   const [plan, status] = [isEleven(voice), elevenStatus()];
   const isOpen = (s) => !ownOf(project, s) && (!currentSpeech(project, s) || (plan && !!spare)); // spare: a free voice has only stepped in
-  const open = isLeftOut(project) ? [] : spoken.filter(isOpen);
+  const out = isLeftOut(project);
+  const open = out ? [] : spoken.filter(isOpen);
   const numberOf = (s) => project.scenes.indexOf(s) + 1;
   const noted = (s) => (plan && open.includes(s) ? { ...s, say: noteFor(project, s) } : s); // what the voice is going to be told
   return {
@@ -43,7 +44,7 @@ export function linesOf(project) {
       const [own, said] = [ownOf(project, s), currentSpeech(project, s)];
       return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
     }),
-    open: open.map(numberOf), by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
+    open: open.map(numberOf), out, by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
     credits: plan ? inTens(lettersOf(spoken.filter((s) => !ownOf(project, s)).map(noted), open.map(noted))) : 0, left: plan ? status.credits?.left ?? null : null,
     why: plan && !canPerform() ? whyNot(status) : null, offline: status.onlyHere, other: plan && status.ready && !options.voice && !seanHere() && !isChosen(kindOf(project)),
   };
@@ -68,5 +69,10 @@ export function saysNothing(project) {
   project.options.voice = '';
   delete project.spare;
   project.unsaid = wordsIn(project);
+  return store.saveProject(project);
+}
+// They want their words in it after all. Nobody says anything because of that: the page then names the voice again, and about how many credits it takes.
+export function saysAgain(project) {
+  delete project.unsaid;
   return store.saveProject(project);
 }

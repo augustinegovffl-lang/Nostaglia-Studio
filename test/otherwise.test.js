@@ -13,6 +13,8 @@ const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { goingOn } = await import('../src/autopilot/going-on.js');
 const { currentClip } = await import('../src/media.js');
+const { stateOf } = await import('../src/review.js');
+const { filesNow } = await import('../src/versions.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
@@ -84,6 +86,9 @@ test('One press, and the scene is made again like that. Everything else stays, a
   job = await over(job.id);
   assert.deepEqual([job.state, job.step, clips(was.id), currentClip(film(), film().scenes[0]).file], ['asking', 'scene-ok', 2, film().media[was.id].clips[0].file], job.error ?? job.note);
   assert.match(await asked(job.id), /Last time you said: "I look shorter at the beginning, for 2 seconds"\./);
+  // A no in the check scene by scene counts for the clip that somebody has seen there, and for no other one.
+  const seenAs = (n) => { const p = film(); return stateOf({ ...p, review: { [was.id]: { state: 'wrong', mistakes: ['sound'], ...filesNow(p, p.scenes[0]), clip: p.media[was.id].clips[n].file } } }, p.scenes[0]).state; };
+  assert.deepEqual([seenAs(0), seenAs(1)], ['wrong', 'open']);
 });
 
 test('What somebody writes instead stays in sight in the scene itself, and there the app says too what it can change', { skip: noBrowser || noPage }, async (t) => {
@@ -122,6 +127,7 @@ test('What somebody writes instead stays in sight in the scene itself, and there
   assert.equal(film().scenes[0].composite.you.does[0].seconds, 0.5);
   assert.equal((await agreed(job.id)).step, 'scene-ok');
   assert.match(await asked(job.id), /Last time you said: "The can is hard to see", and then "I look shorter at the beginning, for 0\.5 seconds"\. The app has found /);
+
   await ok('PUT', `/api/autopilot/jobs/${job.id}`, { what: 'stop' });
   await quiet();
 });

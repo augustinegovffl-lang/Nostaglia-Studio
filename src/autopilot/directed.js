@@ -26,7 +26,7 @@ import { all, edit, isThere, note, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
 import { addJob, answer, asksAnew, goOn, minute, register, stopJob, whyItWaits } from './engine.js';
-import { chooseVoice, linesOf, saysNothing } from './lines.js';
+import { chooseVoice, linesOf, saysAgain, saysNothing } from './lines.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -185,7 +185,7 @@ const sceneOk = {
     const found = rows.filter((r) => r.state === 'found').length;
     const scene = sceneOf(me);
     // Whoever has written something for it would wait for it, and think that it is missing. And whoever sees a scene once more for its words wants to know that.
-    const words = !hasWords(scene) ? '' : !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : me.gave('look')?.alone ? ' Your words can be heard in it now.' : '';
+    const words = !hasWords(scene) || linesOf(project)?.out ? '' : !currentSpeech(project, scene) ? ' Your words can\'t be heard in it yet: they get their voice when every scene has your yes.' : me.gave('look')?.alone ? ' Your words can be heard in it now.' : '';
     const { text, after } = wishIn(me.job) ?? {}; // whoever wanted something else looks for exactly that
     const wish = [after, text].filter(Boolean).join('", and then "');
     return `Scene ${n} is made${mediaOf(project, scene.id).clips.length > 1 ? ' again' : ''}.${wish ? ` Last time you said: "${wish}".` : ''} ${found ? `The app has found ${found === 1 ? 'one thing' : `${found} things`} to look at.` : 'The app has found nothing wrong with it.'}${words} Only you can say whether it is right.`;
@@ -301,9 +301,9 @@ export function isSettled(project) {
 }
 // Somebody presses the button of the next scene, or the one of a certain scene. film: the scene that the video AI shall film, or 'all' for every one that is
 // left. join: the film is joined as it is, also when scenes could still be filmed. voice: the voice that the page has named says their lines. silent: the film is
-// made without them. A job that waits for it already goes on. Gives null when they have to say first who speaks, or whether the video AI films their scenes, and
+// made without them, and false takes that back. A job that waits for it already goes on. Gives null when they have to say first who speaks, or whether the video AI films their scenes, and
 // nothing is begun then.
-export async function makeNext({ scene = null, film = null, join = false, voice = false, silent = false } = {}) {
+export async function makeNext({ scene = null, film = null, join = false, voice = false, silent = null } = {}) {
   const project = theFilm();
   if (!project) throw fail('There is no film with a direction yet.', 409);
   const why = whyNotYet(project);
@@ -311,6 +311,11 @@ export async function makeNext({ scene = null, film = null, join = false, voice 
   if ([scene, film !== 'all' && film].some((id) => id && !numberOf(project, id))) throw fail('This scene is not there any more.', 404);
   if (film) return haveFilmed(project, film);
   const now = describeFilm(project);
+  if (silent === false) {
+    if (!now.voice?.out) throw fail('Nobody has left your words out.', 409);
+    saysAgain(project);
+    return null;
+  }
   if (voice || silent) {
     if (now.next?.does !== 'voice') throw fail('There is nothing that a voice has to say right now.', 409);
     if (voice && now.voice.why) throw fail(`${now.voice.by} can't speak now, because ${now.voice.why}.`, 409);

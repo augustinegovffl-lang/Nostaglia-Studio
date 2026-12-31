@@ -41,7 +41,7 @@ export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.st
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
 // on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
 // film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are.   speak(): the voice that stands there says their words.
-// silent(): the film is made without them.   voices(what): opens the window with all voices, or with 'connect' only what connects their account.
+// silent(yes): the film is made without them, or with them after all.   voices(what): opens the window with all voices, or with 'connect' only what connects their account.
 export function filmCard({ make, put, open, only, film: shoot, join, speak, silent, voices }) {
   const others = (now) => el('div', { class: 'row' }, [
     hint(now === 'film' ? 'Only this film is worked on. Everything else rests, also in the night.' : 'It also makes other videos by itself.'),
@@ -60,7 +60,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
     const [shoots, speaks] = [next?.does === 'film', next?.does === 'voice']; // these are always theirs to begin
     const said = speaks || ['working', 'waiting', 'asking'].includes(voice?.job?.state) ? whoSays(voice) : null;
-    const says = why ?? (said ? said[0] : whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : ', and the film is joined.'}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
+    const says = why ?? (said ? said[0] : whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : `, and the film is joined${voice?.out ? ', without your words' : ''}.`}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
       : `Every scene has your yes. In the movement test you chose version ${films.letter}, so the video AI can film the place and your own hands, with your files on it exactly as they are. Try one scene first. Then you see both versions side by side, and take the one you like better.`)
       : waits ? `You wanted something else in scene ${waits.n}. Open it, and change it there. The app shows you what it can change by itself.`
       : films?.busy && kept === scenes.length ? 'The scenes are joined when you have chosen for every one that is filmed.'
@@ -74,12 +74,12 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
       speaks && voice.job?.state === 'failed' ? el('p', { class: 'warn', textContent: voice.job.error }) : null,
       speaks ? el('div', { class: 'row' }, [
         voice.why && voice.offline ? null : voice.why ? button('Connect ElevenLabs', () => voices('connect'), { class: bright ? 'primary big' : '' }) : voice.other ? button('Listen to the voices', () => voices(), { class: bright ? 'primary big' : '' }) : null,
-        voice.why ? null : button(DOES.voice(voice), () => speak(), { class: bright && !voice.other ? 'primary big' : voice.other ? 'quiet' : '' }), button('Leave the words out', () => silent(), { class: 'quiet' }),
+        voice.why ? null : button(DOES.voice(voice), () => speak(), { class: bright && !voice.other ? 'primary big' : voice.other ? 'quiet' : '' }), button('Leave the words out', () => silent(true), { class: 'quiet' }),
       ].filter(Boolean)) : shoots ? el('div', { class: 'row' }, [button(DOES.film(next), () => shoot(next.many > 1 ? 'all' : next.scene), { class: bright ? 'primary big' : '' }), button('Join them as they are', () => join(), { class: 'quiet' })])
         : next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])
           : why || waits || stuck ? el('div', { class: 'row' }, [button(waits && !why ? `Open scene ${waits.n}` : 'Open the film', () => open(film.project, why ? null : waits?.scene), { class: bright ? 'primary big' : '' })])
-            : whole && !joins ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
+            : whole && !joins ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project), { class: bright ? 'primary big' : '' }), voice?.out ? button('Put my words into it', () => silent(false), { class: 'quiet' }) : null].filter(Boolean)) : null,
       shoots ? hint(takes(next.minutes)) : null,
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
       speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,

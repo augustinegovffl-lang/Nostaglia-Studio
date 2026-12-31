@@ -221,7 +221,16 @@ test('When the voice can\'t speak nobody else does. It is one try, and they can 
   assert.deepEqual([project().options.voice, linesOf(project()).open], ['', []]);
   const joins = jobs('joined').at(-1);
   assert.equal((await over(joins.id)).state, 'done');
-  assert.deepEqual([(await film()).whole, (await film()).next], [true, null]);
+  assert.deepEqual([(await film()).whole, (await film()).next, (await film()).voice.out], [true, null, true]);
+  // They want their words in it after all: the page names the voice again, and nobody says anything because of this press.
+  const [asked, spoken] = [eleven.asked.length, jobs('lines').length];
+  await ok('POST', '/api/autopilot/film', { silent: false });
+  const after = await film();
+  assert.deepEqual([after.whole, after.next.does, after.voice.out, after.voice.open], [false, 'voice', false, [1]]);
+  assert.deepEqual([eleven.asked.length, jobs('lines').length, kept()], [asked, spoken, [true, true, true]]);
+  assert.equal((await call('POST', '/api/autopilot/film', { silent: false })).status, 409);
+  await ok('POST', '/api/autopilot/film', { silent: true });
+  assert.deepEqual([(await film()).whole, (await film()).next], [true, null], 'and that film is there already');
   // With other words it is asked again.
   await ok('PUT', `/api/projects/${id}`, { scenes: project().scenes.map((s, i) => (i ? s : { ...s, narration: 'Is that really you?' })) });
   assert.deepEqual((await film()).next?.does, 'voice');

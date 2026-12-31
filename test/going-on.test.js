@@ -226,15 +226,18 @@ test('After the yes to the last scene the button for the voice is in sight, and 
   t.after(() => page.close());
   const seen = await page.run(async () => {
     const real = globalThis.fetch;
-    let connected = false;
+    let [connected, out] = [false, false];
+    const sent = [];
     const json = (data) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
     globalThis.fetch = async (url, ...more) => {
       if (/\/api\/voices$/.test(url) && more[0]?.method === 'PUT') { connected = JSON.parse(more[0].body).key === 'sk_mine'; return json({ ...await (await real('/api/voices')).json(), ready: connected }); }
-      const answer = await real(url, ...more);
-      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const leaves = /\/api\/autopilot\/film$/.test(url); // somebody leaves the words out, or wants them after all
+      if (leaves) { sent.push(JSON.parse(more[0].body)); out = sent.at(-1).silent; }
+      const answer = await (leaves ? real('/api/autopilot') : real(url, ...more));
+      if (!leaves && !/\/api\/autopilot$/.test(url)) return answer;
       const scenes = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state: 'kept', url: null, sent: null, rows: [], job: null }));
-      const voice = { lines: [1, 3, 4, 5].map((n) => ({ n, text: 'It has been a while.', how: 'quietly' })), open: [1, 3, 4, 5], by: 'Sean', plan: true, credits: 410, left: connected ? 100000 : null, why: connected ? null : 'ElevenLabs is not connected yet', offline: false, other: false, job: null };
-      return json({ ...await answer.json(), film: { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: { does: 'voice', scene: null, n: null }, comes: null, whole: false, joins: null, ends: true, voice, films: null } });
+      const voice = { lines: [1, 3, 4, 5].map((n) => ({ n, text: 'It has been a while.', how: 'quietly' })), open: out ? [] : [1, 3, 4, 5], out, by: 'Sean', plan: true, credits: 410, left: connected ? 100000 : null, why: connected ? null : 'ElevenLabs is not connected yet', offline: false, other: false, job: null };
+      return json({ ...await answer.json(), film: { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: out ? null : { does: 'voice', scene: null, n: null }, comes: null, whole: out, joins: null, ends: true, voice, films: null } });
     };
     await until(() => !document.querySelector('#new-form').hidden);
     document.querySelector('#pilot').style.height = '632px';
@@ -255,9 +258,19 @@ test('After the yes to the last scene the button for the voice is in sight, and 
     await until(() => !box.open);
     await until(() => bright()[0] !== 'Connect ElevenLabs');
     all.push(bright());
+    // A film without any words, and the way back to them.
+    await press('Leave the words out', { inside: '#pilot' });
+    await until(() => bright()[0] === 'Watch your film');
+    all.push([document.querySelector('#pilot .pilot-film > p').textContent, bright()]);
+    await press('Put my words into it', { inside: '#pilot' });
+    await until(() => bright()[0] !== 'Watch your film');
+    all.push(bright(), sent);
     return all;
   });
-  assert.deepEqual(seen, [['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect']], ['Let Sean say them', true]]);
+  assert.deepEqual(seen, [
+    ['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect']], ['Let Sean say them', true],
+    ['Every scene has your yes, and the film is joined, without your words.', ['Watch your film', true]], ['Let Sean say them', true], [{ silent: true }, { silent: false }],
+  ]);
 });
 
 test('The page of a finished film leads to what the app has found in it, as soon as it has checked it by itself', { skip: noBrowser || noPage }, async (t) => {

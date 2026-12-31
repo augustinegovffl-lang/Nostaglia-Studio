@@ -71,11 +71,11 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'film' && m === 'GET') return { changes: describeChanges(query.get('scene')) };
   // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
   // film: the scene that the video AI shall film, or 'all'. join: all scenes are joined as they are. voice: the voice that the page has named says their lines.
-  // silent: the film is made without them. change: one of the changes above, and the scene is made again with it.
+  // silent: the film is made without them, and false takes that back. change: one of the changes above, and the scene is made again with it.
   if (a === 'film' && m === 'POST') {
     const { scene, film, join, voice, silent, change } = await read();
     if (change) makeOtherwise(String(scene ?? ''), String(change));
-    else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, silent: silent === true });
+    else await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true, voice: voice === true, silent: typeof silent === 'boolean' ? silent : null });
     return everything();
   }
   if (a === 'jobs' && b && m === 'PUT') {

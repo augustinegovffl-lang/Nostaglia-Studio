@@ -1350,7 +1350,7 @@ export function composerPage(box, hooks) {
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
     // They have seen it already and want something else in it. So the way back to that question is not what comes next.
-    const wish = project().wish?.scene === now.id ? project().wish.text : saidOf(now).state === 'wrong' ? saidOf(now).note ?? '' : null;
+    const wish = project().wish?.scene === now.id ? project().wish.text : null;
     if (open && isMade && wish !== null) return [el('p', { textContent: `You wanted something else in scene ${n}${wish ? `: "${wish}"` : '.'}` }), otherwiseIn(now), el('div', { class: 'row' }, [look()]), ...withOldHands(now, busy)];
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
