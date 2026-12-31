@@ -599,6 +599,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 #pilot .side-result { position: relative; display: grid; justify-items: start; }
 #pilot .side-result > :is(img, video, .play-sign) { grid-area: 1 / 1 / 2 / 2; }
 #pilot .side-result > figcaption { width: 0; min-width: 100%; }
+#pilot .side-result > .play-sign { margin: auto auto 52px; } /* low in the picture, just above the browser's own bar: in its middle it lies on the face that the question is about */
 @media (min-width: 901px) { #pilot .side-result > :is(img, video) { height: calc(100cqh - 1.2rem); min-height: 280px; } }
 button.play-sign { padding: 0; border: 0; }
 button.play-sign:hover { background: rgb(0 0 0 / 0.8); }

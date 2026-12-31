@@ -96,10 +96,12 @@ export function together(box) {
   for (const v of all) if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause();
 }
 
-// A film that stands still looks like a picture. So there is a sign in its middle that plays it, as long as it hasn't begun, and again when it is over.
+// A film that stands still looks like a picture. So there is a sign on it that plays it, as long as it hasn't begun, and again when it is over. The browser's own bar
+// comes with the first play: some browsers lay a second sign of their own in the middle of a film that hasn't begun, right on whoever is seen there.
 export function playSign(film) {
+  film.controls = false;
   const sign = el('button', { type: 'button', class: 'play-sign', title: 'Play it', 'aria-label': 'Play it', onclick: () => film.play().catch(() => {}) });
-  film.addEventListener('play', () => { sign.hidden = true; });
+  film.addEventListener('play', () => { sign.hidden = true; film.controls = true; });
   film.addEventListener('ended', () => { sign.hidden = false; });
   film.after(sign);
 }
