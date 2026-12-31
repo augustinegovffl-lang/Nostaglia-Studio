@@ -4,7 +4,12 @@ const BETTER = [
   ['ground', 'The ground stands still now, and only the blades of grass move a little in the wind.'],
   ['body', 'The app draws your own hands, sleeves and shoes better now.'],
 ];
-const inWords = (n) => (n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : `${n[0]}`);
+// [1, 2] is "1 and 2", [1, 2, 3, 5] is "1 to 3 and 5": as short as people say it, because it stands on a button.
+function inWords(n) {
+  const rows = n.reduce((all, x) => (all.at(-1)?.at(-1) === x - 1 ? [...all.slice(0, -1), [...all.at(-1), x]] : [...all, [x]]), []);
+  const said = rows.flatMap((row) => (row.length > 2 ? [`${row[0]} to ${row.at(-1)}`] : row));
+  return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : `${said[0]}`;
+}
 // scenes: [{ n, older }], every scene of the film.   Gives { n, says, button }, or null when none of them is older. says: what is better, and which scenes were made before.
 export function whatIsBetter(scenes) {
   const old = scenes.filter((s) => s.older?.length);

@@ -72,7 +72,9 @@ test('What is better is said in the same words everywhere, with the scenes that 
   assert.match(both.says, /^The ground stands still now, .* The app draws your own hands, sleeves and shoes better now\. Scenes 1 and 2 were made before that\.$/);
   const [one_, many] = [whatIsBetter([s(1), s(2, 'body')]), whatIsBetter([s(1, 'ground'), s(2, 'ground'), s(3, 'ground')])];
   assert.deepEqual([one_.button, one_.says], ['Make scene 2 once more', 'The app draws your own hands, sleeves and shoes better now. Scene 2 was made before that.']);
-  assert.equal(many.button, 'Make scenes 1, 2 and 3 once more');
+  assert.equal(many.button, 'Make scenes 1 to 3 once more');
+  const button = (...all) => whatIsBetter(all.map((n) => s(n, 'ground'))).button;
+  assert.deepEqual([button(1, 2, 3, 5), button(2, 3, 5, 6, 7), button(1, 3, 5)], ['Make scenes 1 to 3 and 5 once more', 'Make scenes 2, 3 and 5 to 7 once more', 'Make scenes 1, 3 and 5 once more']);
   // On the first page it comes before every other step, as long as no scene is newer and nothing is being made.
   const scene = (n, state, more = {}) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state, file: 'a.mp4', job: null, sent: null, older: ['ground'], ...more });
   const at = (scenes, more = {}) => whereItStands({ film: { scenes, next: null, comes: null, voice: null, films: null, whole: false, joins: null, ...more }, ready: true, opening: true }).button;
