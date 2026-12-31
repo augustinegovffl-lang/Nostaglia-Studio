@@ -211,8 +211,9 @@ export function tell(plan) {
   const down = (centre(plan.view) / RAD);
   const things = new Map(plan.things.map((x) => [x.id, x]));
   const assetOf = (id) => plan.assets[things.get(id)?.asset];
-  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: begins ? -0.001 : -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw, faced: round((begins.turn ?? 0) * RAD) }) }], back: [{ at: 0, crouch: 0, lean: 0 }], swings: [], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [], ...(ride && { car: ride }) };
-  const state = { at: start, facing: seated ? 0 : (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
+  const facing = seated ? 0 : (begins?.turn ?? 0) * RAD; // how the body stands when the scene begins. Whoever sits in their car sits straight
+  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: begins ? -0.001 : -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw, faced: round(facing) }) }], back: [{ at: 0, crouch: 0, lean: 0 }], swings: [], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [], ...(ride && { car: ride }) };
+  const state = { at: start, facing, hands: { right: null, left: null }, moved: {} };
   if (state.facing) out.turns[0].to = round(state.facing);
   if (begins?.since) out.since = begins.since;
   if (plan.you?.until !== undefined) out.runs = (plan.you.until - (begins?.since ?? 0)) / plan.seconds;
