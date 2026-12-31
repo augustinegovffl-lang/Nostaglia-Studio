@@ -166,6 +166,8 @@ summary { cursor: pointer; }
 
 #film, .film { display: flex; gap: 1.25rem; }
 #film video { width: 270px; }
+.film-seen { position: relative; flex: none; align-self: flex-start; }
+.film-seen > video { display: block; }
 #film > details { flex: 1; }
 .film { margin-top: 1rem; }
 .next-step { margin: 1rem 0; padding: 0.9rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
@@ -773,6 +775,7 @@ button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
 /* While something is being made or waits for a yes, a narrow window has its room for that, and the four ways to work only have their names. */
 @media (max-width: 900px) { #pilot:has(.need, .pilot-work:not([hidden])) .pilot-modes small { display: none; } }
 @media (min-width: 700px) and (max-width: 900px) { #pilot:has(.need, .pilot-work:not([hidden])) .pilot-modes { grid-template-columns: repeat(4, auto); } }
+@media (max-width: 900px) { .pilot-tabs { flex-wrap: wrap; gap: 0; } .pilot-tabs button { padding-inline: 0.5rem; } } /* or the last one lies outside of the window */
 @media (max-width: 640px) { .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .inspected > .seen { width: min(100%, 300px); } }
 

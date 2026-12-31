@@ -143,8 +143,8 @@ export function filmRows(project, sceneId) {
   const before = last && (saidOf(project, last)?.what === 'drawn' ? currentClip(project, last) : filmToSee(project, last) ?? currentClip(project, last));
   return rowsOf(i, film, before);
 }
-// Every rule that a scene breaks as it stands in the plan: [{ id, state, text, at, scene }].
-const brokenIn = (project) => (checkDirection(project)?.rules ?? []).filter((r) => r.state === 'found').flatMap((r) => r.items.filter((x) => x.scene).map((x) => ({ id: r.id, state: 'found', text: x.text, at: null, scene: x.scene })));
+// Every rule that a scene breaks as it stands in the plan: [{ id, state, text, at, scene }]. What was measured in its clip stands there already, see rowsOf().
+const brokenIn = (project) => (checkDirection(project)?.rules ?? []).filter((r) => r.state === 'found' && r.by !== 'clips').flatMap((r) => r.items.filter((x) => x.scene).map((x) => ({ id: r.id, state: 'found', text: x.text, at: null, scene: x.scene })));
 // How far every scene of the film is, for whoever makes them one after the other: [{ scene, n, name, state, file, checked, rows, note }]. state:
 //   new      not made yet                 changed   made, and changed since then
 //   look     made, and it waits for a yes          kept   somebody has said yes to exactly this clip          wrong   somebody has said what is wrong

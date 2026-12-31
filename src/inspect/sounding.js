@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { isYou, youOf } from '../../public/composite/you.js';
 import { around as inThePlace } from '../around.js';
-import { heardIn, heardInAll, movingBy } from '../composite/sound.js';
+import { heardIn, heardInAll, movingBy, nameOf } from '../composite/sound.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { decode, library, RATE } from '../mix.js';
 import { together } from '../recorded.js';
@@ -176,8 +176,10 @@ const cutOut = ({ hits = [], loops = [], ready = [], inside, fades = [] }, from,
   hits: hits.map((h) => ({ ...h, at: h.at - from, ...(h.back && { back: { ...h.back, from: h.back.from - from, to: h.back.to - from } }) })), loops: loops.map((l) => ({ ...l, at: Math.max(0, l.at - from), to: l.to - from, from: (l.from ?? 0) + Math.max(0, from - l.at) })),
 });
 
-// file: a finished film of somebody's own scenes, planned: what plannedFor in gather.js gives for it. spoken: when each line is said in it, [[from, to], ...]. check: is
-// asked again and again, and throws when somebody has stopped it. Gives null for any other film, and otherwise
+// file: a finished film of somebody's own scenes, planned: what plannedFor in gather.js gives for it. spoken: when each line is said in it, [[from, to], ...]. laid: the
+// sounds that were put into it, see layScenes in src/composite/sound.js. The app learns new ones, and a film that was joined before that can't have them, so only
+// those are looked for. A film without that list was joined before the app has kept one, and then nobody knows it (known). check: is asked again and again, and
+// throws when somebody has stopped it. Gives null for any other film, and otherwise
 //   late    by how many seconds all of the sound comes later than planned, on its way through the last mix. usual: and how loud it is there, 1 as it was planned
 //   all     every single sound: { n, id, name, at, there, over, level, late }. n, id: its scene. at: seconds of the film. late: how much later it comes than all the
 //           others, in seconds, or null when nobody can tell, because somebody speaks over it
@@ -185,12 +187,14 @@ const cutOut = ({ hits = [], loops = [], ready = [], inside, fades = [] }, from,
 //   place   the sound of the place in every scene: { n, id, name, share }, in how much of its time it is heard, from 0 to 1
 //   lines   every line of the viewer: { n, id, at, there, late, clear }. there: whether it is in the film at all, clear: see clearIn
 //   rest    what is heard in the last seconds, after the last of all the others: { from, to, else }. else: by how many dB everything that isn't the place is quieter
-export async function soundsIn(project, file, planned, { spoken = null, check = () => {} } = {}) {
+//   newer   the sounds that the app has for these scenes by now, and that weren't put into this film: { n, id, name, at }
+export async function soundsIn(project, file, planned, { spoken = null, laid = null, check = () => {} } = {}) {
   if (!planned.own || planned.hushed || !planned.scenes.length || planned.scenes.length !== project.scenes.length) return null;
   const scenes = project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite }));
   if (scenes.some((s) => !s.composite)) return null;
-  const { seconds: long, moving, films, loops, hits, ...around } = heardInAll(project, scenes);
+  const { seconds: long, moving: drive, films, loops, hits: sounds, ...around } = heardInAll(project, scenes);
   if (films.length) return null; // what is heard in a film in the background is nothing that anybody has planned
+  const { hits, moving, newer } = splitBy(laid, sounds, drive);
   // All of this is worked out by the app itself and not by a helper, so the page gets its answers in between.
   const others = async () => { await new Promise(setImmediate); check(); };
   const [known, lib] = [new Map(), library()];
@@ -244,7 +248,7 @@ export async function soundsIn(project, file, planned, { spoken = null, check = 
     if (to - m.from < 0.2) continue;
     const { halves, ...r } = await during({ ready: [ready[i]] }, m.from, to);
     const heard = halves.filter((h) => h.heard);
-    drives.push({ ...sceneAt(m.from), name: m.asset ? 'own' : m.name, ...r, planned: [m.from, to].map((t) => round(t, 100)), from: heard.length ? round(heard[0].from, 100) : null, to: heard.length ? round(heard.at(-1).to, 100) : null });
+    drives.push({ ...sceneAt(m.from), name: nameOf(m), ...r, planned: [m.from, to].map((t) => round(t, 100)), from: heard.length ? round(heard[0].from, 100) : null, to: heard.length ? round(heard.at(-1).to, 100) : null });
   }
   const place = [];
   for (const l of loops) for (const [i, s] of planned.scenes.entries()) {
@@ -278,7 +282,27 @@ export async function soundsIn(project, file, planned, { spoken = null, check = 
     f.forEach(([re, im], i) => { const [r, m] = w[i]; for (let k = EDGES[0]; k < EDGES.at(-1); k += 1) { const [x, y] = [much * r[k], much * m[k]]; own += x * x + y * y; other += (re[k] - x) ** 2 + (im[k] - y) ** 2; } });
     rest = { else: round(10 * Math.log10((own + 1e-12) / (other + 1e-12))) };
   }
-  return { late: round(late, 1000), usual: round(usual, 100), all, moving: drives, place, lines, rest: { from: round(last, 100), to: round(dark, 100), ...rest } };
+  return { late: round(late, 1000), usual: round(usual, 100), known: !!laid, all, moving: drives, place, lines, rest: { from: round(last, 100), to: round(dark, 100), ...rest }, newer: newer.map(({ name, at }) => ({ ...sceneAt(at), name, at: round(at, 100) })) };
+}
+// Which of the sounds that the app would lay today are in a film already, and which came after it. laid: the list of that film, or null when it has none.
+const NEAR = 0.3; // seconds. What comes later or earlier than that by now is another sound
+function splitBy(laid, sounds, drive) {
+  const isIn = (name, at) => !laid || laid.some(([n, t]) => n === name && Math.abs(t - at) < NEAR);
+  const [hits, moving] = [sounds.filter((h) => isIn(h.name, h.at)), drive.filter((m) => isIn(nameOf(m), m.from))];
+  return { hits, moving, newer: [...sounds.filter((h) => !hits.includes(h)), ...drive.filter((m) => !moving.includes(m)).map((m) => ({ name: nameOf(m), at: m.from }))].sort((a, b) => a.at - b.at) };
+}
+
+// How many of them came after a film that is joined already: { many, kinds }, or null when it has all of them, or when nobody knows it. laidIn(): the list of that film.
+// Every open page asks for it again and again, and as long as the app runs the answer for one film stays the same.
+const told = { file: null, now: null };
+export function newSounds(project, film, laidIn) {
+  if (told.file !== film.file) {
+    const laid = laidIn();
+    const { hits, moving } = laid ? heardInAll(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite }))) : {};
+    const newer = laid ? splitBy(laid, hits, moving).newer : [];
+    Object.assign(told, { file: film.file, now: newer.length ? { many: newer.length, kinds: kindsOf(newer) } : null });
+  }
+  return told.now;
 }
 
 // ---------- What was asked for ----------
@@ -299,6 +323,8 @@ const KINDS = [
   { id: 'engine', name: 'the engine when it drives', are: /^engine$/, when: (s) => does(s, 'drives') },
 ];
 const isWind = (name) => /^wind/.test(name);
+// What several sounds are, each kind once, in the order in which they come.
+const kindsOf = (sounds) => [...new Set(sounds.map((x) => kindOf(x.name)?.name ?? 'other sounds'))];
 const kindOf = (name) => KINDS.find((k) => k.are.test(name));
 
 // In the scenes as they were put together: { sounds, quiet }, each { state, items, how }. scenes: what playedIn in direction.js gives, say: makes an item out of it.
@@ -346,19 +372,21 @@ export function soundsHeard(heard, at, says = () => '') {
   const lines = !heard.lines.length ? null : words.length ? { state: 'found', items: words }
     : { state: 'fine', items: [], how: `${one ? 'Your line is' : `All ${heard.lines.length} lines are`} in the finished film at ${one ? 'its' : 'their'} moment${softest === null ? '.' : `, and can be understood over the wind and everything else. ${one ? 'It' : 'The softest one'} reaches ${round(softest, 100)} of 1 there, and ${LIMITS.clear} is enough.`}` };
   const items = [];
+  const gone = []; // what isn't in it at all, when nobody knows whether it was ever put into it
   const first = new Map();
-  const fine = (x) => (x.off < 0.15 ? x.there >= LIMITS.there : true) && isHeard(x) && Math.abs(x.late ?? 0) <= LIMITS.late;
+  const isMissing = (x) => x.off < 0.15 && x.there < LIMITS.there;
+  const fine = (x) => !isMissing(x) && isHeard(x) && Math.abs(x.late ?? 0) <= LIMITS.late;
   const engines = heard.moving.map((m) => ({ ...m, at: m.from ?? m.planned[0], over: m.from === null ? -99 : 99, level: 0, late: null }));
   for (const { n } of heard.place) for (const k of KINDS) {
     const all = [...heard.all, ...engines].filter((x) => x.n === n && k.are.test(x.name));
     if (!all.length) continue;
-    const [good, bad] = [all.filter(fine), all.filter((x) => !fine(x))];
+    const [good, bad] = [all.filter(fine), all.filter((x) => !fine(x) && (heard.known !== false || !isMissing(x)))];
     if (good.length && !first.has(k.id)) first.set(k.id, good[0].at);
+    if (heard.known === false) { const x = all.find(isMissing); if (x && !(k.some && good.length >= all.length / 2)) gone.push(`${k.name} at ${once(x.at)} seconds`); }
     if (!bad.length || (k.some && good.length >= all.length / 2)) continue;
     const [x] = bad;
-    const missing = x.off < 0.15 && x.there < LIMITS.there;
     const late = Math.abs(x.late ?? 0) > LIMITS.late;
-    items.push(at(x.at, `${large(k.name)} ${missing ? `can't be heard at ${once(x.at)} seconds, although the sound was planned there` : late ? `${k.many ? 'are' : 'is'} heard ${once(Math.abs(x.late))} seconds too ${x.late > 0 ? 'late' : 'early'}, at ${once(x.at)} seconds`
+    items.push(at(x.at, `${large(k.name)} ${isMissing(x) ? `can't be heard at ${once(x.at)} seconds, although the sound was planned there` : late ? `${k.many ? 'are' : 'is'} heard ${once(Math.abs(x.late))} seconds too ${x.late > 0 ? 'late' : 'early'}, at ${once(x.at)} seconds`
       : x.level < LIMITS.level ? `can't be heard at ${once(x.at)} seconds, because it is too soft there` : `can't be heard at ${once(x.at)} seconds, because everything else is louder`}.`));
   }
   const still = heard.place.filter((p) => isWind(p.name) && (p.share < 0.2 || (p.off < 0.15 && p.there < LIMITS.there)));
@@ -366,7 +394,10 @@ export function soundsHeard(heard, at, says = () => '') {
   // One mistake is told once.
   if (still.length === heard.place.length && !heard.all.some(fine) && items.length > 1) items.splice(0, Infinity, at(null, 'None of the planned sounds can be heard in the finished film.'));
   const said = KINDS.filter((k) => first.has(k.id)).map((k) => `${k.name} (${once(first.get(k.id))})`);
-  const sounds = items.length ? { state: 'found', items } : { state: 'fine', items: [], how: `The app looked for all ${heard.all.length + heard.moving.length} sounds in the finished film, one by one. Each is there, at its moment, and stands out from the others. So you can listen yourself, here is the second at which each kind is heard first: ${list(said)}. The wind is there all the time.` };
+  const [many, more] = [heard.all.length + heard.moving.length, heard.newer?.length ?? 0];
+  const sounds = items.length ? { state: 'found', items }
+    : gone.length ? { state: 'open', items: [], how: `The app didn't find ${list(gone)}. An older version of the app has joined this film, so these sounds may be newer than it. All the others are there. Listen to it yourself at these moments.` }
+      : { state: 'fine', items: [], how: `The app looked for all ${many} sounds in the finished film, one by one. Each is there, at its moment, and stands out from the others. So you can listen yourself, here is the second at which each kind is heard first: ${list(said)}. The wind is there all the time.${more ? ` The app has ${more} more for these scenes by now: ${list(kindsOf(heard.newer))}. ${more === 1 ? 'It comes' : 'They come'} in when the film is joined anew.` : ''}` };
 
   const { from, to, else: other = null } = heard.rest;
   const engine = heard.moving.filter((m) => m.name === 'engine').at(-1);

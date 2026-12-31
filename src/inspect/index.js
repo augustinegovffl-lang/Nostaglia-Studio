@@ -25,7 +25,7 @@ import { PARTS, rulesFor } from './rules.js';
 import { checkScene, scenesNow } from './scene.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 import { asApproved } from './shown.js';
-import { soundsIn } from './sounding.js';
+import { newSounds, soundsIn } from './sounding.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
@@ -49,21 +49,22 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const began = Date.now();
   const took = {};
   const time = async (name, work) => { const from = Date.now(); const made = await work(); took[name] = Math.round((Date.now() - from) / 100) / 10; return made; };
+  const think = (title, work, more) => hands.think(title, work, { ...more, about: projectId });
   const look = () => { const project = store.getProject(projectId); if (!project) throw fail('This video is not there any more.', 404); return project; };
   const { file: name } = filmIn(look(), file);
 
   if (leftToSee(look()).size) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
   const film = filmIn(look(), name);
   const planned = plannedFor(look(), film);
-  const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
+  const measured = await time('measured', () => think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
     cuts: planned.cuts, spoken: film.spoken, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
   // Nothing else is known when this can't be told, so it never holds up the report.
-  const alike = await time('alike', () => hands.think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
+  const alike = await time('alike', () => think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Next to the given pictures: ${err.message}`); return null; });
-  const shown = await time('shown', () => hands.think(`Comparing "${planned.title}" with its scenes`, (run) => asApproved(look(), fileOf(look(), film), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
+  const shown = await time('shown', () => think(`Comparing "${planned.title}" with its scenes`, (run) => asApproved(look(), fileOf(look(), film), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Next to its scenes: ${err.message}`); return null; });
-  const sounds = await time('sounds', () => hands.think(`Listening for every sound of "${planned.title}"`, (run, letBy) => soundsIn(look(), fileOf(look(), film), planned, { spoken: film.spoken, check: letBy }), { alone: false }))
+  const sounds = await time('sounds', () => think(`Listening for every sound of "${planned.title}"`, (run, letBy) => soundsIn(look(), fileOf(look(), film), planned, { spoken: film.spoken, laid: laidIn(look(), film), check: letBy }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Every sound in the film: ${err.message}`); return null; });
   const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }), ...(shown && { shown }), ...(sounds && { sounds }) };
   e.opening = opening(e);
@@ -75,7 +76,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const lines = ({ scenes }) => scenes.map((s) => s.line).join('\n');
   const story = (before?.story?.listener || (wanted.talks && before?.story?.curious)) && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
     : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
-      : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) }))));
+      : await time('story', () => think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) }))));
   hands.check();
   const id = newId();
   add('inspections', { id, at: now(), job, project: projectId, experiment, file: name, mode: e.mode, title: planned.title, by_rules: RULES, seconds: (Date.now() - began) / 1000, report: { evidence: e, story, took }, band: 'open', critical: 0 });
@@ -86,6 +87,15 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
 export const scriptIn = (e) => ((e.words ?? []).length >= 4 ? checkScript({ mode: e.mode, lines: heardLines(e), seconds: e.seen.seconds }) : null);
 
 export const inspectionOf = (id) => one('SELECT * FROM inspections WHERE id = ?', id);
+// Which sounds were put into a finished film: [[name, second], ...], or null when nobody knows it. A film that was joined before the app has kept that list was looked at
+// right afterwards by the same version, and that one has looked for every sound that it had laid. So its first report says it.
+function laidIn(project, film) {
+  if (film.laid) return film.laid;
+  const heard = isThere() && one('SELECT * FROM inspections WHERE project = ? AND file = ? ORDER BY at LIMIT 1', project.id, film.file)?.report.evidence?.sounds;
+  return heard && heard.known === undefined ? [...heard.all.map((x) => [x.name, x.at]), ...heard.moving.map((m) => [m.name, m.planned[0]])] : null;
+}
+// How many sounds the app has for it by now that aren't in it, see newSounds() in sounding.js.
+export const soundsSince = (project, film) => newSounds(project, film, () => laidIn(project, film));
 export const newestFor = (project, file) => one('SELECT * FROM inspections WHERE project = ? AND file = ? ORDER BY at DESC', project, file);
 // Works out what was found and the points from what was gathered, with what somebody said about the video and its scenes until now.
 export function workOut(id) {

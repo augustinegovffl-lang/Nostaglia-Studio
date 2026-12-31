@@ -6,9 +6,10 @@ import { sandbox } from './helpers.js';
 
 sandbox();
 const { measuredByScene } = await import('../src/inspect/by-scene.js');
-const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('../src/inspect/direction.js');
+const { checkDirection, directionOf, DIRECTIONS, openFindings, takenOver } = await import('../src/inspect/direction.js');
+const { scenesNow } = await import('../src/inspect/scene.js');
 const { oddIn } = await import('../src/approval/look.js');
-const { compositeKey } = await import('../src/composite/film.js');
+const { compositeKey, GROUND } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
@@ -224,6 +225,37 @@ test('What is still open or not right, for the page of the scenes', () => {
   assert.equal(quiet({ words: null, spoken: [[1, 2.5]] }), 'fine: You speak for 1.5 of 31 seconds.');
   assert.equal(quiet({ words: null }), 'open: The app could not tell that from the finished film. Watch it with this in mind.');
   assert.equal(rulesOf(project).silence.how, 'It can be told once the film is made.');
+});
+
+test('Whether the ground stands still is told from what was measured in the clip of every scene', () => {
+  const project = film();
+  const ground = () => told(rulesOf(project).ground);
+  assert.equal(ground(), 'open: The app measures it in every scene that it draws, as soon as that is made.');
+  const drawn = (i, row, more = {}) => {
+    const scene = project.scenes[i];
+    project.media[scene.id] = { pictures: [], picture: null, clip: `${i}.mp4`, clips: [{ file: `${i}.mp4`, key: compositeKey(project, scene), settings: scene.composite, ground: GROUND, ...(row && { beside: { at: '', after: null, rows: [{ id: 'ground', at: null, ...row }] } }), ...more }] };
+  };
+  const still = { state: 'fine', text: 'The ground stands still, looked at in 3 moments of the clip.' };
+  drawn(0, null);
+  assert.equal(ground(), 'open: The app could not measure it. Look at the grass and the soil yourself.');
+  drawn(0, still);
+  assert.equal(ground(), 'fine: Measured in scene 1, right after it was drawn: no piece of the soil moves.');
+  drawn(2, still); drawn(1, null);
+  assert.equal(ground(), 'fine: Measured in scenes 1 and 3, right after they were drawn: no piece of the soil moves. In scene 2 that could not be measured.');
+  // One of them is from before the ground stood still. That is no mistake of the film, and there is a button for it.
+  project.scenes[1].composite.background.wind = 1;
+  drawn(1, null, { ground: undefined });
+  assert.equal(ground(), 'open: In scene 2 it still moves in the wind, as the app drew it before. Have it made once more.');
+  assert.deepEqual(openFindings(project).filter((f) => f.id === 'ground').map((f) => [f.n, f.state, f.from]), [[2, 'found', 'scenes']], 'and it is said once');
+  // What was measured in a clip stands with its scene already, and isn't said there a second time.
+  drawn(1, { state: 'found', at: 1.5, text: 'The ground itself moves at 1.5 seconds.' });
+  const { state, items } = rulesOf(project).ground;
+  assert.deepEqual([state, items.map((x) => [x.n, x.text, x.at])], ['found', [[2, 'The ground itself moves at 1.5 seconds.', Math.round((project.scenes[0].composite.seconds + 1.5) * 10) / 10]]]);
+  assert.deepEqual(scenesNow(project)[1].rows.filter((r) => r.id === 'ground').map((r) => r.text), ['The ground itself moves at 1.5 seconds.']);
+  // The video AI has made another film out of them.
+  project.direction = takenOver(project);
+  project.options.kind = 'film';
+  assert.match(ground(), /^open: It can be told once the film is made\.$/);
 });
 
 test('In the finished film the glance is looked for when it should come, and at no other time', () => {

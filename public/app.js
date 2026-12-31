@@ -20,7 +20,7 @@ import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
 import { moveWindow } from './move-page.js';
-import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
+import { copier, otherStories, part, playSign, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { askScenes } from './scenes-part.js';
 import { scriptWindow } from './script-page.js';
@@ -1262,8 +1262,10 @@ function renderFilm(video, full, next = null) {
     name();
     filmChange.show(true, isActive(myRun()));
   }
+  const seen = el('div', { class: 'film-seen' }, [film]);
+  playSign(film); // one that stands still looks like a photo
   const all = [
-    film,
+    seen,
     el('div', {}, [
       el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
