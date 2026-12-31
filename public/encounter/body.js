@@ -412,8 +412,9 @@ export class Viewer {
   // walk: from planWalk().at(t). look: { yaw, pitch }. hands: what each hand does besides swinging, { right: { pose, at, turn, much } }.
   // fist: true when `at` is not the wrist but the middle of the closed hand. holds: how far a hand is closed around something that hangs
   // from it, and heavy: how much that pulls, { right: 0 to 1 }. shows: how much a hanging arm is held to the front, as when somebody looks at what they carry.
+  // aside: how far a hanging hand has to be from the middle of the body, in metres, so that what it holds hangs beside the leg and not in it.
   // crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
-  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, crouch = 0, lean = 0 }) {
+  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, aside = {}, crouch = 0, lean = 0 }) {
     const s = this.size;
     const cos = Math.cos(walk.turn);
     const sin = Math.sin(walk.turn);
@@ -445,11 +446,14 @@ export class Viewer {
       const forth = shows[name] ?? 0;
       const up = (3 + brisk * 6 + 20 * forth + swing * (25 - 17 * pull) + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
       const bend = (20 + brisk * 34 + 21 * Math.max(-0.7, swing + 0.25) + walk.still * 3 * drift(t * 0.5, out * 4)) * RAD * (1 - 0.72 * pull);
-      const apart = (7 + 2 * brisk - 2 * swing + 5 * pull + 5 * forth) * RAD;
+      const hangs = (7 + 2 * brisk - 2 * swing + 5 * pull + 5 * forth) * RAD;
+      // For something wide the whole arm goes further out, from the shoulder on.
+      const wider = Math.asin(clamp(((aside[name] ?? 0) / s - 0.148 - UPPER * Math.sin(hangs)) / (UPPER + FORE - FIST[1]), 0, 0.5));
+      const apart = hangs + wider;
       const from = V(out * 0.183 * s, (BODY.shoulder - 0.022 * pull) * s, 0.006).applyMatrix4(body);
       const turned = (v) => v.transformDirection(body);
       const upper = turned(V(out * Math.sin(apart), -Math.cos(up) * Math.cos(apart), -Math.sin(up)));
-      const inward = out * (0.03 - 0.3 * Math.sin(bend));
+      const inward = out * (0.03 - 0.3 * Math.sin(bend) + Math.sin(wider));
       const fore = turned(V(inward, -Math.cos(up + bend), -Math.sin(up + bend)));
       let joint = from.clone().addScaledVector(upper, UPPER * s);
       let end = joint.clone().addScaledVector(fore, FORE * s);
