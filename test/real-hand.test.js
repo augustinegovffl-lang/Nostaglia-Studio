@@ -150,10 +150,13 @@ test('in a film the hand is there, with the colour of skin, light and dark sides
   const project = getProject(made.id);
   const [scene] = project.scenes;
   scene.composite = cleanScene({ ...blankScene(), background: scene.composite.background, view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 4, camera: { kind: 'you' }, you: { wait: 0, does: [{ id: 'd0', what: 'wave', hand: 'right', seconds: 3 }] } });
-  const file = path.join(dir, 'waving.png');
-  await stillAt(project, 1.6, file, { width: w, height: h, sceneId: scene.id });
-  if (process.env.KEEP) fs.copyFileSync(file, path.join(process.env.KEEP, 'waving.png'));
-  const p = spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout;
+  const drawn = async (name) => {
+    const file = path.join(dir, name);
+    await stillAt(project, 1.6, file, { width: w, height: h, sceneId: scene.id });
+    if (process.env.KEEP) fs.copyFileSync(file, path.join(process.env.KEEP, name));
+    return spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout;
+  };
+  const p = await drawn('waving.png');
   const skin = [];
   for (let i = 0; i < p.length; i += 3) if (p[i] > 1.05 * p[i + 1] && p[i + 1] > 1.03 * p[i + 2] && p[i] + p[i + 1] + p[i + 2] > 190) skin.push([p[i], p[i + 1], p[i + 2]]);
   assert.ok(skin.length > 0.01 * w * h, `${skin.length} points of skin`);
@@ -164,4 +167,23 @@ test('in a film the hand is there, with the colour of skin, light and dark sides
   const bright = skin.map(([a, b, c]) => a * 0.3 + b * 0.6 + c * 0.1).sort((a, b) => a - b);
   const of = (from, to) => { const part = bright.slice(Math.floor(from * bright.length), Math.floor(to * bright.length)); return part.reduce((a, b) => a + b, 0) / part.length; };
   assert.ok(of(0.8, 1) > 1.35 * of(0, 0.3), `${of(0, 0.3).toFixed(0)} to ${of(0.8, 1).toFixed(0)}`);
+
+  // Whoever wants the drawn hands of a cartoon gets them, in the same place.
+  scene.composite = cleanScene({ ...scene.composite, camera: { ...scene.composite.camera, hands: 'drawn' } });
+  const other = await drawn('waving-drawn.png');
+  let [there, changed] = [0, 0];
+  for (let i = 0; i < p.length; i += 3) if (p[i] > 1.05 * p[i + 1] && p[i + 1] > 1.03 * p[i + 2] && p[i] + p[i + 1] + p[i + 2] > 190) { there += other[i] > 1.1 * other[i + 2]; changed += Math.abs(p[i] - other[i]) + Math.abs(p[i + 1] - other[i + 1]) > 12; }
+  assert.ok(there > 0.9 * skin.length && changed > 0.5 * skin.length, `${there} and ${changed} of ${skin.length}`);
+});
+
+test('the hands of the viewer are like in a photo, unless somebody has chosen the drawn ones, and then in all scenes that follow', async () => {
+  const { blankScene, cleanScene } = await import('../public/composite/plan.js');
+  const { onwardFrom } = await import('../public/composite/onward.js');
+  const with_ = (camera) => cleanScene({ ...blankScene(), camera });
+  assert.equal(with_({ kind: 'you' }).camera.hands, undefined);
+  assert.equal(with_({ kind: 'you', hands: 'glove' }).camera.hands, undefined);
+  assert.equal(with_({ kind: 'breath', hands: 'drawn' }).camera.hands, undefined, 'nobody sees hands of a camera');
+  const first = with_({ kind: 'you', much: 1, hands: 'drawn' });
+  assert.equal(first.camera.hands, 'drawn');
+  assert.equal(onwardFrom({ kit: {}, scenes: [] }, first).camera.hands, 'drawn');
 });

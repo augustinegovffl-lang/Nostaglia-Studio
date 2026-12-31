@@ -461,8 +461,8 @@ const picture = (file, w, h, at) => {
 const pixelsOf = (file) => spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1e9 }).stdout;
 // A red box on two dark wheels. Each hub is green, and one spoke of each wheel is white, so one can see how far it has turned.
 const HUBS = [[110, 180], [370, 180]];
-const boxCart = (x, y) => {
-  for (const [cx, cy] of HUBS) {
+const boxCart = (x, y, hubs = HUBS) => {
+  for (const [cx, cy] of hubs) {
     const [dx, dy] = [x - cx, y - cy];
     const m = Math.hypot(dx, dy);
     if (m < 9) return [0, 255, 0, 255];
@@ -493,18 +493,18 @@ const green = (r, g, b, a) => (a > 90 && g > 90 && g > 1.8 * r && g > 1.8 * b ? 
 const white = (r, g, b, a) => (a > 90 && Math.min(r, g, b) > 120 ? Math.min(r, g, b) / 255 : 0);
 
 // A video with that cart on a plain grey place, and with its wheels marked.
-async function withTheCart() {
+async function withTheCart(hubs = HUBS) {
   const { id: tray } = await call('POST', '/api/library/trays', {});
   const bring = async (file, type) => { await call('POST', `/api/library/trays/${tray}?name=${path.basename(file)}`, fs.readFileSync(file), 'application/octet-stream'); return (await call('PUT', `/api/library/trays/${tray}`, { type })).added.at(-1); };
   const background = await bring(picture(path.join(dir, 'grey.png'), 540, 960, (x, y) => (y < 0.44 * 960 ? [150, 160, 180, 255] : [120, 122, 118, 255])), 'place');
   const { id: tray2 } = await call('POST', '/api/library/trays', {});
-  await call('POST', `/api/library/trays/${tray2}?name=box-cart.png`, fs.readFileSync(picture(path.join(dir, 'box-cart.png'), 480, 240, boxCart)), 'application/octet-stream');
+  await call('POST', `/api/library/trays/${tray2}?name=box-cart.png`, fs.readFileSync(picture(path.join(dir, 'box-cart.png'), 480, 240, (x, y) => boxCart(x, y, hubs))), 'application/octet-stream');
   const vehicle = (await call('PUT', `/api/library/trays/${tray2}`, { type: 'vehicle' })).added[0];
   const made = await call('POST', '/api/composites', { title: 'A drive', uses: [vehicle], background, seconds: 20 });
   const project = getProject(made.id);
   const scene = project.scenes[0];
   const drawnCart = project.kit[scene.composite.things[0].asset];
-  drawnCart.wheels = HUBS.map(([x, y]) => ({ x: x / 480, y: y / 240, r: 45 / 240 }));
+  drawnCart.wheels = hubs.map(([x, y]) => ({ x: x / 480, y: y / 240, r: 45 / 240 }));
   return { project, scene, drawnCart };
 }
 
@@ -581,6 +581,36 @@ test('it is drawn on its wheels, where the numbers say, and they turn as far as 
   near(still_, full, 3, 'before that it is as bright as ever');
   assert.ok(half < 0.85 * full && half > 0.25 * full, `${half} of ${full}`);
   assert.ok(none < 1.5, `${none}`);
+});
+
+test('each of its wheels stands in its own dark spot on the ground, also one that is drawn a little higher than the other', { skip }, async () => {
+  // The wheel on the right is drawn 7 points higher, which is nearly four centimetres here.
+  const hubs = [HUBS[0], [HUBS[1][0], HUBS[1][1] - 7]];
+  const { project, scene, drawnCart } = await withTheCart(hubs);
+  const [w, h] = [540, 960];
+  const [bx, by, bw, bh] = drawnCart.box;
+  const marked = drawnCart.wheels;
+  // How much of its light the ground has below each wheel: right where it stands, and 2, 5, 8 and 12 points further down in the picture.
+  const below = async (name, wheels, more = {}) => {
+    drawnCart.wheels = wheels;
+    scene.composite = cleanScene({ ...scene.composite, view: VIEW, things: [{ ...scene.composite.things[0], tall: 1, look: { asIs: true }, keys: [{ t: 0, side: 0, far: 4.6 }], ...more }] });
+    const pixels = pixelsOf(await stillAt(project, 0, path.join(dir, `stands-${name}.png`), { width: w, height: h, sceneId: scene.id }));
+    const plan = planOf(project, scene.composite);
+    const corners = cornersAt(plan, plan.things[0], 0).map(([x, y]) => [x * w, y * h]);
+    const light = (x, y) => { let sum = 0; for (let j = 0; j < 3; j += 1) for (let i = -4; i <= 4; i += 1) sum += pixels[(Math.round(y + j) * w + Math.round(x + i)) * 4 + 1]; return sum / 27 / 122; };
+    return hubs.map(([x, y]) => { const [sx, sy] = within4(corners, (x / 480 - bx) / bw, ((y + 45) / 240 - by) / bh); return [0, 2, 5, 8, 12].map((d) => light(sx, sy + d)); });
+  };
+  const said = (all) => all.map((list) => list.map((v) => v.toFixed(2)).join(' ')).join(', and ');
+  const stands = await below('stands', marked);
+  assert.ok(stands.every(([first]) => first < 0.4), `where they stand it is dark: ${said(stands)}`);
+  assert.ok(stands.every((list) => list.every((v, i) => !i || v > list[i - 1])), `and nowhere darker than there: ${said(stands)}`);
+  // Of a drawing without marked wheels, only what is lowest touches the ground.
+  const plain = await below('plain', undefined);
+  assert.ok(plain[1][0] > 0.8, said(plain));
+  // There is no such spot in the air, and none where somebody wants no shadow.
+  const [up, bare] = [await below('up', marked, { keys: [{ t: 0, side: 0, far: 4.6, above: 0.5 }] }), await below('bare', marked, { shadow: false })];
+  assert.ok(up.flat().every((v) => v > 0.95), said(up));
+  assert.ok(bare.flat().every((v) => v > 0.99), said(bare));
 });
 
 test('in a hazy evening its colours stay the same while its engine starts, and until it rolls off', { skip }, async () => {

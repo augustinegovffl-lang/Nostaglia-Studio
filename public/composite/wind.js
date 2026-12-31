@@ -134,17 +134,23 @@ export const BLOWN = `
 // It goes into the shader of the place, behind the one of nearer.js, and needs its numbers.
 export const WIND = `${BLOWN}
   // How much the wind moves a spot in the pictures from other spots, where the viewer sees those. own: how much of it the first picture really shows.
-  float leafNearer(float much, float own, vec3 at) {
-    float gone = max(1. - own, smoothstep(.15, 1.8, length(from - vec3(0., lens.w, 0.))));
-    for (int i = 0; i < ${MOST_NEARER}; i += 1) {
-      if (i >= many) break;
+  // beside: see besideIt.
+  float leafNearer(float much, float own, vec2 beside, vec3 at) {
+    float away = smoothstep(.15, 1.8, length(from - vec3(0., lens.w, 0.))), gone = max(1. - own, away);
+    int joined = int(beside.y);
+    for (int n = beside.x > 0. ? -1 : 0; n < ${MOST_NEARER}; n += 1) {
+      if (n >= many) break;
+      if (n == joined) continue;
+      int i = n < 0 ? joined : n;
       vec3 its = at;
       behind(i, its);
       vec3 q = nearTurn[i] * (its - nearSpot[i]);
       if (q.z > -.05) continue;
       vec2 p = .5 + .5 * vec2(q.x, -q.y) * nearLens[i] / -q.z, rim = rimOf(i, p);
       if (min(rim.x, rim.y) <= 0.) continue;
-      much = mix(much, textureLod(nearer, vec3(p, float(i)), 2.).a, gone * smoothstep(0., .1, min(rim.x, rim.y)));
+      float there = (n < 0 ? beside.x : gone) * smoothstep(0., .1, min(rim.x, rim.y));
+      much = mix(much, textureLod(nearer, vec3(p, float(i)), 2.).a, there);
+      if (n < 0) gone = max(gone - there * (1. - away), away);
     }
     return much;
   }

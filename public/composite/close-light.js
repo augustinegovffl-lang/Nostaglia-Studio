@@ -10,6 +10,7 @@ const HEAD = `
   uniform vec4 bFrom[${MOST}], bTo[${MOST}];
   uniform int bMany;
   uniform vec3 bSun, bWarm, bCool, bDeep;
+  uniform float bInside;
   varying vec3 bAt;
   // How much of the light from all around still reaches a point that looks along n.
   float bOpen(vec3 p, vec3 n) {
@@ -28,7 +29,8 @@ const HEAD = `
 const MAIN = `
   {
     vec3 bn = inverseTransformDirection(normal, viewMatrix);
-    float open = bOpen(bAt, bn);
+    float inside = gl_FrontFacing ? 1. : bInside;
+    float open = bOpen(bAt, bn) * inside;
     float side = smoothstep(-.25, 1., dot(bn, bSun));
     vec3 tint = mix(bCool, bWarm, side);
     #ifdef IN_A_CAR
@@ -37,20 +39,22 @@ const MAIN = `
     vec3 deep = pow(vec3(open), bDeep);
     reflectedLight.indirectDiffuse *= tint * deep;
     reflectedLight.indirectSpecular *= tint * open;
-    reflectedLight.directDiffuse *= mix(1., open, .5);
+    reflectedLight.directDiffuse *= mix(1., open, .5) * inside;
   }`;
 
 const usual = () => ({
   bFrom: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, bTo: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, bMany: { value: 0 },
-  bSun: { value: new THREE.Vector3(0, 1, 0) }, bWarm: { value: new THREE.Vector3(1, 1, 1) }, bCool: { value: new THREE.Vector3(1, 1, 1) }, bDeep: { value: new THREE.Vector3(1, 1, 1) },
+  bSun: { value: new THREE.Vector3(0, 1, 0) }, bWarm: { value: new THREE.Vector3(1, 1, 1) }, bCool: { value: new THREE.Vector3(1, 1, 1) }, bDeep: { value: new THREE.Vector3(1, 1, 1) }, bInside: { value: 1 },
 });
 
 // kind: what it is, because every kind is a program of its own. deep: how fast it gets dark in between for red, green and blue. Skin lets red light through.
 // warm, cool: how much of the colour of the evening the side towards the sun shows (1: all of it), and the side away from it, and how bright they are. Skin never
 // looks grey. A camera is set to the light of the evening, so in a photograph cloth keeps more of its own colour than paint would that is lit by a computer.
-export function closeLight(materials, kind, { deep = [1, 1, 1], warm = [1.05, 1.75], cool = [0.5, 0.78] } = {}) {
+// inside: how much of the light gets into a sleeve, where one looks into it beside the wrist.
+export function closeLight(materials, kind, { deep = [1, 1, 1], warm = [1.05, 1.75], cool = [0.5, 0.78], inside = 1 } = {}) {
   const u = usual();
   u.bDeep.value.set(...deep);
+  u.bInside.value = inside;
   for (const material of materials) {
     material.userData.kind = `the viewer's ${kind}`;
     material.onBeforeCompile = (shader) => {

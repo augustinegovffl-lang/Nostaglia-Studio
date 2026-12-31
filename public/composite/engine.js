@@ -24,7 +24,7 @@ import { brighter, grainOf, guessHorizon, guessLight, lightAt, readPlace } from 
 import { clamp, cropOf, facingAt, FAR, filmTime, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom, widthOf } from './moves.js';
 import { behindDoor, BRIGHTER, duskOf, usedTo } from './dark.js';
 import { momentsOf } from './moments.js';
-import { lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
+import { joinsOf, lensOf, mirrorOf, MOST_NEARER, turnOf } from './nearer.js';
 import { judgedAt, stepOf } from './steady.js';
 import { shownAt } from './plan.js';
 import { unlike } from './same.js';
@@ -98,6 +98,7 @@ const CARD_VERTEX = `
   uniform mat3 tip; // and tipped for somebody who looks down at it
   uniform vec3 hold;
   uniform vec2 falls; // where the shadow goes for each metre of height: to the right and towards the viewer
+  uniform vec2 level; // where its wheels touch the ground, see feetOf
   uniform float roomy; // metres beside the picture, for a body that moves above its wheels
   uniform int use;
   varying vec4 seenAt;
@@ -115,7 +116,7 @@ const CARD_VERTEX = `
       on = vec2(mix(-wide, wide, p.x), mix(-deep, deep, p.y));
       at = pivot;
       high = 0.;
-      o = vec3(on.x, 0., on.y);
+      o = vec3(on.x, level.x + level.y * on.x, on.y);
     } else {
       vec2 q = vec2((p.x - pivot.x) * size.x * flip, (pivot.y - p.y) * size.y);
       float c = cos(lean), s = sin(lean);
@@ -124,7 +125,12 @@ const CARD_VERTEX = `
       high = q.y + above;
       on = vec2(q.x, 0.);
       o = vec3(q.x, use == ${SHADE} ? 0. : use == ${MIRROR} ? -high : high, 0.);
-      if (use == ${SHADE}) o += vec3(falls.x * high, 0., falls.y * high);
+      if (use == ${SHADE}) {
+        // As far as to the ground below it, which goes through the feet of its wheels too.
+        float far_ = (high - level.x - level.y * q.x) / max(.5, 1. + level.y * falls.x);
+        o += vec3(falls.x * far_, 0., falls.y * far_);
+        o.y = level.x + level.y * o.x;
+      }
     }
     float cg = cos(slope), sg = sin(slope);
     vec3 w = around(spot + vec3(cg * o.x - sg * o.y, sg * o.x + cg * o.y, o.z));
@@ -149,6 +155,8 @@ const CARD_FRAGMENT = `
   uniform vec4 wheel[${WHEELS}]; // where in the picture, how large, and how far it has turned
   uniform vec4 shoe[2]; // for somebody whose legs move: metres beside the spot and before it, above the ground, and how long half of it is
   uniform vec2 ahead; // where they point
+  uniform vec2 level; // where its wheels touch the ground, see feetOf
+  uniform vec2 tread[${WHEELS}]; // and each of them: how many metres to the right of its foot it stands, and its radius
   uniform vec3 below; // for what stands on wheels: how high the lower edge of its body is, how deep the body is, and how much light it takes away
   uniform vec4 box; // what the picture covers of itself: nothing is taken from beyond it
   uniform vec4 lid; // the cap of its tank, see lids.js: where, how large in metres, and how far it is open. The picture has a hole there, and is darker around it
@@ -236,12 +244,19 @@ const CARD_FRAGMENT = `
     }
     if (use == ${TOUCH}) {
       // Light can't get between the ground and what stands on it: dark right below, and lost within a few centimetres.
-      float out_ = abs(on.y);
-      vec2 uv = pivot + vec2(on.x * flip / size.x, -(out_ * .8 + tall * .012 + above) / size.y);
+      float out_ = abs(on.y), up_ = above + level.x + level.y * on.x;
+      vec2 uv = pivot + vec2(on.x * flip / size.x, -(out_ * .8 + tall * .012 + up_) / size.y);
       float c = covered(uv, out_ * .9 + tall * .02);
       float a = dark * c * exp(-out_ / (tall * .05 + .015)) * seen * exp(-above / (.08 * tall + .02));
-      float wide_ = covered(pivot + vec2(on.x * flip / size.x, -(out_ * .5 + tall * .06 + above) / size.y), tall * .09) * exp(-out_ / (tall * .16 + .02)) * dark * .55 * seen * exp(-above / (.25 * tall + .02));
+      float wide_ = covered(pivot + vec2(on.x * flip / size.x, -(out_ * .5 + tall * .06 + up_) / size.y), tall * .09) * exp(-out_ / (tall * .16 + .02)) * dark * .55 * seen * exp(-above / (.25 * tall + .02));
       a = 1. - (1. - a) * (1. - wide_);
+      // Right where a tire stands there is no light at all, and that is lost within a hand's breadth. It is about as wide as half of its height.
+      for (int i = 0; i < ${WHEELS}; i++) if (tread[i].y > 0.) {
+        float d = (on.x - tread[i].x) / tread[i].y, away_ = max(on.y, -on.y - tread[i].y) / tread[i].y;
+        away_ = max(0., away_);
+        float tight = min(1., 2.1 * dark) * seen * exp(-above / (.2 * tread[i].y));
+        a = 1. - (1. - a) * (1. - tight * exp(-6. * d * d - 6. * away_)) * (1. - .45 * tight * exp(-1.2 * d * d - 2. * away_));
+      }
       if (below.z > 0.) {
         // Its body begins where the picture stands and goes on behind it. This is the part of the sky that it hides from this spot.
         float reach_ = on.y + below.y;
@@ -385,7 +400,7 @@ function eyeTexture({ size, data, eyes }) {
 function nearerNumbers() {
   const none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
-  return { nearer: { value: none, none }, many: { value: 0 }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
+  return { nearer: { value: none, none }, many: { value: 0 }, joins: { value: V2(-1, -1) }, judgeA: { value: V3() }, judgeS: { value: V3() }, judgeD: { value: V3() }, judgeStep: { value: V2() }, judgeMuch: { value: 0 }, judgeLate: { value: 1 }, judgeSees: { value: new THREE.Matrix4() }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)), nearMirror: each(() => V3()) };
 }
 const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
 // The colour of a list with three numbers for each point, from one of them on.
@@ -631,6 +646,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       own.nearMirror.value[i].set(...mirrorOf(n));
     });
     own.many.value = nearer.stack ? list.length : 0;
+    own.joins.value.set(...joinsOf(list));
   }
   // How the place goes on beyond the picture, and its ground from close by. It is worked out when the viewer moves for the first time, and again when
   // somebody has changed the background or where its horizon is.
@@ -946,7 +962,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const own = {
       map: { value: null }, fineMap: { value: null }, finer: { value: 0 }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() }, roomy: { value: 0 },
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, ground: { value: V2() }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
-      wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, lid: { value: V4(0, 0, 0, 0) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) },
+      wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, lid: { value: V4(0, 0, 0, 0) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) }, level: { value: V2(0, 0) }, tread: { value: Array.from({ length: WHEELS }, () => V2(0, 0)) },
       wheelMap: { value: null }, bodyMap: { value: null }, coverMap: { value: null }, wheelSheet: { value: V3(1, 1, 0) }, wheelEdge: { value: Array.from({ length: WHEELS }, () => V2(0, 1)) }, apart: { value: 0 }, springs: { value: V3(0, 1, 0) },
       whoMap: { value: null }, rideMap: { value: null }, behindMap: { value: null }, whoAt: { value: [V3(), V3()] }, rideAt: { value: [V3(), V3()] }, seat: { value: V3() }, faceAt: { value: V2() }, faceSpot: { value: V3() }, faceRight: { value: V3(1, 0, 0) }, faceUp: { value: V3(0, 1, 0) },
       eyes: { value: null }, eyeSize: { value: V2(0, 1) }, ...Object.fromEntries(['eyeSpot', 'eyeBox', 'eyeIris', 'eyeLid'].map((k) => [k, { value: Array.from({ length: MOST_EYES }, () => V4(0, 0, 0, 0)) }])), eyeMore: { value: Array.from({ length: MOST_EYES }, () => V3()) },
@@ -1037,7 +1053,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     // edges: who has approved the first moment of a film gets it as it was, and nobody sits in the car later on.
     await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, way: behind, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
-      if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
+      const skin = next.camera.hands ?? 'real';
+      if (figures.body?.tall !== next.you.tall || figures.body.skin !== skin || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall, skin }));
     } else figures?.wear(null);
     // Edges of 3D shapes are drawn four times as fine. Flat pictures have their soft edge already.
     const fine = figures?.size || inCar ? 4 : 0;
@@ -1280,6 +1297,9 @@ export async function createComposition(canvas, { width, height, clear = false }
       turning(u, puppet || thing.flat ? null : had.aboard);
       u.blur.value = shade.soft ?? light.blur ?? 0.5;
       u.below.value.set(low, body, low ? Math.min(1, 2.1 * u.dark.value) : 0);
+      const feet = puppet ? null : feetOf(plan.assets[thing.asset].wheels, had, own_, foot, u.flip.value);
+      u.level.value.set(...(feet?.level ?? [0, 0]));
+      u.tread.value.forEach((x, i) => x.set(feet?.list[i]?.x ?? 0, feet?.list[i]?.r ?? 0));
       u.sink.value = thing.sink ?? 0;
       u.ground.value.set(...groundOf(thing, where, t).tells);
       u.mirror.value = thing.mirror ?? 0;
@@ -1566,6 +1586,23 @@ export async function createComposition(canvas, { width, height, clear = false }
       list[i].set((w.x * W - cut[0]) / cut[2], (w.y * H - cut[1]) / cut[3], r, (where.rolled / (r * size[1])) * rolls * (thing.turn ? -1 : 1));
     }
     return points;
+  }
+
+  // The two outermost wheels of a drawing are seldom drawn equally low, and only the lowest point of the picture stands on the ground. Without this the other
+  // one would hang in the air, with no shade below it. list: each wheel, how many metres to the right of the foot of the picture it stands, how high above it,
+  // and how large it is. level: how high the ground lies at that foot, and how much it rises for each metre to the right. Only out of the numbers, so it is the same
+  // before the wheels are cut out to turn.
+  function feetOf(wheels, { cut, whole }, size, pivot, flip) {
+    if (!wheels?.length) return null;
+    const [W, H] = whole ?? [cut[2], cut[3]];
+    const list = wheels.slice(0, WHEELS).map((w) => ({
+      x: ((w.x * W - cut[0]) / cut[2] - pivot[0]) * size[0] * flip,
+      up: clamp(pivot[1] - ((w.y + w.r) * H - cut[1]) / cut[3], 0, 0.2) * size[1],
+      r: ((w.r * H) / cut[3]) * size[1],
+    }));
+    const [a, b] = [list.reduce((p, q) => (q.x < p.x ? q : p)), list.reduce((p, q) => (q.x > p.x ? q : p))];
+    const rises = b.x - a.x > 0.1 * size[0] ? (b.up - a.up) / (b.x - a.x) : 0;
+    return { list, level: [a.up - rises * a.x, rises] };
   }
 
   // Where its eyes look, and how far they are closed. Somebody who is turned around has left and right the other way round in the picture.
