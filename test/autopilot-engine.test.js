@@ -13,6 +13,7 @@ const engine = await import('../src/autopilot/engine.js');
 const guard = await import('../src/autopilot/guard.js');
 const alone = await import('../src/alone.js');
 const { staysAwake } = await import('../src/local.js');
+const { dataDir } = await import('../src/storage.js');
 const { canPerform } = await import('../src/elevenlabs.js');
 const { claudeWrites } = await import('../src/claude.js');
 
@@ -188,7 +189,12 @@ test('the Mac stays awake as long as the work goes on by itself, and may sleep w
   let fails = 1;
   does = { film: () => { if (fails-- > 0) throw new Error('the engine fell over'); return { ok: true }; } };
   const id = engine.addJob({ kind: 'piece', title: 'At night' });
-  await until(() => /Tries again/.test(job(id).note ?? ''));
+  await until(() => /tries again at \d/.test(job(id).note ?? ''));
+  const at = new Date(job(id).later).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  assert.equal(engine.whyItWaits(job(id)), `The engine fell over. The app tries again at ${at}.`, 'whoever looks at it reads what went wrong, and not only that it waits');
+  db.edit('jobs', id, { later: null }); // "Try it now". This time a file is missing, and its name is enough
+  does = { film: () => { if (fails-- > -1) throw new Error(`${path.join(dataDir(), 'projects', 'p1', 'media', 'clip-1.mp4')}: No such file or directory`); return { ok: true }; } };
+  await until(() => job(id).state === 'waiting' && /^clip-1\.mp4: No such file or directory\. The app tries again at /.test(engine.whyItWaits(job(id)) ?? ''));
   await is(true);
   process.env.NOSTALGIA_PILOT_MINUTE_MS = '20';
   db.edit('jobs', id, { later: null });

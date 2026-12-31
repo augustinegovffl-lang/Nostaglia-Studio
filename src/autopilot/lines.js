@@ -4,7 +4,7 @@
 //
 // This is asked for, and never just done: the voice that fits such a film uses credits of their own ElevenLabs plan. A free one never steps in here without a word.
 import { noteFor } from '../composite/how-said.js';
-import { canPerform, elevenStatus, seanHere } from '../elevenlabs.js';
+import { canPerform, elevenStatus, seanHere, tooFew } from '../elevenlabs.js';
 import { currentSpeech, hasWords, sayOf } from '../media.js';
 import { spokenOnly } from '../narration.js';
 import { mediaOf } from '../shot-files.js';
@@ -20,7 +20,7 @@ const wordsIn = (project) => project.scenes.filter(hasWords).map((s) => `${s.id}
 // Whether they want the film without the words that stand in it now. With other words, or once they choose a voice, that is over.
 export const isLeftOut = (project) => !project.options.voice && !!project.unsaid && project.unsaid === wordsIn(project);
 // Whose voice it is: the one that says them now, the one that did before they left their words out, or the one that is meant for this kind of film.
-const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceFor(kindOf(project));
+export const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceFor(kindOf(project));
 
 // Everything that is said in the film, for the page, or null when there are no words in it.
 //   lines    [{ scene, n, text, how, url, own, again }], in the order of the scenes. how: how it should sound, as somebody wrote it, or as the story asks for as
@@ -29,6 +29,7 @@ const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceF
 //            about how it should sound
 //   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words, and then out is true
 //   by       whose voice says them. plan: whether it comes from their ElevenLabs plan. credits: about how many that takes. left: how many there are, if that is known
+//   few      { need, left, until } when there are not enough for it, see tooFew() in src/elevenlabs.js, or null
 //   why      why this voice can't speak right now, or null. offline: whether that is because of "Only on this Mac". other: that it isn't the one that was meant for
 //            this film, because their account doesn't have that one
 export function linesOf(project) {
@@ -44,13 +45,14 @@ export function linesOf(project) {
   const open = out ? [] : spoken.filter(isOpen);
   const numberOf = (s) => project.scenes.indexOf(s) + 1;
   const noted = (s) => (plan && open.includes(s) ? { ...s, say: noteFor(project, s) } : s); // what the voice is going to be told
+  const letters = plan ? lettersOf(spoken.filter((s) => !ownOf(project, s)).map(noted), open.map(noted)) : 0;
   return {
     lines: spoken.map((s) => {
       const [own, said] = [ownOf(project, s), currentSpeech(then, s)];
       return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
     }),
     open: open.map(numberOf), out, by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
-    credits: plan ? inTens(lettersOf(spoken.filter((s) => !ownOf(project, s)).map(noted), open.map(noted))) : 0, left: plan ? status.credits?.left ?? null : null,
+    credits: inTens(letters), left: plan ? status.credits?.left ?? null : null, few: plan && status.ready && letters ? tooFew(letters) : null,
     why: plan && !canPerform() ? whyNot(status) : null, offline: status.onlyHere, other: plan && status.ready && !options.voice && !seanHere() && !isChosen(kindOf(project)),
   };
 }
@@ -67,6 +69,13 @@ export function chooseVoice(project, { again = [], how = '' } = {}) {
     if (wish) s.say = wish; else delete s.say;
   }
   return store.saveProject(project);
+}
+// The voice of a film that had none before was asked, and has said nothing: it isn't allowed to, or somebody has pressed Stop. Then the film has none again, so whoever takes another one under
+// Voices hears that one in it.
+export function letGo(project) {
+  if (project.scenes.some((s) => hasWords(s) && !ownOf(project, s) && currentSpeech(project, s))) return;
+  project.options.voice = '';
+  store.saveProject(project);
 }
 // The film is made without its words. What they have recorded themselves is still heard, and what a voice has said stays where it is.
 export const saysNothing = (project) => store.saveProject(leaveOut(project));

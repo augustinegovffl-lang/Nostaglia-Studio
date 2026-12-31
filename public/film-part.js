@@ -5,6 +5,7 @@ import { el } from './dom.js';
 import { button, hint, long, many, planTakes, playSign, together, upper } from './pilot-parts.js';
 import { STAYS } from './older.js';
 import { labelOf, sideBySide } from './side-by-side.js';
+import { day } from './voices-page.js';
 
 const AT_WORK = ['working', 'waiting', 'asking']; // a job that is being done, is in line, or waits for an answer
 const MARK = { found: '✗', fine: '✓', open: '○' };
@@ -15,11 +16,15 @@ const FILMED = { working: 'The video AI films it now', waiting: 'The video AI fi
 const DOES = { make: ({ n }, again) => `Make scene ${n}${again ? ' again' : ''}`, look: ({ n }) => `Look at scene ${n}`, film: ({ n, many: all }) => (all > 1 ? `Let the video AI film all ${all}` : `Let the video AI film scene ${n}`), join: () => 'Join all scenes', voice: ({ by, open }) => `Let ${by} say ${open.length === 1 ? 'it' : 'them'}` };
 const takes = (minutes) => (minutes ? `That takes ${long(minutes * 60)} on this Mac. You can go on working meanwhile.` : 'How long it takes is known after the first one on this Mac.');
 // After "Every scene has your yes", as long as the film isn't joined yet.
-const JOINS = { working: () => ', and they are joined to one film now.', waiting: ({ why }) => (why ? `. Joining them waits. ${why}` : ', and they are joined to one film as soon as it is their turn.'), paused: () => '. Joining them is paused.', failed: () => ', but joining them did not work. Why stands further down.' };
+const JOINS = { working: () => ', and they are joined to one film now.', waiting: ({ why }) => (why ? `. Joining them waits. ${why}` : ', and they are joined to one film as soon as it is their turn.'), paused: () => '. Joining them is paused.', failed: () => ', but joining them did not work. Why stands above.' };
 
 // Who says their words, and what it takes, before anybody presses anything. voice: see linesOf() in src/autopilot/lines.js.
 const inWords = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : `${list[0]}`);
-function whoSays({ lines, open, by, plan, credits, left, why, offline, other, job }) {
+// Whether ElevenLabs has refused this voice, and the reason names the window with all of them, see WRONG in src/elevenlabs.js.
+const needsAnother = ({ job }) => job?.state === 'failed' && /under Voices/.test(job.error);
+const count = (n) => Math.max(0, Math.round(n)).toLocaleString('en-US');
+const tooFew = ({ need, left, until }) => `That can take up to ${count(need)} credits, and ${left > 0 ? `only ${count(left)} ${left === 1 ? 'is' : 'are'}` : 'none are'} left.${until ? ` New ones come on ${day(until)}.` : ''}`;
+function whoSays({ lines, open, by, plan, credits, left, few, why, offline, other, job }) {
   if (job?.state === 'asking') return ['Your words have a voice now. Listen to it above.'];
   if (job?.state === 'working') return [`${by} says your words now.`];
   if (job?.state === 'waiting') return [`${by} says your words as soon as it is their turn. ${job.why ?? ''}`.trim()];
@@ -28,7 +33,7 @@ function whoSays({ lines, open, by, plan, credits, left, why, offline, other, jo
   const them = open.length === 1 ? 'it' : 'them';
   if (why) return [what, offline ? `${by} is a voice of your ElevenLabs plan, and "Only on this Mac" is switched on. Switch it off at the top of the app, and come back here.` : `${by} from your ElevenLabs plan can say ${them}. The app has to be connected to your account once for that.`];
   if (other) return [what, `Sean was not found in your ElevenLabs account. ${by} would say ${them} instead. Listen to the voices first, and take the one you like best.`];
-  return [what, plan ? `${by} from your ElevenLabs plan says ${them}${all && open.length > 1 ? ' in one go, so that the feeling runs through' : ''}. ${planTakes({ left }, credits)}` : `${by} says ${them}. That is a free voice on this Mac, so it uses no credits.`];
+  return [what, few ? `${by} from your ElevenLabs plan can say ${them}. ${tooFew(few)}` : plan ? `${by} from your ElevenLabs plan says ${them}${all && open.length > 1 ? ' in one go, so that the feeling runs through' : ''}. ${planTakes({ left }, credits)}` : `${by} says ${them}. That is a free voice on this Mac, so it uses no credits.`];
 }
 
 // What the voice is told about how to say them, for whoever wants to read that before it speaks.
@@ -41,7 +46,8 @@ const ORDER = ['found', 'open', 'fine'];
 export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map(({ state, text, at }) => ({ level: state === 'found' ? 'warn' : 'info', text: `${MARK[state]} ${text}${state === 'found' && at && !/\bseconds?\b/.test(text) ? ` At ${at} s.` : ''}` }));
 
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
-// on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
+// on the page waits for somebody.   told: the job of which the page says above already why it did not work, so that nobody reads that twice.
+// make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
 // film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are, or once more with new sounds.   speak(): the voice that stands there says their words.
 // silent(yes): the film is made without them, or with them after all.   voices(what): opens the window with all voices, or with 'connect' only what connects their account.
 // again(): has the scenes made once more in which the app draws something better by now, see older.js.
@@ -50,7 +56,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     hint(now === 'film' ? 'Only this film is worked on. Everything else rests, also in the night.' : 'It also makes other videos by itself.'),
     button(now === 'film' ? 'Let it make other videos too' : 'Work only on this film', () => only(now === 'film' ? 'all' : 'film'), { class: 'text' }),
   ]);
-  return (film, now, { goesOn, bright }) => {
+  return (film, now, { goesOn, bright, told = null }) => {
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
@@ -74,10 +80,10 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
       el('div', { class: 'between' }, [el('h3', { textContent: `Your film: "${title}"` }), button('Open it', () => open(film.project), { class: 'quiet' })]),
       says ? el('p', { textContent: says }) : null,
       ...(said && !why ? said.slice(1).map((textContent) => el('p', { textContent })) : []),
-      speaks && voice.job?.state === 'failed' ? el('p', { class: 'warn', textContent: voice.job.error }) : null,
+      speaks && voice.job?.state === 'failed' && voice.job.id !== told ? el('p', { class: 'warn', textContent: voice.job.error }) : null,
       speaks ? el('div', { class: 'row' }, [
-        voice.why && voice.offline ? null : voice.why ? button('Connect ElevenLabs', () => voices('connect'), { class: bright ? 'primary big' : '' }) : voice.other ? button('Listen to the voices', () => voices(), { class: bright ? 'primary big' : '' }) : null,
-        voice.why ? null : button(DOES.voice(voice), () => speak(), { class: bright && !voice.other ? 'primary big' : voice.other ? 'quiet' : '' }), button('Leave the words out', () => silent(true), { class: 'quiet' }),
+        voice.why && voice.offline ? null : voice.why ? button('Connect ElevenLabs', () => voices('connect'), { class: bright ? 'primary big' : '' }) : voice.other || needsAnother(voice) ? button('Listen to the voices', () => voices(), { class: bright && voice.other ? 'primary big' : '' }) : null,
+        voice.why ? null : button(DOES.voice(voice), () => speak(), { class: bright && !voice.other && !voice.few ? 'primary big' : voice.other ? 'quiet' : '' }), button('Leave the words out', () => silent(true), { class: 'quiet' }),
       ].filter(Boolean)) : shoots ? el('div', { class: 'row' }, [button(DOES.film(next), () => shoot(next.many > 1 ? 'all' : next.scene), { class: bright ? 'primary big' : '' }), button('Join them as they are', () => join(), { class: 'quiet' })])
         : next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])

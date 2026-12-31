@@ -6,7 +6,7 @@
 import { el } from './dom.js';
 
 const number = (n) => Math.max(0, Math.round(n)).toLocaleString('en-US');
-const day = (date) => new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+export const day = (date) => new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 // A moment of silence. Safari only lets a player start later when it has already played something at the click.
 const SILENCE = `data:audio/wav;base64,${btoa(`RIFF\xb4\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x90\x01\x00\x00${'\x80'.repeat(400)}`)}`;
 // Letters a second, measured on the finished stories with the directions for the voice. In the town somebody talks all the time.

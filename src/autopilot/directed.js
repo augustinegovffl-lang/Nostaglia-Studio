@@ -31,7 +31,7 @@ import { all, edit, isThere, note, one } from './db.js';
 import { filmToSee, tookOf, whyNotAlong } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
 import { addJob, answer, asksAnew, asksNoMore, closeJob, emergency, goOn, jobFirst, minute, OVER, register, saidIn, stopJob, whyItWaits } from './engine.js';
-import { chooseVoice, linesOf, saysAgain, saysNothing } from './lines.js';
+import { chooseVoice, letGo, linesOf, saysAgain, saysNothing, voiceOf } from './lines.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -131,7 +131,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   return {
     project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, better: why ? null : whatIsBetter(scenes), next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
     sounds: whole && !jobs.some((j) => j.kind === 'joined') ? soundsSince(project, filmIn(project)) : null,
-    ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films, asksWords: why || whole ? null : asksWords(project),
+    ends, voice: voice && { ...voice, job: speaking ? { id: speaking.id, state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films, asksWords: why || whole ? null : asksWords(project),
   };
 }
 // The same for a page. When something in there breaks, the window still opens, and it leads into the film.
@@ -261,9 +261,11 @@ const speak = {
   id: 'speak', name: 'Say your lines', says: 'Saying your lines',
   async does(me) {
     const said = me.sentBack();
+    const had = projectOf(me).options.voice;
     const project = chooseVoice(projectOf(me), said ? { again: said.scenes, how: said.text } : {});
     if (said) me.heard();
-    await me.run(project.id, { kind: 'voice', chosen: true });
+    me.set({ wants: { ...me.job.wants, asked: project.options.voice } }); // whose voice it was, see answeredElsewhere()
+    try { await me.run(project.id, { kind: 'voice', chosen: true }); } catch (err) { if (!had) letGo(projectOf(me)); throw err; }
     return { by: linesOf(projectOf(me))?.by ?? null };
   },
 };
@@ -454,10 +456,12 @@ export function answeredElsewhere() {
   // One question of which that can't be told stays open, and the others don't have to wait for it.
   const each = (rows, work) => { for (const row of rows) anyway('Whether a question is answered already', () => work(row)); };
   each(all("SELECT * FROM jobs WHERE kind = 'scene' AND state IN ('asking', 'paused', 'failed')"), sceneElsewhere);
-  // When there are no words left in the film, nobody has to listen to them. And when saying them has stopped, that is over as soon as every line has a voice in another way.
-  each(all("SELECT id, project, step, state FROM jobs WHERE kind = 'lines' AND state IN ('asking', 'paused', 'failed')"), ({ id, project, step, state }) => {
+  // When there are no words left in the film, nobody has to listen to them. And when saying them has stopped, that is over as soon as every line has a voice in another way, or as soon as
+  // somebody else is to say them than the voice that could not.
+  each(all("SELECT id, project, step, state, wants FROM jobs WHERE kind = 'lines' AND state IN ('asking', 'paused', 'failed')"), ({ id, project, step, state, wants }) => {
     const video = store.getProject(project ?? '');
-    if (state === 'asking' ? !video?.scenes.some(hasWords) : video && step !== 'lines-ok' && !linesOf(video)?.open.length) stopJob(id);
+    const another = () => state === 'failed' && !!wants.asked && wants.asked !== voiceOf(video);
+    if (state === 'asking' ? !video?.scenes.some(hasWords) : video && step !== 'lines-ok' && (!linesOf(video)?.open.length || another())) stopJob(id);
   });
   // The scenes were to be joined, and that has stopped. Since then one of them was changed, or has new words. So that comes first, and there is nothing to join yet.
   each(all("SELECT id, project, step FROM jobs WHERE kind = 'joined' AND state IN ('paused', 'failed')"), ({ id, project, step }) => {
