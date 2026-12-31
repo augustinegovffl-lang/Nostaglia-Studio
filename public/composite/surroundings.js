@@ -894,6 +894,7 @@ ${NEARER}${WIND}
     Seen s;
     vec3 look = ray;
     float grass = 0.;
+    vec2 spot = g, blown = vec2(0.); // where it is when no wind blows, and how far the wind takes the tips of blades there
     if ((wind.x > 0. || told > 0.) && below) {
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
@@ -903,10 +904,9 @@ ${NEARER}${WIND}
         much.y = dot(s.w, vec2(tipOf(textureLod(place, s.one, near_).rgb, textureLod(place, s.one, wide).rgb), tipOf(textureLod(place, s.two, near_).rgb, textureLod(place, s.two, wide).rgb)));
         much.y = mix(much.y, .5, s.bare);
       }
-      if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), besideIt(s.beyond, g.x), vec3(g.x, 0., -g.y));
       grass = much.x;
       // Right below somebody's eyes a few millimetres are a lot, and far away nobody sees them.
-      if (wind.x > 0.) { float off_ = length(vec3(g.x, 0., -g.y) - from); g -= much.x * much.y * mix(.4, 1., smoothstep(1., 2.6, off_)) * (1. - smoothstep(4., 8., off_)) * sway(g); }
+      if (wind.x > 0.) { float off_ = length(vec3(g.x, 0., -g.y) - from); blown = mix(.4, 1., smoothstep(1., 2.6, off_)) * (1. - smoothstep(4., 8., off_)) * sway(g); g -= much.x * much.y * blown; }
     } else if (wind.x > 0.) look = drifted(ray);
     // From afar the ground was seen flat, so a point of the picture is much longer than it is wide there, and whatever stands upright lies on the ground a
     // metre long. From close by that would be streaks, and somebody who paints the place anew would paint them too.
@@ -922,23 +922,26 @@ ${NEARER}${WIND}
       vec3 at, atX, atY;
       vec2 has = vec2(textureSize(place, 0)), px = s.oneX * has, py = s.oneY * has;
       if (rough) { px = (s.oneX * gx.x + s.oneY * gx.y) / coarse * has; py = (s.oneX * gy.x + s.oneY * gy.y) / coarse * has; }
-      if (below) { at = vec3(g.x, 0., -g.y); atX = vec3(gx.x, 0., -gx.y); atY = vec3(gy.x, 0., -gy.y); }
+      if (below) { at = vec3(spot.x, 0., -spot.y); atX = vec3(gx.x, 0., -gx.y); atY = vec3(gy.x, 0., -gy.y); }
       else {
         float far = farAlong(look), by = crop.w * has.y / points;
         at = from + look * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
       }
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(goesOn(s.beyond), max(s.bare, goesOn(s.over)));
-      vec2 beside = besideIt(s.beyond, below ? g.x : look.x);
-      float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
+      vec2 beside = besideIt(s.beyond, below ? spot.x : look.x);
+      // Far away its small clouds are flatter than a point of the picture, and one would see fine lines across where two paintings meet.
+      float off_ = length(at - from), grain = below ? (1. - smoothstep(8., 14., off_)) * cloudy(spot * 3.1) + .6 * (1. - smoothstep(4., 7.5, off_)) * cloudy(spot.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       // How it suits the end of the way, and how much of it is shown yet as it suits the beginning.
       float early = 1. - judgeLate;
       vec3 own = c;
+      float leaf_ = grass;
       for (int n = 0; n < 2; n += 1) {
         if (n == 0 ? early >= 1. : early <= 0.) continue;
         vec4 judge = judgeOf(at, float(n));
-        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, beside, at, judge, atX, atY, grain);
-        c = n == 0 ? so : mix(c, so, early);
+        float its = leaf_;
+        vec3 so = fromNearer(own, amiss(at, vec3(0., lens.w, 0.), judge.xyz, px, py), 1. - goneOn, beside, at, judge, atX, atY, grain, blown, its);
+        c = n == 0 ? so : mix(c, so, early); grass = n == 0 ? its : mix(grass, its, early);
       }
     }
     gl_FragColor = vec4(c, mix(1., grass, told));
