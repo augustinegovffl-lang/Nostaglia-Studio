@@ -12,7 +12,7 @@ import { clamp, cropOf, FAR, focal, RAD, turned } from './moves.js';
 import { STEADY } from './steady.js';
 import { eyesOf } from './you.js';
 
-export const MOST_NEARER = 16;
+export const MOST_NEARER = 17;
 
 // How the eyes of a picture were turned: out of the directions of the world into theirs, row by row. Turned like a camera of three.js in the order YXZ.
 export function turnOf({ yaw = 0, pitch = 0 }) {

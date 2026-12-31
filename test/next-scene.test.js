@@ -1,6 +1,7 @@
 // The scenes of a film that somebody has a direction for, put together one after the other by the app: what happens in them, that each one goes on exactly
 // where the one before has ended, and that all rules of the direction are kept. Everybody in here is a plain shape with a made-up name, and nothing is drawn.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { sandbox } from './helpers.js';
 
@@ -8,10 +9,10 @@ sandbox();
 const { goesOn, goOnAgain, momentsToSpeak, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
-const { viewKey } = await import('../public/composite/nearer.js');
+const { lensOf, turnOf, viewKey } = await import('../public/composite/nearer.js');
 const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
-const { facingAt, RAD, thingAt } = await import('../public/composite/moves.js');
+const { facingAt, focal, RAD, thingAt, turned } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
 const { hasTime, secondsToSay } = await import('../public/composite/spoken.js');
 const { cleanWords, putNext } = await import('../src/composite/next.js');
@@ -173,6 +174,30 @@ test('the can stands to the right where the viewer stops, and stays in their han
   const held = (plan, t) => whereOf(plan, plan.things.find((x) => x.id === 't2'), t);
   assert.equal(held(plans[0], 1).above, 0);
   for (const plan of plans.slice(4)) for (const t of [0, plan.seconds / 2, plan.seconds - 0.1]) assert.ok(held(plan, t).above > 0.05, 'it is not on the ground any more');
+});
+
+test('whoever looks down on the way back with the can sees ground that was painted from close by, to the edges of the picture', () => {
+  const place = JSON.parse(fs.readFileSync(new URL('../public/composite/places/evening-hill/place.json', import.meta.url), 'utf8'));
+  const painted = place.nearer.filter((n) => n.pitch < -40).map((n) => ({ ...n, turn: turnOf(n), lens: lensOf(n) }));
+  const plan = plansOf(whole(opening()))[4];
+  const tall = 1 / focal(plan.view);
+  // How far inside of the edges of a painting a point of the ground lies, less than nothing when it isn't in there.
+  const inside = (n, [x, y, z]) => { const d = [x - n.x, y - plan.view.eye - n.y, z + n.z]; const [r, u, f] = [0, 3, 6].map((k) => n.turn[k] * d[0] + n.turn[k + 1] * d[1] + n.turn[k + 2] * d[2]); return f > -0.05 ? -1 : 0.5 - 0.5 * Math.max(Math.abs((r / -f) * n.lens[0]), Math.abs((u / -f) * n.lens[1])); };
+  let looked = 0;
+  for (let t = 1; t < 3; t += 0.1) {
+    const e = eyesOf(plan, t);
+    if (e.pitch > -30) continue; // they look up at the vehicle again, or still
+    looked += 1;
+    // Below that are the can and the own arm.
+    for (let y = 0.45; y < 0.9; y += 0.1) for (let x = 0.05; x < 1; x += 0.1) {
+      const way = turned(e, [((x - 0.5) * tall * 9) / 16, (plan.view.horizon - y) * tall, -1]);
+      const far = -(plan.view.eye + e.y) / way[1];
+      const spot = [e.x + way[0] * far, 0, -e.z + way[2] * far];
+      const steps = Math.min(...painted.filter((n) => inside(n, spot) > 0.05).map((n) => Math.hypot(n.x - e.x, n.z - e.z)));
+      assert.ok(steps < 1.2, `after ${t.toFixed(1)} seconds the ground at ${x.toFixed(2)} from the left and ${y.toFixed(2)} from above was painted from ${steps.toFixed(1)} metres away`);
+    }
+  }
+  assert.ok(looked >= 4, `they look down for ${looked} tenths of a second`);
 });
 
 test('the engine is turned on once and runs until it is out of sight, the glance comes a second later, and then it drives off at once', () => {
