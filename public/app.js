@@ -19,6 +19,7 @@ import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
 import { goingPart } from './going-part.js';
+import { askForLines } from './lines-first.js';
 import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, playSign, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
@@ -1477,7 +1478,7 @@ function brightStart() {
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
-  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async () => { await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async (film) => { if (!(await askForLines(film, api))) return; await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });

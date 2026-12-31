@@ -12,7 +12,7 @@
 // As long as the setting "only" says 'film', this is all that the Autopilot begins by itself, see whatNext in index.js.
 import fs from 'node:fs';
 import path from 'node:path';
-import { whatIsNext } from '../../public/composite/stories.js';
+import { momentsToSpeak, whatIsNext } from '../../public/composite/stories.js';
 import { whatIsBetter } from '../../public/older.js';
 import { anyway } from '../anyway.js';
 import { asksOf } from '../approval/index.js';
@@ -83,7 +83,15 @@ export function whyNotYet(project) {
   return steps.opening ? 'First it needs your choice in the movement test.' : 'First it needs your yes to the opening picture.';
 }
 
-// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, joins, sounds, ends, voice, films }. next: { scene, n, does } or null when it
+// The moments in which they can say something in their film, [{ key, when, two }], or null once they have written a line, have recorded one, or have said that nobody speaks. Whoever only follows the
+// bright buttons would never come by the box for them on the page of the film. And a line that comes later makes its scene longer, so that scene would have to be made and looked at once more.
+function asksWords(project) {
+  if (project.direction.words || project.scenes.some((s) => hasWords(s) || mediaOf(project, s.id).recording)) return null;
+  const moments = momentsToSpeak(project).map(({ key, when, two }) => ({ key, when, ...(two && { two }) }));
+  return moments.length ? moments : null;
+}
+
+// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, joins, sounds, ends, voice, films, asksWords }. next: { scene, n, does } or null when it
 // waits for a person. does: 'make' a scene, 'look' at one that is there already, let a 'voice' say the words, 'film' a scene with the video AI, with many for how
 // many of them and minutes, or 'join' all of them. comes: { name, n } of the scene that has to be put together next, when every scene so far has its yes, see
 // public/composite/stories.js. whole: whether it is being joined, or is joined already. joins: { state, why } of its job as long as that isn't over. sounds: { many, kinds }
@@ -116,7 +124,7 @@ export function describeFilm(project = theFilm(), { but = null } = {}) {
   return {
     project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, better: why ? null : whatIsBetter(scenes), next, comes: comes && { name: comes.name, n: comes.n }, whole: whole || !!joining, joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null,
     sounds: whole && !jobs.some((j) => j.kind === 'joined') ? soundsSince(project, filmIn(project)) : null,
-    ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films,
+    ends, voice: voice && { ...voice, job: speaking ? { state: speaking.state, why: whyItWaits(speaking), error: speaking.error } : null }, films, asksWords: why || whole ? null : asksWords(project),
   };
 }
 // The same for a page. When something in there breaks, the window still opens, and it leads into the film.
@@ -124,7 +132,7 @@ const LOST = 'The app can\'t tell right now how far it is. Everything that you h
 export function filmForPage() {
   const project = theFilm();
   const { id, title } = project ?? {};
-  return anyway('How far the film is', () => describeFilm(project), () => ({ project: id, title, name: null, why: LOST, scenes: [], better: null, next: null, comes: null, whole: false, joins: null, sounds: null, ends: false, voice: null, films: null }));
+  return anyway('How far the film is', () => describeFilm(project), () => ({ project: id, title, name: null, why: LOST, scenes: [], better: null, next: null, comes: null, whole: false, joins: null, sounds: null, ends: false, voice: null, films: null, asksWords: null }));
 }
 // The scene that has to be put together next: { name, n }, or null. open: whether one that is there still waits for a yes.
 export const comesNext = (project, open) => (open || whyNotYet(project) || hasItsEnd(project) ? null : whatIsNext(project));
