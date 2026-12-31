@@ -116,20 +116,28 @@ export function composerPage(box, hooks) {
     alikeEverywhere(was);
     const { you: told } = planNow();
     if (told?.says !== undefined) s.sayAt = two(told.says + 0.1);
-    const lasts = strip.querySelector(`[data-scene="${s.id}"] .hint`);
-    if (lasts) lasts.textContent = seconds(composite.seconds);
-    t = Math.min(t, composite.seconds);
+    lasts();
     changed();
     look();
     say();
     soonHeard();
   }
+  // The scene that is open is another one now, and may be longer or shorter.
+  let shownAs = null;
+  function lasts() {
+    const { id, composite } = scene();
+    const says = strip.querySelector(`[data-scene="${id}"] .hint`);
+    if (says) says.textContent = seconds(composite.seconds);
+    t = Math.min(t, composite.seconds);
+    shownAs = JSON.stringify(composite);
+  }
   // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
   // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it. As long as no voice says them nobody knows that,
-  // so it stays then too, and nobody has to say yes to it twice for words that they write down later.
+  // so it stays then too, and nobody has to say yes to it twice for words that they write down later. The same while it is being drawn.
   const spokenIn = () => project().shots?.[scene().id]?.voice?.seconds;
   const wordsNow = () => ({ words: scene().narration, long: spokenIn() ?? secondsToSay(scene().narration) });
-  const isFinished = () => !!project().shots?.[scene().id]?.ready;
+  const isBeingDrawn = () => { const now = hooks.busy() ? hooks.run()?.workingOn : null; return now?.what === 'clip' && now.sceneId === scene().id; };
+  const isFinished = () => !!project().shots?.[scene().id]?.ready || isBeingDrawn();
   const fit = (s, stays = false) => (stays && isFinished() && (!spokenIn() || hasTime(project(), s, wordsNow())) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
@@ -1488,6 +1496,7 @@ export function composerPage(box, hooks) {
     drawStory();
     fresh();
     drawStrip();
+    lasts();
     marked();
     say();
     look();
@@ -1516,6 +1525,7 @@ export function composerPage(box, hooks) {
     refresh() {
       // A yes, or a change after it, leads to another step, and there other things can be done. Whoever is sliding or typing right now is left alone.
       if (project().direction && shownFar !== howFar()) { drawStory(); drawStrip(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
+      if (shownAs !== JSON.stringify(c())) { lasts(); look(); } // the app has worked out something else for it, such as how long it is
       drawMakes();
       parts.querySelector('[data-part=versions]')?.replaceWith(versions());
       speaker();

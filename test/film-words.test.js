@@ -1,6 +1,7 @@
 // What the viewer says in a film that follows a plan, written once for the whole film on its page: every line goes to its scene, also to one that is put together
 // later, and nothing gets lost when the app adds a scene while somebody is writing. In a real page. Everybody in here is drawn by the tests themselves.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { sayYes } from './helpers.js';
@@ -9,9 +10,11 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 const { base, ok, add } = await ownLibrary(test);
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { secondsToSay, timed } = await import('../public/composite/spoken.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 
+const movementYes = () => writeJson(path.join(dataDir(), 'motion-test', 'roadside.json'), { saved: { id: 'd', way: 'manual' } });
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
 
 // The first scene of a film: they stand there, an old cart is on the other side, and a can stands in the grass.
@@ -48,7 +51,7 @@ test('Every line of a film is written once, in one place, and each scene gets it
   await ok('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
   await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === id && ['queued', 'running'].includes(r.status)), 'the picture never came');
   await sayYes(id);
-  writeJson(path.join(dataDir(), 'motion-test', 'roadside.json'), { saved: { id: 'd', way: 'manual' } });
+  movementYes();
 
   await page.go(`${base}/#${id}`);
   const fields = await page.run(async () => {
@@ -156,4 +159,89 @@ test('A line that somebody writes for a scene while the app puts it together get
   // Lines alone are enough.
   await ok('PUT', `/api/projects/${id}`, { words: { walk: 'It has been so long.' } });
   assert.deepEqual(says(), ['', 'It has been so long.']);
+
+  // A yes to a scene with words isn't over because somebody writes a line for another one, in whatever order the parts of that scene were written down.
+  const yes = () => getProject(id).review?.[second]?.state;
+  const turned = (x) => (Array.isArray(x) ? x.map(turned) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).reverse().map(([k, v]) => [k, turned(v)])) : x);
+  const { scenes } = getProject(id);
+  saveProject({ ...getProject(id), scenes: [scenes[0], { ...scenes[1], composite: turned(scenes[1].composite) }], review: { [second]: { state: 'kept', picture: null, clip: null, at: new Date().toISOString() } } });
+  await ok('PUT', `/api/projects/${id}`, { words: { pour: 'And I never forgot you.' } });
+  assert.deepEqual([yes(), getProject(id).scenes[1].composite], ['kept', scenes[1].composite]);
+  await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: opening }, { id: second, composite: { ...scenes[1].composite, light: { ...scenes[1].composite.light, warm: 0.4 } } }], knows: [opening, second] });
+  assert.equal(yes(), undefined, 'another light is another scene');
+});
+
+test('Words that somebody writes while their scene is being drawn don\'t make the app draw it a second time', { skip: noBrowser || noPage }, async (t) => {
+  const id = await filmOf();
+  const film = () => getProject(id);
+  const [{ id: first, composite: drawn }] = film().scenes;
+  const run = async () => (await ok('GET', '/api/status')).runs.find((r) => r.projectId === id && ['queued', 'running'].includes(r.status));
+  const over = () => until(async () => !(await run()), 'it never ended');
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
+  await over();
+  await sayYes(id);
+  movementYes();
+  const page = await openPage(`${base}/#${id}`);
+  t.after(() => page.close());
+  await page.run(async () => { globalThis.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason))); await until(() => document.querySelector('.composer-lines textarea')); });
+  const lasts = () => page.run(() => document.querySelector('.clock').textContent.split(' of ')[1]);
+  // Gives how long the scene is on the page right after that.
+  const write = (text) => page.run((words) => {
+    const field = document.querySelector('.composer-lines textarea');
+    field.focus();
+    field.value = words;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return document.querySelector('.clock').textContent.split(' of ')[1];
+  }, text);
+  const words = 'Is that you? After all of these years, out here, in the same old cart, with the same old wheels?';
+  const longer = timed(film(), drawn, { words, long: secondsToSay(words) });
+  assert.ok(longer.seconds > drawn.seconds + 2, `${longer.seconds} seconds with these words, and ${drawn.seconds} without`);
+
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: first });
+  await page.run(async () => { await until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')); });
+  await until(async () => (await run())?.workingOn?.what === 'clip', 'it never began');
+  await page.run(() => new Promise((r) => { setTimeout(r, 1500); })); // until the page has heard of it too
+  const before = await lasts();
+  assert.equal(await write(words), before);
+  await until(() => film().scenes[0].narration === words, 'it was never kept');
+  assert.deepEqual([film().scenes[0].composite, await lasts()], [drawn, before], 'it stays as long as it is');
+  // A page that didn't know yet that the scene is being drawn has given these words their time.
+  const late = () => ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: first, composite: longer, durationSec: longer.seconds }] });
+  await late();
+  assert.equal(film().scenes[0].composite.seconds, longer.seconds);
+  assert.ok(await run(), 'all of that was while it was being drawn');
+  await over();
+  const now = async () => [film().scenes[0].composite, film().scenes[0].durationSec, film().scenes[0].narration, film().media[first].clips.length, (await ok('GET', `/api/projects/${id}`)).shots[first].ready];
+  assert.deepEqual(await now(), [drawn, drawn.seconds, words, 1, true]);
+  // The same when it hears a moment too late that the scene is finished. The yes to it stays, too.
+  await ok('POST', `/api/projects/${id}/review`, { sceneId: first, state: 'kept' });
+  await late();
+  assert.deepEqual([...await now(), film().review[first]?.state], [drawn, drawn.seconds, words, 1, true, 'kept']);
+  // And on the page itself, which takes over what the app makes of it.
+  await page.run(async () => { await until(() => document.querySelector('.composer-makes').innerText.includes('You said yes to scene 1')); }); // it has heard of the end
+  const saved = () => page.run(async () => { await until(() => document.querySelector('#save-state').textContent === 'Saved'); });
+  await page.run((scene) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (globalThis.knows || !/\/api\/projects\/[\w-]+$/.test(url)) return answer;
+      const project = await answer.json();
+      project.shots[scene].ready = false;
+      return new Response(JSON.stringify(project), { headers: { 'content-type': 'application/json' } });
+    };
+  }, first);
+  await write(`${words} Really?`);
+  await saved();
+  const other = `${words} Really? You haven't changed at all in all this time.`;
+  assert.ok(parseFloat(await write(other)) > drawn.seconds + 2, 'a page that doesn\'t know that it is finished');
+  await page.run(() => { globalThis.knows = true; });
+  await until(() => film().scenes[0].narration === other, 'it was never kept');
+  await saved();
+  assert.deepEqual([(await now())[0], await lasts(), film().review[first]?.state, await page.run(() => wrong)], [drawn, before, 'kept', []]);
+
+  // Only a voice says how long they really take. Whoever says them with their own needs more time than there is, and then it is another scene.
+  const voice = spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=6,volume=0.8', '-f', 'wav', '-'], { maxBuffer: 1e8 }).stdout;
+  await ok('POST', `/api/projects/${id}/shots/${first}/recording`, voice, 'audio/wav');
+  assert.ok(film().scenes[0].composite.seconds > drawn.seconds + 2);
+  assert.equal((await now()).at(-1), false);
 });

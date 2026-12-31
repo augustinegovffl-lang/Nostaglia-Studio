@@ -2,6 +2,7 @@
 //   now             the state from /api/voices
 //   save(change)    keeps { key } or { kind, voice } and gives the new state
 //   listen(what)    has a voice say a line, { id, line, lively }, and gives { url, ...state }
+//   connects        somebody came here for one thing, to connect their account, because their film needs a voice: then nothing else stands here, and it closes by itself
 import { el } from './dom.js';
 
 const number = (n) => Math.max(0, Math.round(n)).toLocaleString('en-US');
@@ -12,8 +13,9 @@ const SILENCE = `data:audio/wav;base64,${btoa(`RIFF\xb4\x01\x00\x00WAVEfmt \x10\
 export const creditsFor = (seconds, town = false) => Math.round((seconds * (town ? 24.2 : 15.5)) / 50) * 50;
 export const creditsLeft = ({ credits }) => credits && `${number(credits.left)} ${credits.all ? `of your ${number(credits.all)} ` : ''}credits are left${credits.resets && new Date(credits.resets) > new Date() ? ` until ${day(credits.resets)}` : ''}.`;
 
-export function voicesWindow(box, { now, save, listen }) {
+export function voicesWindow(box, { now, save, listen, connects = false }) {
   let state = now;
+  const only = connects && !now.ready && !now.onlyHere;
   const said = el('p', { role: 'status', class: 'hint' });
   const player = el('audio', { hidden: true });
   const tell = (text, bad = false) => { said.className = bad ? 'warn' : 'hint'; said.textContent = text; };
@@ -21,6 +23,7 @@ export function voicesWindow(box, { now, save, listen }) {
     tell('One moment');
     try {
       state = await work();
+      if (only && state.ready) { box.close(); return; }
       fill();
       tell(done());
     } catch (err) {
@@ -59,15 +62,15 @@ export function voicesWindow(box, { now, save, listen }) {
   }
 
   function fill() {
-    const key = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'sk_' });
+    const key = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'sk_', autofocus: true });
     const connect = el('button', { type: 'button', class: 'primary', textContent: 'Connect', onclick: act(() => save({ key: key.value }), () => 'Connected. Press Listen to hear each voice.') });
     key.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect.click(); });
     const usable = state.ready && !state.onlyHere;
     box.replaceChildren(
-      el('div', { class: 'between' }, [el('h2', { textContent: 'Voices' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => box.close() })]),
+      el('div', { class: 'between' }, [el('h2', { textContent: only ? 'Connect ElevenLabs' : 'Voices' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => box.close() })]),
       ...(state.onlyHere ? [el('p', { class: 'warn', textContent: 'A free voice speaks in your videos, because "Only on this Mac" is switched on at the top. Switch it off to use the voices of ElevenLabs.' })] : []),
       ...(!state.ready ? [
-        el('p', { textContent: 'Every kind of video has its own voice from ElevenLabs. Connect your account once to use them.' }),
+        el('p', { textContent: only ? 'Connect your account once. Then this window closes, and you go on with your film.' : 'Every kind of video has its own voice from ElevenLabs. Connect your account once to use them.' }),
         el('label', {}, ['Paste your ElevenLabs key', key]),
         el('div', { class: 'row' }, [connect, el('a', { href: 'https://elevenlabs.io/app/developers/api-keys', target: '_blank', rel: 'noreferrer', textContent: 'Where do I find the key?' })]),
         el('p', { class: 'hint', textContent: 'The link opens the page of ElevenLabs with your keys. Create one there and copy it. If you restrict what it may do, it still needs Text to Speech, and has to read Voices and User.' }),
@@ -77,7 +80,7 @@ export function voicesWindow(box, { now, save, listen }) {
         el('div', { class: 'voice-rows' }, state.kinds.map(row)),
         ...(state.sean ? [] : [el('p', { class: 'warn', textContent: 'Sean, your voice for gaming videos, was not found. On the ElevenLabs website, open Voices, find "Sean - Expressive and Conversational" and add it to My Voices. Then remove the key here and paste it again.' })]),
       ] : []),
-      ...(!usable && state.kinds[0].frees.length ? [
+      ...(!usable && !only && state.kinds[0].frees.length ? [
         el('p', { textContent: `${state.ready ? 'These' : 'Until then these'} free voices speak. They can't act like the others, but you can choose the ones you like best.` }),
         said, // beside the buttons, because the window is too long to see its end
         el('div', { class: 'voice-rows' }, state.kinds.map(row)),

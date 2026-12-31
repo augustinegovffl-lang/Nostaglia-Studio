@@ -258,8 +258,16 @@ test('After a yes the next scene is put together with the words that were writte
   const [, second] = here();
   assert.deepEqual([here().length, second.title, second.narration, second.composite.you.does.map((d) => d.what)], [2, 'Walking over', 'It has been a while.', ['say', 'walk']]);
   assert.ok(hasTime(getProject(film), second.composite, { words: second.narration, long: secondsToSay(second.narration) }), 'and those words have their time in it');
-  job = await agreed(live().id);
+  // While it is being drawn somebody writes more words for it. It stays the scene that is being drawn, and nothing has to be made a second time.
+  const [answered] = await Promise.all([agreed(live().id), (async () => {
+    await until(async () => (await ok('GET', '/api/status')).runs.some((r) => r.projectId === film && r.workingOn?.what === 'clip' && r.workingOn.sceneId === second.id), 'it was never drawn');
+    await ok('PUT', `/api/projects/${film}`, { words: { walk: 'It has been a while. And I never came back to you, not even once in all of those years.' } });
+  })()]);
+  job = answered;
   assert.deepEqual([job.title, job.step], ['Scene 2 of Wren waits again', 'scene-ok'], job.error ?? job.note);
+  assert.match(here()[1].narration, /^It has been a while\. And I never came back/);
+  assert.deepEqual([here()[1].composite, getProject(film).media[second.id].clips.length], [second.composite, 1]);
+  assert.deepEqual(all('SELECT text FROM events WHERE job = ? AND text LIKE ?', job.id, '%tries again%'), []);
   assert.match((await pilot()).jobs.find((j) => j.id === job.id).asks.text, /^Scene 2 is made\. .* Your words can't be heard in it yet: they get their voice when every scene has your yes\. Only you can say whether it is right\.$/);
   assert.deepEqual(scenesNow(getProject(film)).map((s) => s.state), ['kept', 'look']);
   // Meanwhile somebody has put the one after it together on the page. Then it is that one, and there is no second one of the same kind.

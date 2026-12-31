@@ -23,7 +23,7 @@ import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { giveNotes } from './composite/how-said.js';
 import { beginAgain } from './composite/begins.js';
-import { giveTime } from './composite/words.js';
+import { giveTime, staysAsDrawn } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { openAgain } from './shot-files.js';
@@ -2249,6 +2249,7 @@ async function composeScene(run, sceneId) {
     // src/composite/begins.js.
     if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
+    if (now) staysAsDrawn(p, now); // whoever has written its words meanwhile doesn't want it to be drawn a second time for them
   });
   // Somebody has chosen the film of the video AI for this scene, and only the sound is another one now. So that goes under the film too, and it stays chosen.
   const film = same && project.media[sceneId].clips.find((v) => v.file === project.media[sceneId].clip && v.along?.of === key);

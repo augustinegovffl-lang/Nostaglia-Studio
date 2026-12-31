@@ -154,3 +154,79 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   assert.deepEqual([seen.played, seen.signs], [1, [true, false, true]], 'gone while it plays, and there again when it is over');
   assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
 });
+
+test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    const real = globalThis.fetch;
+    let [project, state] = ['film', 'working'];
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const now = await answer.json();
+      const scenes = [1, 2, 3, 4, 5, 6].map((n) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state: n < 6 ? 'kept' : 'new', url: null, sent: null, rows: [], job: n < 6 ? null : { id: 'j1', state } }));
+      const job = { id: 'j1', kind: 'scene', kindName: 'A scene', state, project, title: 'Scene 6 of a film', at: 1, note: 'Making the scene', steps: [{ id: 'film', name: 'Make the scene', state: 'working' }], left: 90 };
+      const film = { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: null, comes: null, whole: false, joins: null, ends: false, voice: null, films: null };
+      return new Response(JSON.stringify({ ...now, jobs: [job], film, working: { id: 'j1', step: 'film', run: { step: 'Drawing scene 6', done: 0, total: 2, secondsLeft: 60, projectId: project } } }), { headers: { 'content-type': 'application/json' } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px';
+    document.querySelector('#pilot-open').click();
+    const at = () => {
+      const [work, film] = ['.pilot-work', '.pilot-film'].map((x) => document.querySelector(`#pilot ${x}`));
+      const [a, b] = [work.querySelector('progress'), document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+      return { above: !!(work.compareDocumentPosition(film) & Node.DOCUMENT_POSITION_FOLLOWING), inSight: a.top >= b.top && a.bottom <= b.bottom };
+    };
+    await until(() => document.querySelector('#pilot .pilot-work progress'));
+    const all = [at()];
+    // Work on something else stands below the film.
+    project = 'other';
+    await until(() => !at().above);
+    all.push(at().above);
+    project = 'film';
+    await until(() => at().above);
+    all.push(at());
+    return all;
+  });
+  assert.deepEqual(seen, [{ above: true, inSight: true }, false, { above: true, inSight: true }]);
+});
+
+test('After the yes to the last scene the button for the voice is in sight, and whoever has to connect ElevenLabs for it comes back by themselves', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    const real = globalThis.fetch;
+    let connected = false;
+    const json = (data) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = async (url, ...more) => {
+      if (/\/api\/voices$/.test(url) && more[0]?.method === 'PUT') { connected = JSON.parse(more[0].body).key === 'sk_mine'; return json({ ...await (await real('/api/voices')).json(), ready: connected }); }
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const scenes = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state: 'kept', url: null, sent: null, rows: [], job: null }));
+      const voice = { lines: [1, 3, 4, 5].map((n) => ({ n, text: 'It has been a while.', how: 'quietly' })), open: [1, 3, 4, 5], by: 'Sean', plan: true, credits: 410, left: connected ? 100000 : null, why: connected ? null : 'ElevenLabs is not connected yet', offline: false, other: false, job: null };
+      return json({ ...await answer.json(), film: { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: { does: 'voice', scene: null, n: null }, comes: null, whole: false, joins: null, ends: true, voice, films: null } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px';
+    document.querySelector('#pilot-open').click();
+    const bright = () => {
+      const b = document.querySelector('#pilot .pilot-film button.primary');
+      const [a, all] = [b, document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+      return [b.textContent, a.top >= all.top && a.bottom <= all.bottom];
+    };
+    const all = [await until(() => document.querySelector('#pilot .pilot-film button.primary') && bright())];
+    await press('Connect ElevenLabs');
+    const box = document.querySelector('#voices');
+    await until(() => box.open);
+    const key = box.querySelector('input');
+    all.push([document.activeElement === key, box.querySelectorAll('select').length, [...box.querySelectorAll('button')].map((b) => b.textContent)]);
+    key.value = 'sk_mine';
+    await press('Connect', { inside: '#voices' });
+    await until(() => !box.open);
+    await until(() => bright()[0] !== 'Connect ElevenLabs');
+    all.push(bright());
+    return all;
+  });
+  assert.deepEqual(seen, [['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect']], ['Let Sean say them', true]]);
+});

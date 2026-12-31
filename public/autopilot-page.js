@@ -19,7 +19,7 @@ const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment, take): opens the AI Lab, see
-// labWindow() for what take can be. voices(): opens the window with all voices.
+// labWindow() for what take can be. voices(what): opens the window with all voices, see film-part.js.
 export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   let data = null;
   let videos = null;
@@ -385,11 +385,14 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     const asks = !!data.needs.length || (!!data.film && (!!data.film.comes || (!goesOn() && !!(data.film.next || data.film.why))));
     if (tab === 'now') film.show(data.film, s.only, { goesOn: goesOn(), bright: !data.needs.length && !data.emergency });
     // As long as somebody works on their film, the test is only offered, and nothing on this page is brighter than the film.
-    // It stands below what is being made right now then, so that whoever has said yes to a scene sees how far the next one is.
+    // It stands below what is being made right now then, and that stands above the list of the scenes, which gets longer with each of them: whoever has said yes to a
+    // scene sees how far the next one is.
     if (tab === 'now') {
       card.show(data.test, !asks && !data.emergency && !data.film, !!data.film);
-      const above = data.film && !data.test?.state ? queue.node : film.node;
-      if (card.node.previousElementSibling !== above) above.after(card.node);
+      const offered = data.film && !data.test?.state;
+      const below = (it, { node }) => { if (it.node.previousElementSibling !== node) node.after(it.node); };
+      below(card, offered ? queue : film);
+      below(work, data.film && now?.project === data.film.project ? needs : offered ? film : card);
     }
     top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits,
       bright: tab === 'now' && !asks && (!!data.emergency || card.node.hidden) });

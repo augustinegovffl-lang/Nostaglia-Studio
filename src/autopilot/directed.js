@@ -136,8 +136,9 @@ const film = {
     if (said && currentClip(project, scene)) me.pause(`You wanted something else in scene ${numberOf(project, scene.id)}${said.text ? `: "${said.text}"` : ''}. Change it in the scene, and then press "Go on".`);
     if (!currentClip(project, scene)) await me.run(project.id, { kind: 'clip', sceneId: scene.id });
     const made = currentClip(projectOf(me), sceneOf(me));
-    if (!made) throw new Error('No clip came out of it that fits the scene.');
-    return { file: made.file };
+    if (made) return { file: made.file };
+    if (JSON.stringify(sceneOf(me).composite) !== JSON.stringify(scene.composite)) return me.back('film', 'The scene was changed while it was being made');
+    throw new Error('No clip came out of it that fits the scene.');
   },
 };
 const look = {
