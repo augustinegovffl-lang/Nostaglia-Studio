@@ -106,6 +106,25 @@ test('The button that has scenes made asks for the lines first, all of them can 
   assert.deepEqual([getProject(id).direction.words, getProject(id).scenes.map((s) => s.narration ?? '')], [words, [LINES[0], '']]);
 });
 
+test('Whoever has written their lines on the page of the film a moment ago is not asked for them, and none of them is lost', { skip: noPage }, async (t) => {
+  const id = await film('Betsy hears a voice');
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async (project, words) => {
+    const [real, sent] = [globalThis.fetch, []];
+    globalThis.fetch = async (url, more = {}) => { if (!/autopilot\/film/.test(url)) return real(url, more); sent.push(JSON.parse(more.body)); return real('/api/autopilot'); };
+    // The button still stands there as it was drawn before that. And whoever presses it twice has pressed it once.
+    const again = await until(() => [...document.querySelectorAll('#going button')].find((b) => b.textContent === 'Make scenes 1 and 2 once more'), 'The strip on the first page');
+    await real(`/api/projects/${project}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ words }) });
+    again.click();
+    again.click();
+    await until(() => document.querySelector('#pilot').open || document.querySelector('dialog.lines-first'), 'Anything at all');
+    return { asked: !!document.querySelector('dialog.lines-first'), sent };
+  }, id, { opening: LINES[0] });
+  assert.deepEqual(seen, { asked: false, sent: [{ better: true }] });
+  assert.equal(getProject(id).scenes[0].narration, LINES[0]);
+});
+
 test('Before the next scene is made they are asked too, and whoever says that nobody speaks is never asked again', { skip: noPage }, async (t) => {
   const id = await film('Betsy waits', { yes: 2 });
   const p = getProject(id);
