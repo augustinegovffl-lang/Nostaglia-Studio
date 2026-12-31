@@ -17,7 +17,7 @@ import { whatIs } from './production/words.js';
 import { allToRedraw, broughtInto, cleanPicture, cutNear, isDrawnHere, isInShot, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { filmAlong, framesAlong, piecesFor, whyNotAlong } from './animate/along.js';
 import { softly } from './animate/soft.js';
-import { compositeKey, drawnKey, drawScene, dropUnusedKit, hasOldBody, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { bringMore, compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, olderIn, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -2222,9 +2222,10 @@ async function composeScene(run, sceneId) {
   const target = path.join(mediaDir(run.projectId), file);
   run.workingOn = { sceneId, what: 'clip' };
   await alongItsFilm(run, sceneId);
-  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants the hands that the app draws better now.
-  const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && hasOldBody(s, v)) && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
-  change(run, (p) => { const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
+  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants what the app draws better now.
+  const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && olderIn(p, s, v)) && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
+  // What the app knows about its places by now comes along first, also when nobody has opened the film since it was updated.
+  change(run, (p) => { bringMore(p); const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
   // In a film that follows a plan the later scenes aren't put together yet, so "2 of 2" would sound like the last one.
@@ -2247,7 +2248,7 @@ async function composeScene(run, sceneId) {
     if (now && run.anew) openAgain(p, sceneId);
     // same: its pictures show the hands that they showed before, and end where they ended, also when an older version of the app has drawn them, see endOf in
     // src/composite/begins.js.
-    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body, ground: same.ground, ended: same.ended }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
     if (now) staysAsDrawn(p, now); // whoever has written its words meanwhile doesn't want it to be drawn a second time for them
   });

@@ -29,8 +29,9 @@ export const measuredBeside = (rows) => (rows?.length ? [el('div', { class: 'mea
 // choices: which buttons there are: yes, no, change with a few words, again for another one. names: what stands on them. wish: what the box for a change says, and
 // example: what stands in it. ready(): what can be changed with one press, as something that stands above that box.
 // ways: [{ id, name, says }], the three ways to use a picture, in the place of the buttons. needsWords: the last one, somebody new, needs to know who.
+// first: something that comes before the yes, such as a scene that can be better with one press. It stands above the buttons, and the yes isn't the bright one then.
 // onAnswer(answer, note) is left out when nothing is asked: then it only shows.
-export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', example = 'For example: a little larger, and further to the left', ready = null, more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, onAnswer = null }) {
+export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', example = 'For example: a little larger, and further to the left', ready = null, more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, first = null, onAnswer = null }) {
   // Theirs come first. What an AI has painted, such as a place that comes with the app, is none of their originals.
   const [mine, others] = [originals.filter((o) => o.made !== 'generated'), originals.filter((o) => o.made === 'generated')];
   const refs = [...mine, ...others].map((o) => ({ name: o.name, url: o.url, by: o.made === 'generated' ? o.by ?? 'ai' : 'you' }));
@@ -63,7 +64,7 @@ export function sideBySide({ question = '', says, made, originals = [], result =
     answers.append(...ways.map((w) => el('button', { type: 'button', class: 'way-pick', onclick: () => (w.id === 'create' && needsWords ? write('create', 'Who or what should it be instead?', 'For example: an old sailor with a white beard and a yellow raincoat', 'Create it') : say(w.id)) }, [el('strong', { textContent: w.name }), el('span', { textContent: w.says })])));
   } else if (onAnswer) {
     const usual = { yes: 'Yes, go on', no: 'No', change: 'Change something', again: 'Make another one' };
-    answers.append(...['yes', 'no', 'change', 'again'].filter((c) => choices.includes(c)).map((c) => el('button', { type: 'button', class: c === 'yes' ? 'primary big' : 'big', textContent: names[c] ?? usual[c], onclick: PRESS[c] })));
+    answers.append(...['yes', 'no', 'change', 'again'].filter((c) => choices.includes(c)).map((c) => el('button', { type: 'button', class: c === 'yes' && !first ? 'primary big' : 'big', textContent: names[c] ?? usual[c], onclick: PRESS[c] })));
   }
   const said = { yes: 'You said yes to this one.', no: 'You said no to this one.', again: 'You wanted another one.', change: `You wanted something else${answer?.note ? `: ${answer.note}` : ''}.` };
   // The words above stand over the first of each kind, and all of them stay in one row as long as there is room.
@@ -76,6 +77,7 @@ export function sideBySide({ question = '', says, made, originals = [], result =
   return el('div', { class: `side-by-side${result ? '' : ' without'}` }, [
     el('div', { class: 'side-left' }, [
       ...(question ? [el('h2', { textContent: question })] : []),
+      first,
       ...saysOf(says).map((t) => el('p', { textContent: t })),
       ...(result ? theirs : []),
       ...(before ? [el('div', { class: 'side-before' }, [...(before.url ? [el('img', { src: before.url, alt: 'The one before' })] : []), el('p', { class: 'hint', textContent: before.note ? `Last time you wrote: "${before.note}"${before.url ? ' This is how it was then.' : result ? ' Nothing has changed since then.' : ''}` : before.url ? 'This is the one that you didn\'t like.' : 'You said no to this one before, and nothing has changed since then.' })])] : []),

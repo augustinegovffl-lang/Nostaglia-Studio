@@ -68,8 +68,9 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
     return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
+  const again = async () => { await act('/film', { better: true }, 'POST')(); body.scrollTop = 0; };
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }), changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }), again, changes: () => otherwise({ ask: () => api(`/api/autopilot/film?scene=${asks.scene}`), take: async (change) => { await act('/film', { scene: asks.scene, change }, 'POST')(); body.scrollTop = 0; } }) })],
     'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
@@ -155,7 +156,7 @@ export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, put: putNext, open: go, only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: (silent) => act('/film', { silent }, 'POST')(), voices, again, put: putNext, open: go, only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {

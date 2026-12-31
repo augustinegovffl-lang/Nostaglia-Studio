@@ -3,8 +3,10 @@
 // of a scene, the app's own drawing or the film of the video AI. What it shows comes from src/autopilot/directed.js, lines.js and along.js.
 import { el } from './dom.js';
 import { button, hint, long, many, planTakes, playSign, together, upper } from './pilot-parts.js';
+import { STAYS } from './older.js';
 import { labelOf, sideBySide } from './side-by-side.js';
 
+const AT_WORK = ['working', 'waiting', 'asking']; // a job that is being done, is in line, or waits for an answer
 const MARK = { found: '✗', fine: '✓', open: '○' };
 const SAYS = { kept: 'You said yes', look: 'Made. It waits for your yes', wrong: 'You wrote what is wrong with it', changed: 'Changed since it was made', new: 'Not made yet' };
 const NOW = { working: 'At work on it now', waiting: 'Waits for its turn', asking: 'Waits for you', failed: 'Did not work' };
@@ -42,7 +44,8 @@ export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.st
 // on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
 // film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are.   speak(): the voice that stands there says their words.
 // silent(yes): the film is made without them, or with them after all.   voices(what): opens the window with all voices, or with 'connect' only what connects their account.
-export function filmCard({ make, put, open, only, film: shoot, join, speak, silent, voices }) {
+// again(): has the scenes made once more in which the app draws something better by now, see older.js.
+export function filmCard({ make, put, open, only, film: shoot, join, speak, silent, voices, again }) {
   const others = (now) => el('div', { class: 'row' }, [
     hint(now === 'film' ? 'Only this film is worked on. Everything else rests, also in the night.' : 'It also makes other videos by itself.'),
     button(now === 'film' ? 'Let it make other videos too' : 'Work only on this film', () => only(now === 'film' ? 'all' : 'film'), { class: 'text' }),
@@ -51,7 +54,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, next, comes, whole, joins, ends, voice, films } = film;
+    const { title, why, scenes, better, next, comes, whole, joins, ends, voice, films } = film;
     const filmed = (s) => { const x = s.state === 'kept' && films?.scenes.find((y) => y.scene === s.scene); return x ? (x.why ? `Its film waits. ${x.why}` : FILMED[x.state]) : null; };
     const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? (s.longer ? 'Your words need more time in it, so it is made again' : SAYS[s.state]));
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
@@ -59,7 +62,7 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
     const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
     const [shoots, speaks] = [next?.does === 'film', next?.does === 'voice']; // these are always theirs to begin
-    const said = speaks || ['working', 'waiting', 'asking'].includes(voice?.job?.state) ? whoSays(voice) : null;
+    const said = speaks || AT_WORK.includes(voice?.job?.state) ? whoSays(voice) : null;
     const says = why ?? (said ? said[0] : whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : `, and the film is joined${voice?.out ? ', without your words' : ''}.`}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
       : `Every scene has your yes. In the movement test you chose version ${films.letter}, so the video AI can film the place and your own hands, with your files on it exactly as they are. Try one scene first. Then you see both versions side by side, and take the one you like better.`)
       : waits ? `You wanted something else in scene ${waits.n}. Open it, and change it there. The app shows you what it can change by itself.`
@@ -81,6 +84,8 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
           : why || waits || stuck ? el('div', { class: 'row' }, [button(waits && !why ? `Open scene ${waits.n}` : 'Open the film', () => open(film.project, why ? null : waits?.scene), { class: bright ? 'primary big' : '' })])
             : whole && !joins ? el('div', { class: 'row' }, [button('Watch your film', () => open(film.project), { class: bright ? 'primary big' : '' }), voice?.out ? button('Put my words into it', () => silent(false), { class: 'quiet' }) : null].filter(Boolean)) : null,
       shoots ? hint(takes(next.minutes)) : null,
+      // The question about a scene says it already, with the bright button. And whoever has pressed it sees above how far that is.
+      better && !scenes.some((s) => s.older && AT_WORK.includes(s.job?.state)) ? canBeBetter(better, { again }) : null,
       speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
       speaks && !voice.why && voice.lines.some((l) => l.how && voice.open.includes(l.n)) ? toldHow(voice) : null,
       next?.does === 'join' && !voice ? hint('Nobody says anything in it yet. If you want to, write your words into the scenes first, under "What you say".') : null,
@@ -95,13 +100,19 @@ export function filmCard({ make, put, open, only, film: shoot, join, speak, sile
   };
 }
 
+// What the app draws better now than when it made some of their scenes, and the button that has all of them made once more. better: { says, button }, see older.js.
+export const canBeBetter = (better, { again, bright }) => el('div', { class: 'can-be-better' }, [
+  el('p', { textContent: better.says }), el('div', { class: 'row' }, [button(better.button, () => again(), { class: bright ? 'primary big' : 'big' }), hint(STAYS)]),
+]);
+
 // The question about one scene. asks: { n, name, url, given, rows, then, byAi, compares, text }, see asksOf in src/autopilot/index.js. then: what comes after a
 // yes, { n } for the next scene, with look when it is made already and only waits for a yes, { n, name } for one that has to be put together first, { join } for the
 // whole film, or null.   goesOn: whether that happens by itself. Putting a scene together never does.   compare(): opens the AI Lab with this scene.   upTo: { url,
 // seconds } the film from its beginning to the end of this scene, because a scene alone doesn't say how it follows the one before it.
 // changes(): what the app can change in it by itself, one press each, see otherwise.js.
-export function askAboutScene(asks, { goesOn, answer, compare, changes }) {
-  const { n, name, url, upTo, given, rows, then, byAi, compares, text } = asks;
+// better: what the app draws better now than when it made this scene, see older.js. That comes before the yes. again(): has every such scene made once more.
+export function askAboutScene(asks, { goesOn, answer, compare, changes, again }) {
+  const { n, name, url, upTo, given, rows, then, byAi, compares, text, better } = asks;
   const next = then && (then.join ? 'join all scenes' : then.name ? `make the next one: ${then.name}` : `${then.look ? 'look at' : 'make'} scene ${then.n}`);
   const more = next && (!goesOn || !!then.name);
   const quiet = [
@@ -113,7 +124,7 @@ export function askAboutScene(asks, { goesOn, answer, compare, changes }) {
     question: `Is scene ${n} right? "${name}"`, says,
     made: byAi ? 'generated' : 'composited', originals: given, result: { url, kind: 'clip' }, checks: sceneChecks(rows),
     names: { yes: more ? `Keep it, and ${next}` : 'Keep it', no: 'No', change: 'Something is wrong' }, wish: 'What should be different in this scene?',
-    example: 'Something else? Write it down, for example: I turn my head too early', ready: changes,
+    example: 'Something else? Write it down, for example: I turn my head too early', ready: changes, first: better ? canBeBetter(better, { again, bright: true }) : null,
     onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
     more: quiet.length ? [el('div', { class: 'also' }, quiet)] : [],
   });

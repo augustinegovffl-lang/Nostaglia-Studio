@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { filmToSee, goesOnFrom, saidOf } from '../animate/along.js';
 import { planNow } from '../approval/does.js';
-import { secondsOf } from '../composite/film.js';
+import { olderIn, secondsOf } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
 import { stateOf } from '../review.js';
 import { isOf, looksThen, readAlike } from '../sight/alike.js';
@@ -120,16 +120,18 @@ const brokenIn = (project) => (checkDirection(project)?.rules ?? []).filter((r) 
 // How far every scene of the film is, for whoever makes them one after the other: [{ scene, n, name, state, file, checked, rows, note }]. state:
 //   new      not made yet                 changed   made, and changed since then
 //   look     made, and it waits for a yes          kept   somebody has said yes to exactly this clip          wrong   somebody has said what is wrong
-// checked: when it was looked at, or null. rows: what was measured then, and every rule that the scene breaks as it stands in the plan.
+// checked: when it was looked at, or null. rows: what was measured then, and every rule that the scene breaks as it stands in the plan. older: what of it the app draws better
+// now than when it was made, see olderIn() in src/composite/film.js.
 export function scenesNow(project) {
   const broken = brokenIn(project);
   return project.scenes.map((scene, i) => {
     const clip = currentClip(project, scene);
     const said = stateOf(project, scene).state;
+    const older = olderIn(project, scene, clip);
     const rows = [...broken.filter((r) => r.scene === scene.id).map(({ scene: _, ...r }) => r), ...rowsOf(i, clip, i ? currentClip(project, project.scenes[i - 1]) : null)];
     return {
       scene: scene.id, n: i + 1, name: scene.title || `Scene ${i + 1}`, state: !clip ? (project.media?.[scene.id]?.clips?.length ? 'changed' : 'new') : said === 'kept' ? 'kept' : said === 'wrong' ? 'wrong' : 'look',
-      file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planNow(project, scene).seconds : scene.durationSec,
+      file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planNow(project, scene).seconds : scene.durationSec, ...(older && { older }),
     };
   });
 }

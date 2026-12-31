@@ -1454,7 +1454,7 @@ function brightStart() {
 }
 const going = goingPart($('#going'), {
   api, shown: () => !project, there: (yes) => { filmStands = yes; brightStart(); },
-  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot() },
+  open: { film: openFilm, test: () => openMoves('.move-test'), pilot: () => openPilot(), better: safely(async () => { await api('/api/autopilot/film', { method: 'POST', body: { better: true } }); openPilot(); }) },
 });
 $('#idea').addEventListener('input', brightStart);
 for (const id of ['#move', '#pilot', '#meet']) $(id).addEventListener('close', () => { going().catch(() => {}); });
