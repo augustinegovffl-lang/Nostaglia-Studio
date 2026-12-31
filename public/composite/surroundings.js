@@ -783,6 +783,10 @@ export const AROUND_FRAGMENT = `
     vec2 had = s.ahead * lens.y / points * vec2(r / lens.w, 1.);
     vec2 has = vec2(length(vec2(dot(gx, u), dot(gy, u))), length(vec2(dot(gx, w), dot(gy, w))));
     float need = max(smoothstep(0., .1, s.bare), smoothstep(1.05, 1.9, max(had.x / has.x, had.y / has.y)));
+    // Blades stand up. Whoever looks ahead over a meadow sees them from the side, but in the piece they lie, and their thin lines across would look as if somebody
+    // had scratched the grass. So only a little of it is taken there, and no more in one direction than in the other.
+    float lying = kinds.y == 0. ? 0. : (1. - s.bare) * smoothstep(1.2, 1.7, length(vec3(g.x, 0., -g.y) - from) / max(.05, from.y)) * (kinds.y > 0. ? second : 1. - second);
+    need *= 1. - .6 * lying;
     // The ground was seen flat, so blades that stood upright lie on it. Seen from close by they would be streaks, several times as long as they were painted. So
     // only the colour of the ground stays there, and the blades come from the piece.
     float flat_ = (1. - s.bare) * streaks((had.x * has.y) / (had.y * has.x), vec3(g.x, 0., -g.y));
@@ -800,6 +804,7 @@ export const AROUND_FRAGMENT = `
     if (even > 0.) return c * exp(.5 * cloudy(g * 1.7) + .4 * cloudy(g.yx * 5.3 + 3.1) + .3 * cloudy(g * .45 + 7.7));
     if (need <= 0. || piece.z < .5) return c;
     had = max(had, has);
+    had = mix(had, has * min(had.x / has.x, had.y / has.y), lying * (1. - flat_));
     vec3 more = missing(g, vec4(gx, gy), vec4(u * had.x, w * had.y), 1. - s.bare, second);
     vec3 m = max(vec3(.04), 1. + need * more);
     // Where a bright blade of the picture crosses a bright one of the piece, one is laid over the other. Taken times each other they would glitter like glass.
