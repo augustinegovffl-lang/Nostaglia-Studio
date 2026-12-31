@@ -419,15 +419,14 @@ dialog.compare { width: min(1080px, 96vw); }
 @media (max-width: 640px) { .tested, .report { grid-template-columns: minmax(0, 1fr); } }
 
 /* The film that somebody works on, on top of the start page. */
-.going { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 1.25rem; padding: 0.8rem 1.1rem; border-color: var(--accent); }
+.going { display: flex; flex-wrap: wrap; align-items: center; gap: 1.1rem; margin-bottom: 1.25rem; padding: 0.8rem 1.1rem; border-color: var(--accent); }
 .going[hidden] { display: none; }
 .going img { flex: none; width: 132px; height: 96px; object-fit: cover; object-position: 50% 47%; border-radius: 6px; } /* its middle, where the vehicle stands */
-.going > div { flex: 1; min-width: 0; }
+.going > div { flex: 1 1 13rem; min-width: 0; } /* a long button goes below it and doesn't leave it a few letters a line */
 .going h2 { margin: 0; font-size: 1.1rem; }
 .going p { margin: 0.25rem 0 0; }
 .going button { flex: none; margin: 0; }
 .going .text { margin-top: 0.4rem; }
-@media (max-width: 640px) { .going { flex-wrap: wrap; } }
 
 /* The start page: moving examples to begin with. */
 .ideas { margin-top: 1.75rem; }
