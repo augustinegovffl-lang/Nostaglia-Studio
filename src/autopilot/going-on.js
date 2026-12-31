@@ -5,7 +5,7 @@ import { asksOf } from '../approval/index.js';
 import { stepsOf } from '../composite/steps.js';
 import { describeMotionTest } from '../motion-test.js';
 import { whatIsBetter } from '../../public/older.js';
-import { describeFilm, theFilm } from './directed.js';
+import { answeredElsewhere, describeFilm, theFilm } from './directed.js';
 
 const DAYS = 3; // how long a finished film stands there, for whoever hasn't seen it yet
 const called = (s) => `Scene ${s.n}, "${s.name}",`;
@@ -59,6 +59,7 @@ export function whereItStands({ film, asks = [], ready, opening, test, finished 
 // { project, title, picture, says, button, to, scene, busy } for the first page, or null when there is nothing to go on with. picture: its opening
 // picture, as soon as it was shown.
 export function goingOn() {
+  answeredElsewhere();
   const project = theFilm();
   const { opening, ready } = (project && stepsOf(project)) ?? {};
   if (!project || ready === undefined) return null;

@@ -77,6 +77,29 @@ test('nothing of somebody\'s own is filmed before they have seen it beside their
   assert.equal(comfy.log.length, 0, 'and no AI model has any part in it');
 });
 
+test('whoever changes a scene while its picture waits for their yes is not told that something waits, and after the next yes the Autopilot goes on', { skip: noBrowser }, async () => {
+  const { addJob, stopJob } = await import('../src/autopilot/engine.js');
+  const { answeredElsewhere } = await import('../src/autopilot/directed.js');
+  const { edit, one } = await import('../src/autopilot/db.js');
+  const id = await video([who.fern]);
+  const { asks: [ask], scenes: [scene] } = await film(id, { kind: 'clip', sceneId: getProject(id).scenes[0].id });
+  // As it is while the Autopilot makes a scene of a film and has come to this question.
+  const job = addJob({ kind: 'scene', title: 'Scene 1', project: id, wants: { scene: scene.id } });
+  edit('jobs', job, { state: 'asking', step: 'film', note: 'A picture waits for your yes, beside your originals.' });
+  const now = () => { answeredElsewhere(); const { state, note } = one('SELECT state, note FROM jobs WHERE id = ?', job); return [state, note]; };
+  assert.deepEqual(now(), ['asking', 'A picture waits for your yes, beside your originals.'], 'as long as the question is there');
+  await change(id, (c) => { c.things[0].tall = 0.7; });
+  assert.deepEqual(asksOf(getProject(id)), []);
+  assert.deepEqual(now(), ['paused', 'You changed it while it waited for your yes. When it goes on, it is drawn again first.']);
+  // On the page of the film they have it drawn once more, and say yes to that one.
+  const [other] = (await film(id, { kind: 'clip', sceneId: scene.id })).asks;
+  assert.notEqual(other.result.url, ask.result.url, 'another picture');
+  assert.equal(now()[0], 'paused');
+  assert.equal((await answer(id, other.id, { answer: 'yes' })).status, 200);
+  assert.ok(['waiting', 'working'].includes(now()[0]), 'and it goes on by itself');
+  stopJob(job);
+});
+
 test('after a no nothing is filmed, and what should be different is remembered until it is seen again', { skip: noBrowser }, async () => {
   const id = await video([who.elias]);
   let p = await film(id);

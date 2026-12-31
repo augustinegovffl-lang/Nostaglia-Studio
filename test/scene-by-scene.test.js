@@ -236,14 +236,34 @@ test('Switched on, it takes the next scene by itself and nothing else, and the w
   assert.deepEqual([film.whole, film.scenes.map((s) => s.state), film.next, film.why], [false, ['changed', 'kept', 'kept'], null, 'First it needs your yes to the opening picture.']);
 });
 
+const lookAgain = async (scene) => {
+  await ok('POST', `/api/projects/${id}/direction`, { scene });
+  const now = await until(async () => { const d = await ok('GET', `/api/projects/${id}/direction`); return !d.looking && d; }, 'it never ended');
+  return now.scenes.find((s) => s.scene === scene);
+};
 test('A certain scene is looked at once more on the page of the film', { skip: noBrowser || noPython }, async () => {
   const scene = getProject(id).scenes[1].id;
   const at = getProject(id).media[scene].clips.findLast((c) => c.beside).beside.at;
-  await ok('POST', `/api/projects/${id}/direction`, { scene });
-  const now = await until(async () => { const d = await ok('GET', `/api/projects/${id}/direction`); return !d.looking && d; }, 'it never ended');
-  const one = now.scenes.find((s) => s.scene === scene);
+  const one = await lookAgain(scene);
   assert.ok(one.checked > at && one.rows.some((r) => r.id === 'glance'), JSON.stringify(one));
   assert.equal((await call('POST', `/api/projects/${id}/direction`, { scene: 'nowhere' })).status, 404);
+});
+
+test('A program that breaks while it looks at a scene keeps no film from going on: the app says that it doesn\'t know', { skip: noBrowser || noPython }, async () => {
+  const scene = getProject(id).scenes[1].id;
+  const others = (rows) => rows.filter((r) => !['alike', 'glance'].includes(r.id));
+  const before = scenesNow(getProject(id))[1].rows;
+  const broken = path.join(dataDir(), 'broken.py');
+  fs.writeFileSync(broken, 'raise SystemExit("there is no such thing")\n');
+  process.env.NOSTALGIA_SIGHT_PROGRAM = broken;
+  try {
+    const { rows } = await lookAgain(scene);
+    const alike = rows.filter((r) => ['alike', 'glance'].includes(r.id));
+    assert.equal(alike.length, 1, JSON.stringify(rows));
+    assert.ok(alike[0].state === 'open' && /that didn't work \(.*no such thing.*\)\. Look at it yourself\.$/.test(alike[0].text), alike[0].text);
+    assert.deepEqual(others(rows), others(before), 'whatever needs another program is still known');
+  } finally { delete process.env.NOSTALGIA_SIGHT_PROGRAM; }
+  assert.ok((await lookAgain(scene)).rows.some((r) => r.id === 'glance'), 'and it is known again as soon as it works');
 });
 
 test('After a yes the next scene is put together with the words that were written for it, made and shown, and nobody has said yes to that one', { skip: noBrowser || noPython }, async () => {
