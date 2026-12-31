@@ -1,5 +1,6 @@
-// The wind in a painted place: that it knows grass from earth, that a scene begins exactly as it was painted, that roads, hills and whoever stands there keep
-// still, and that every moment looks the same whenever it is drawn. The meadow is one that this test draws itself.
+// The wind in a painted place: that it knows grass from earth, that a scene begins exactly as it was painted, that the ground stands still and only the light tips
+// of the grass move, that roads, hills and whoever stands there keep still, and that every moment looks the same whenever it is drawn. The meadow is one that this
+// test draws itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,10 +28,11 @@ const FIRST = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
 // A red evening: a meadow with tufts, and a road of red earth across it, which begins six metres ahead and is two metres wide.
 const onRoad = (g) => g.far > 6 && g.far < 8;
 const edge = (g) => Math.min(Math.abs(g.far - 6), Math.abs(g.far - 8));
+// How light a tuft is at a spot of it: up to 1.62 at its tips, and down to 0.38 in the dark between them.
+const tuft = (g) => { const far = Math.max(1, g.far / 3); return 1 + 0.62 * Math.sin((g.side * 26) / far + 2 * Math.sin((g.far * 5) / far)) * Math.sin((g.far * 17) / far + 1); };
 const meadow = (g) => {
   if (onRoad(g)) { const v = 1 + 0.12 * Math.sin(g.side * 9) * Math.sin(g.far * 11); return [104 * v, 46 * v, 34 * v]; }
-  const far = Math.max(1, g.far / 3);
-  const v = 1 + 0.62 * Math.sin((g.side * 26) / far + 2 * Math.sin((g.far * 5) / far)) * Math.sin((g.far * 17) / far + 1);
+  const v = tuft(g);
   return [46 * v, 50 * v, 24 * v];
 };
 const seen = (view, eyes) => (x, y) => { const g = toGroundFrom(view, { ...FIRST, ...eyes }, x, y, 9 / 16); return g && g.far !== undefined && Math.hypot(g.side, g.far) < 79 ? meadow(g) : [205 - 90 * (0.44 - y), 84 - 60 * (0.44 - y), 44 + 40 * (0.44 - y)]; };
@@ -85,7 +87,7 @@ const bring = async (file, name, type) => {
   return (await call('PUT', `/api/library/trays/${id}`, { type })).added[0];
 };
 
-test('the meadow moves, the first moment and the road stay, and every moment is always the same', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+test('the ground stands still and only the tips of the grass move, the first moment and the road stay, and every moment is always the same', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
   const background = await bring(picture(path.join(dir, 'meadow.png'), 720, 1280, seen(VIEW, {})), 'meadow.png', 'place');
   const post = await bring(picture(path.join(dir, 'post.png'), 200, 600, (x, y) => (Math.abs(x - 0.5) < 0.42 && y > 0.03 && y < 0.97 ? [150, 150, 158 + 40 * y, 255] : [0, 0, 0, 0]), true), 'Plain post.png', 'prop');
   const made = await call('POST', '/api/composites', { title: 'A meadow', uses: [post], background, seconds: 9 });
@@ -125,7 +127,19 @@ test('the meadow moves, the first moment and the road stay, and every moment is 
   assert.equal(differs(await draw(0, 3), still, (g) => !g || clear(g)), 0, 'without wind nothing moves');
   same(await draw(1, 0), await draw(0, 0), 'the first moment is as it was painted');
   const blows = await draw(1, 2);
-  assert.ok(differs(blows, still, grass) > 1, `the grass hardly moves: ${differs(blows, still, grass)}`);
+  const near = (g) => grass(g) && g.far < 4.5;
+  const [tips, deep] = [differs(blows, still, (g) => near(g) && tuft(g) > 1.2), differs(blows, still, (g) => near(g) && tuft(g) < 0.75)];
+  assert.ok(tips > 0.35, `the tips hardly move: ${tips}`);
+  assert.ok(deep < 0.3 * tips, `the ground between them moves with them: ${deep}, and the tips ${tips}`);
+  // No piece of the meadow goes anywhere: from side to side, each of them fits best where it was painted. The first wind in here pushed it a few centimetres, like an earthquake.
+  for (const t of [2, 2.4, 2.8, 3.2]) {
+    const now = t === 2 ? blows : await draw(1, t);
+    for (let y = Math.round(0.72 * h); y + 60 <= h; y += 50) for (let x = 20; x + 90 <= w - 10; x += 80) {
+      const off = (by) => { let sum = 0; for (let j = y; j < y + 60; j += 1) for (let i = x; i < x + 90; i += 1) sum += Math.abs(now[(j * w + i + by) * 3 + 1] - still[(j * w + i) * 3 + 1]); return sum; };
+      const best = [-3, -2, -1, 0, 1, 2, 3].map((by) => [off(by), by]).sort((a, b) => a[0] - b[0])[0][1];
+      assert.equal(best, 0, `at ${t} s the ground at ${x}, ${y} is ${best} points beside itself`);
+    }
+  }
   assert.ok(differs(blows, still, road) < 0.15, `the road moves: ${differs(blows, still, road)}`);
   assert.ok(differs(blows, still, (g, x, y) => y > 0.36 && y < 0.42) < 0.3, 'the sky right above the hills moves');
   const post2 = (g, x, y) => { const f = 1 / (2 * Math.tan((35 * Math.PI) / 180)); const [across, down] = [0.5 + (-0.55 / 3.2) * f * (16 / 9), 0.44 + (1.62 / 3.2) * f]; return Math.abs(x - across) < 0.05 && y < down - 0.05 && y > down - 0.19; };
@@ -138,7 +152,7 @@ test('the meadow moves, the first moment and the road stay, and every moment is 
   // Where the place was painted once more, it blows there as well, and its road stands still, too.
   const nearer = [{ ...spot, file: 'nearer-one.png', of: viewKey(cleanScene(calm)) }];
   const there = [await draw(0, 8, { nearer }), await draw(1, 8, { nearer })];
-  assert.ok(differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot) > 1, `the grass hardly moves from close by: ${differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot)}`);
+  assert.ok(differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot) > 0.09, `the grass hardly moves from close by: ${differs(...there, (g) => grass(g) && Math.hypot(g.side - 1.2, g.far - 3.4) < 3, spot)}`);
   assert.ok(differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot) < 0.3, `the road moves from close by: ${differs(...there, (g) => g && onRoad(g) && edge(g) > 0.5 && Math.abs(g.side - 1.2) < 1.5, spot)}`);
 });
 
@@ -162,6 +176,6 @@ test('the wind blows on from one scene to the next, and only a film begins as it
   const [ends, begins] = [await draw(first, 4, 0.8), await draw(next, 0, 0.8)];
   const [still, stillThen] = [await draw(first, 4, undefined), await draw(next, 0, undefined)];
   const [moved, jumps, usual] = [differs(begins, stillThen), differs(ends, begins), differs(still, stillThen)];
-  assert.ok(moved > 0.8, `the second scene begins as if there had been no wind: ${moved}`);
+  assert.ok(moved > 0.08, `the second scene begins as if there had been no wind: ${moved}`);
   assert.ok(jumps < usual + 0.2 * moved, `the grass jumps where one scene goes over into the next: ${jumps}, and ${usual} without any wind`);
 });

@@ -12,7 +12,7 @@ const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 const { createServer } = await import('../server.js');
-const { stillAt } = await import('../src/composite/film.js');
+const { createComposite, stillAt } = await import('../src/composite/film.js');
 const { getProject } = await import('../src/storage.js');
 const { groundAt, hueOf, squareFor, squareOf } = await import('../public/composite/above.js');
 const { linear } = await import('../public/composite/light.js');
@@ -145,6 +145,14 @@ function streaks({ data, width, height }, x0, y0, x1, y1) {
   }
   return Math.hypot(a, b) / (all + 1e-9);
 }
+// How much of it are thin dark lines: darker than what is two points above and below (across), or two points to the left and right (upright).
+function scratches({ data, width, height }, across, x0, y0, x1, y1) {
+  let [thin, all] = [0, 0];
+  const v = (x, y) => Math.log(4 + data[(y * width + x) * 4] + data[(y * width + x) * 4 + 1]);
+  const [dx, dy] = across ? [0, 2] : [2, 0];
+  for (let y = Math.round(y0 * height) + 2; y < y1 * height - 2; y += 1) for (let x = Math.round(x0 * width) + 2; x < x1 * width - 2; x += 1) { all += 1; thin += Math.min(v(x - dx, y - dy), v(x + dx, y + dy)) - v(x, y) > 0.25; }
+  return thin / all;
+}
 const mean = ({ data, width, height }, x0, y0, x1, y1) => { const sum = [0, 0, 0]; for (let y = Math.round(y0 * height); y < y1 * height; y += 1) for (let x = Math.round(x0 * width); x < x1 * width; x += 1) for (let k = 0; k < 3; k += 1) sum[k] += linear(data[(y * width + x) * 4 + k] / 255); return sum; };
 
 test('somebody who has walked on and looks down sees grass from above instead of streaks, and the path stays a path', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
@@ -198,5 +206,25 @@ test('somebody who has walked on and looks down sees grass from above instead of
     assert.ok(had > 0.45 && has < 0.3, `streaks of the further painting: ${had.toFixed(2)} alone, ${has.toFixed(2)} with one from above`);
     near(hueOf(mean(both, ...part)), hueOf([0.016, 0.014]), 0.25, 'grass in the further painting');
     const lighter = mean(both, ...part)[0] / mean(alone, ...part)[0]; assert.ok(lighter > 0.7 && lighter < 1.4, `${lighter.toFixed(2)} times as light`);
+  } finally { server.close(); server.closeAllConnections?.(); }
+});
+
+// Somebody who has got out of the car looks ahead over the meadow, and the soft grass at their left was full of thin dark lines across. Blades are seen from the side
+// there, but in the piece from above they lie.
+test('somebody who looks ahead over the meadow of the evening hill sees blades and no scratches', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  try {
+    const { id } = await createComposite({ title: 'A meadow ahead', background: { place: 'evening-hill' }, uses: [] });
+    const project = getProject(id);
+    const scene = project.scenes[0];
+    const there = { x: 0.11, y: 0.01, z: 1.03, yaw: -3.3, pitch: 7.2, roll: 0 };
+    scene.composite = cleanScene({ ...scene.composite, seconds: 4, background: { ...scene.composite.background, wind: 0 }, camera: { kind: 'own', keys: [{ t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }, { t: 1.5, ...there }, { t: 4, ...there }] } });
+    const file = path.join(dir, 'ahead.png');
+    await stillAt(project, 3, file, { width: 1080, height: 1920, sceneId: scene.id, only: 'place' });
+    const p = { data: spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1e9 }).stdout, width: 1080, height: 1920 };
+    const [across, up] = [true, false].map((x) => scratches(p, x, 0, 0.77, 0.28, 0.99));
+    assert.ok(across < 0.032 && across < 0.45 * up, `thin dark lines across ${across.toFixed(3)}, upright ${up.toFixed(3)}`); // 0.057 and 0.089 with scratches, 0.019 and 0.063 without
+    assert.ok(up > 0.04, `and its blades are still there: ${up.toFixed(3)}`);
   } finally { server.close(); server.closeAllConnections?.(); }
 });

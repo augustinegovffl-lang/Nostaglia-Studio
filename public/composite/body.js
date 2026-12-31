@@ -14,7 +14,8 @@ import { jacket } from './jacket.js';
 import { loadLooks, realHand } from './real-hand.js';
 import { shoe } from './shoe.js';
 import { filmTime } from './moves.js';
-import { besideLeg, easedAt, gripAt, shownAt, swingsAt, tiltAt } from './you.js';
+import { besideLegs } from './legs.js';
+import { besideAt, besideLeg, easedAt, facesAt, gripAt, shownAt, swingsAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
 const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
@@ -33,6 +34,8 @@ const FINGERS = [...['index', 'middle', 'ring', 'pinky'].flatMap((f, i) => {
 const TAKES = { there: 0.98, up: 62, turns: [0.6, 0.36], above: 0.17, down: [0.61, 0.38], bends: [0.62, 0.25], half: 0.7, shuts: [0.78, 0.1] };
 const RAD = Math.PI / 180;
 const EASY = 46; // degrees that a wrist bends at most while it holds up something heavy
+// How long before and after a leg passes the arm makes room for it, in seconds, and how many moments of a second are looked at for that.
+const [SOON, STEPS] = [0.3, 30];
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const PICTURES = '/composite/you/';
@@ -97,7 +100,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     was.dispose();
   }
   const how = looks ? { warm: [0.5, 1.45], cool: [0.25, 0.65] } : {}; // beside hands as in a photograph the clothes look as in one, too
-  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve', how), leg: closeLight([leg], 'trousers', how), shoe: closeLight(Object.values(parts), 'shoe', how), trunk: closeLight([front], 'jacket', how) });
+  Object.assign(light, { sleeve: closeLight([sleeve], 'sleeve', { ...how, inside: 0.2 }), leg: closeLight([leg], 'trousers', how), shoe: closeLight(Object.values(parts), 'shoe', how), trunk: closeLight([front], 'jacket', how) });
   const grass = inTheGrass(Object.values(parts), { size: viewer.size });
   // Everything that takes light away from something close to it, as round bars.
   const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
@@ -162,8 +165,34 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     touch: { back: [0.2, 0.86, -0.3], along: [-0.08, 0.34, 0.94], pose: 'open' },
   };
 
+  // The legs as the body sees them: x to its right, z behind it.
+  const seenFrom = (w, legs) => Object.fromEntries(Object.entries(legs).map(([side, leg]) => [side, Object.fromEntries(['top', 'joint', 'end'].map((k) => {
+    const [x, z] = [leg[k].x - w.x, leg[k].z - w.z];
+    return [k, { x: x * Math.cos(w.turn) + z * Math.sin(w.turn), y: leg[k].y, z: z * Math.cos(w.turn) - x * Math.sin(w.turn) }];
+  }))]));
+  // How far something in the hand has to go to the side, so that the legs are beside it, or with ahead away from the body, so that they are behind it.
+  function roomFor(h, { t, walk: w }, [x, y, z], legs, ahead = false) {
+    const at = seenFrom(w, { it: { top: { x, y, z }, joint: { x, y, z }, end: { x, y, z } } }).it.top;
+    return besideLegs(legs, { at, facing: facesAt(h, t, w.turn) + w.turn / RAD + (h.across ? 90 : 0), half: [h.long, h.wide], from: y - h.grip.above, to: y - h.grip.above + h.tall, size: viewer.size, turn: ahead ? -Math.PI / 2 : 0, out: ahead || h.hand === 'right' ? 1 : -1 });
+  }
+  // The legs shortly before and after a moment, and how much each of these counts. others: { at, from, to }: any other moment of the same scene, and when it begins
+  // and ends. There only the moment itself counts, because the next scene goes on from it.
+  const strides = new WeakMap();
+  function soon(you, t, others) {
+    if (!others) return [];
+    const all = strides.get(you) ?? strides.set(you, new Map()).get(you);
+    const wide = Math.min(SOON, t - others.from, others.to - t);
+    const found = [];
+    for (let k = Math.ceil((t - wide) * STEPS); k <= (t + wide) * STEPS; k += 1) {
+      if (!all.has(k)) { const s = others.at(k / STEPS); all.set(k, seenFrom(s.walk, viewer.legsIn({ ...s, ground: () => 0 }))); }
+      found.push([all.get(k), 1 - ease(Math.abs(k / STEPS - t) / wide)]);
+    }
+    return found;
+  }
+
   // state: from youOf(plan).body(t). you: plan.you. where the hands have what they hold is worked out here, because only the body knows it exactly.
-  function set(state, you) {
+  // others: other moments of the same scene, see soon.
+  function set(state, you, others) {
     const { t, walk: w } = state;
     const base = { ...state, t: filmTime(you, t), ground: () => 0 };
     const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
@@ -173,6 +202,24 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), aside: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.aside])), shows: { right: swings, left: swings, ...Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) } };
     // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
     viewer.set({ ...more, hands: {} });
+    // What is wide goes around the legs, and the arm from which it hangs goes along.
+    const wide = holding.filter((h) => h.wide && pull[h.hand]);
+    const legs = wide.length ? seenFrom(w, viewer.legsIn(more)) : null;
+    const outOf = (h) => (h.hand === 'right' ? 1 : -1);
+    const around = (h, p) => {
+      const { beside, before } = h.wide ? besideAt(h, t) : { beside: 0, before: 0 };
+      const aside = beside && beside * roomFor(h, state, p, legs) * outOf(h);
+      const at = [p[0] + Math.cos(w.turn) * aside, p[1], p[2] + Math.sin(w.turn) * aside];
+      const away = before && before * roomFor(h, state, at, legs, true);
+      return [at[0] + Math.sin(w.turn) * away, at[1], at[2] - Math.cos(w.turn) * away];
+    };
+    for (const h of wide) {
+      const fist = viewer.fist(h.hand).toArray();
+      // The arm makes room a little before a leg comes, and comes back a little after it.
+      const room = Math.max(roomFor(h, state, fist, legs), ...soon(you, t, others).map(([other, much]) => much && much * roomFor(h, state, fist, other)));
+      more.aside[h.hand] += pull[h.hand].much * room;
+    }
+    if (wide.length) viewer.set({ ...more, hands: {} });
     // Who sits in the car or gets out of it has the hands on something all the time, see seat.js.
     const jobs = Object.fromEntries(Object.entries(state.hands ?? {}).filter(([, h]) => h.much > 0).map(([side, h]) => [side, { ...h, pose: posed(h.pose) }]));
     const held = new Map();
@@ -188,7 +235,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
         const at = [x, y + TAKES.above * you.size * (1 - came(TAKES.down)), z];
         jobs[h.hand] = { at, ...stretched(fromAbove(h.hand, w), TAKES.up * (1 - came(TAKES.turns))), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, shut), close: ease(u * 1.6) };
       } else if (t < (h.to ?? Infinity)) {
-        const p = gripAt(you, h, t, w, free.toArray());
+        const p = around(h, gripAt(you, h, t, w, free.toArray()));
         held.set(h.thing, { hold: h, at: V(...p), hand: h.hand, hangs });
         if (hangs) continue;
         // From the ground into the hanging hand, or from there out to somebody.
@@ -240,7 +287,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   }
 
   return {
-    object, viewer, set, tall, real, near,
+    object, viewer, set, tall, skin: kind, real, near,
     // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
     light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
     // The grass around the shoes, see in-the-grass.js.

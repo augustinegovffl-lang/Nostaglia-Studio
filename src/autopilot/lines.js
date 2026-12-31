@@ -18,13 +18,15 @@ const inTens = (n) => Math.ceil(n / 10) * 10;
 const wordsIn = (project) => project.scenes.filter(hasWords).map((s) => `${s.id} ${s.narration.trim()}`).join('\n');
 // Whether they want the film without the words that stand in it now. With other words, or once they choose a voice, that is over.
 const isLeftOut = (project) => !project.options.voice && !!project.unsaid && project.unsaid === wordsIn(project);
+// Whose voice it is: the one that says them now, the one that did before they left their words out, or the one that is meant for this kind of film.
+const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceFor(kindOf(project));
 
 // Everything that is said in the film, for the page, or null when there are no words in it.
 //   lines    [{ scene, n, text, how, url, own, again }], in the order of the scenes. how: how it should sound, as somebody wrote it, or as the story asks for as
 //            long as nobody has said it. url: the voice, or null as
 //            long as nobody has said it. own: it is a recording of theirs. again: how many credits it takes to say this one once more, without what somebody writes
 //            about how it should sound
-//   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words
+//   open     the numbers of the scenes in which nobody has said them yet. None when they want the film without its words, and then out is true
 //   by       whose voice says them. plan: whether it comes from their ElevenLabs plan. credits: about how many that takes. left: how many there are, if that is known
 //   why      why this voice can't speak right now, or null. offline: whether that is because of "Only on this Mac". other: that it isn't the one that was meant for
 //            this film, because their account doesn't have that one
@@ -32,18 +34,21 @@ export function linesOf(project) {
   const spoken = project.scenes.filter(hasWords);
   if (!spoken.length) return null;
   const { options, spare } = project;
-  const voice = options.voice || voiceFor(kindOf(project));
+  const voice = voiceOf(project);
   const [plan, status] = [isEleven(voice), elevenStatus()];
-  const isOpen = (s) => !ownOf(project, s) && (!currentSpeech(project, s) || (plan && !!spare)); // spare: a free voice has only stepped in
-  const open = isLeftOut(project) ? [] : spoken.filter(isOpen);
+  // As it is once they press the button that names this voice: what it has said before counts again then, and takes no credits a second time.
+  const then = { ...project, options: { ...options, voice } };
+  const isOpen = (s) => !ownOf(project, s) && (!currentSpeech(then, s) || (plan && !!spare)); // spare: a free voice has only stepped in
+  const out = isLeftOut(project);
+  const open = out ? [] : spoken.filter(isOpen);
   const numberOf = (s) => project.scenes.indexOf(s) + 1;
   const noted = (s) => (plan && open.includes(s) ? { ...s, say: noteFor(project, s) } : s); // what the voice is going to be told
   return {
     lines: spoken.map((s) => {
-      const [own, said] = [ownOf(project, s), currentSpeech(project, s)];
+      const [own, said] = [ownOf(project, s), currentSpeech(then, s)];
       return { scene: s.id, n: numberOf(s), text: spokenOnly(s.narration), how: sayOf(noted(s)), url: said ?? own ? `/files/${project.id}/media/${(said ?? own).file}` : null, own: !!own, again: plan ? lettersOf([{ ...s, say: '' }]) : 0 };
     }),
-    open: open.map(numberOf), by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
+    open: open.map(numberOf), out, by: plan && !status.ready && !options.voice ? FITS : nameOf(voice), plan,
     credits: plan ? inTens(lettersOf(spoken.filter((s) => !ownOf(project, s)).map(noted), open.map(noted))) : 0, left: plan ? status.credits?.left ?? null : null,
     why: plan && !canPerform() ? whyNot(status) : null, offline: status.onlyHere, other: plan && status.ready && !options.voice && !seanHere() && !isChosen(kindOf(project)),
   };
@@ -54,19 +59,26 @@ export function linesOf(project) {
 const HOW = 80; // letters, as in a scene, see storyboard.js
 export function chooseVoice(project, { again = [], how = '' } = {}) {
   const wish = how.replace(/[[\]\s]+/g, ' ').trim().slice(0, HOW);
-  project.options.voice ||= voiceFor(kindOf(project));
-  delete project.spare;
-  delete project.unsaid;
+  project.options.voice = voiceOf(project);
+  for (const it of ['spare', 'unsaid', 'unsaidBy']) delete project[it];
   for (const s of project.scenes.filter((x) => again.includes(x.id) && !ownOf(project, x))) {
     s.edit = { ...s.edit, take: (s.edit?.take ?? 0) + 1 };
     if (wish) s.say = wish; else delete s.say;
   }
   return store.saveProject(project);
 }
-// The film is made without its words. What they have recorded themselves is still heard.
+// The film is made without its words. What they have recorded themselves is still heard, and what a voice has said stays where it is.
 export function saysNothing(project) {
+  if (project.options.voice) project.unsaidBy = project.options.voice;
   project.options.voice = '';
   delete project.spare;
   project.unsaid = wordsIn(project);
+  return store.saveProject(project);
+}
+// They want their words in it after all. Nobody says anything because of that. What was said before is heard again, and for all the rest the page names the voice, and
+// about how many credits it takes.
+export function saysAgain(project) {
+  if (project.unsaidBy) project.options.voice = project.unsaidBy;
+  for (const it of ['unsaid', 'unsaidBy']) delete project[it];
   return store.saveProject(project);
 }

@@ -112,7 +112,7 @@ test('the yes belongs to the picture: what moves, what is heard and what is said
   await same((c) => { c.things[0].sway = { much: 2, every: 3 }; }, 'that he sways');
   await same((c) => { c.camera = { kind: 'walk', much: 1, go: 1 }; }, 'how the viewer goes');
   await same((c) => { c.sound = { place: 'rain' }; }, 'what is heard');
-  await same((c, s) => { s.narration = 'It has been a while.'; }, 'what is said');
+  await same((c, s) => { s.narration = 'It is getting dark now.'; }, 'what is said');
   const was = structuredClone(getProject(id));
   const other = async (edit, what) => { const p = await change(id, edit); assert.ok(!hasYes(p, p.scenes[0]), what); saveProject(structuredClone(was)); };
   await other((c) => { c.things[0].tall = 1.9; }, 'how tall he is');

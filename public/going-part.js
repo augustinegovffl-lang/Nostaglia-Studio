@@ -5,7 +5,7 @@ import { button } from './pilot-parts.js';
 
 const SOON = 6000; // it is asked for again that often, as long as the first page is shown
 
-// box: where it is shown. api(url). shown(): whether the first page is there. open: { film(project, scene), test(), pilot() }. there(yes): told whenever the strip
+// box: where it is shown. api(url). shown(): whether the first page is there. open: { film(project, scene), test(), pilot(), better() }. there(yes): told whenever the strip
 // comes or goes.   Gives look(): asks what is new right now.
 export function goingPart(box, { api, shown, open, there }) {
   let [now, at, asking] = ['null', 0, false];
@@ -15,7 +15,8 @@ export function goingPart(box, { api, shown, open, there }) {
     const { project, title, picture, says, scene, to, busy } = film;
     return box.replaceChildren(...[
       picture ? el('img', { src: picture, alt: '' }) : null,
-      el('div', {}, [el('h2', { textContent: `Your film: "${title}"` }), el('p', { textContent: says, role: 'status' })]),
+      // Where the next step leads somewhere else, there is a quiet way into the film too. Somebody may want to write their lines first.
+      el('div', {}, [el('h2', { textContent: `Your film: "${title}"` }), el('p', { textContent: says, role: 'status' }), ...(to === 'film' ? [] : [button('Open the film', () => open.film(project), { class: 'text' })])]),
       button(film.button, () => (to === 'film' ? open.film(project, scene) : open[to]()), { class: busy ? 'big' : 'big primary' }),
     ].filter(Boolean));
   }

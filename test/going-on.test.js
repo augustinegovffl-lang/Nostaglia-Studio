@@ -1,6 +1,7 @@
 // The strip at the top of the first page, see src/autopilot/going-on.js and public/going-part.js: whoever opens the app finds the film that they work on there, one
 // sentence about where it stands, and one button that leads to the next step. Everybody in here is drawn by the tests themselves.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { sayYes } from './helpers.js';
@@ -98,9 +99,27 @@ test('Whoever opens the app finds their film there, and its button is the only b
   // With a yes to that one the scenes begin, and the button opens the one that is next.
   choice({ id: 'd', way: 'manual' });
   await comes('Next is scene 1, "The opening".');
+  // Beside another app the window is only half as wide as the screen. Their film is in sight there too, and the list of all their videos behind one button.
+  await page.size(746, 800);
+  const list = await page.run(async () => {
+    const [videos, more] = ['#project-list', '#list-open'].map((x) => document.querySelector(x));
+    const button = document.querySelector('#going button').getBoundingClientRect();
+    const all = [button.top > 0 && button.bottom < 400, videos.checkVisibility()];
+    for (let i = 0; i < 2; i += 1) { more.click(); all.push([videos.checkVisibility(), more.getAttribute('aria-expanded')]); }
+    more.click();
+    return [...all, document.documentElement.scrollWidth <= innerWidth];
+  });
+  assert.deepEqual(list, [true, false, [true, 'true'], [false, 'false'], true]);
   await page.run(async () => { await press('Go on with it', { inside: '#going' }); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.deepEqual([(await seen()).strip, (await seen()).bright], [null, ['Make this scene']], 'and there is only one bright button again');
   assert.equal(await page.run(() => document.querySelector('#title').value), 'A can for Betsy');
+  const beside = await page.run(async () => {
+    await until(() => !document.body.innerText.includes('Opening the scene'));
+    const at = ['.composer-screen', '.composer-lines', '.composer-makes .primary'].map((x) => document.querySelector(x).getBoundingClientRect());
+    return [document.querySelector('#project-list').checkVisibility(), at.map((r) => r.top >= 0 && r.bottom <= innerHeight), at[0].right < at[1].left, document.documentElement.scrollWidth <= innerWidth];
+  });
+  assert.deepEqual(beside, [false, [true, true, true], true, true], 'the list is closed again, and the picture, the words and the next step stand beside each other');
+  await page.size(1280, 1260);
   assert.equal(await page.run(async () => { await until(() => !document.body.innerText.includes('Opening the scene')); const { top, bottom } = document.querySelector('.composer-makes .primary').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), true, 'which can be seen without scrolling');
   // Whoever presses it reads in its place that something is happening, because how far it is stands on top of the page.
   const inPlace = () => page.run(() => document.querySelector('.composer-makes').innerText.replace(/\s+/g, ' '));
@@ -115,4 +134,195 @@ test('Whoever opens the app finds their film there, and its button is the only b
   saveProject(film);
   assert.equal(goingOn(), null);
   assert.deepEqual(await page.run(() => wrong), []);
+});
+
+test('Whoever is asked whether a scene is right sees all of its film, with a sign that plays it', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    // One made scene waits for an answer.
+    const real = globalThis.fetch;
+    const asks = { step: 'scene-ok', scene: 's1', n: 1, name: 'The opening', url: '/files/none/media/none.mp4', upTo: { url: '/files/none/media/up-to-here.mp4', seconds: 9.6 }, given: [], rows: [], then: { n: 2, name: 'Getting out' }, text: 'Scene 1 is made. Only you can say whether it is right.' };
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const now = await answer.json();
+      const job = { id: 'j1', kind: 'scene', state: 'asking', title: 'Scene 1 of a film', steps: [], asks };
+      return new Response(JSON.stringify({ ...now, jobs: [job], needs: [{ what: 'answer', job: 'j1', title: job.title, text: asks.text }] }), { headers: { 'content-type': 'application/json' } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px'; // as high as it is in a window of 673 points
+    document.querySelector('#pilot-open').click();
+    const film = await until(() => document.querySelector('#pilot .side-result > video'));
+    const sign = document.querySelector('#pilot .play-sign');
+    const [f, s, body] = [film, sign, document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+    let played = 0;
+    film.play = () => { played += 1; film.dispatchEvent(new Event('play')); return Promise.resolve(); };
+    const signs = [!sign.hidden];
+    sign.click();
+    signs.push(!sign.hidden);
+    film.dispatchEvent(new Event('ended'));
+    signs.push(!sign.hidden);
+    // The same place shows the film up to here, from its beginning, and that scene alone again.
+    const ways = [...document.querySelectorAll('#pilot .film-ways button')];
+    const now = () => [film.getAttribute('src').split('/').at(-1), ...ways.map((w) => w.getAttribute('aria-pressed') === 'true')];
+    const shows = [now()];
+    for (const w of [ways[1], ways[0]]) { w.click(); shows.push(now()); }
+    const middle = (r) => [r.x + r.width / 2, r.y + r.height / 2].map(Math.round);
+    return { all: f.top >= body.top && f.bottom <= body.bottom, height: Math.round(f.height), shape: Math.round((f.width / f.height) * 100) / 100, middles: [middle(f), middle(s)], played, signs, ways: ways.map((w) => w.textContent), shows, bright: [...document.querySelectorAll('#pilot button.primary')].filter((b) => b.checkVisibility()).map((b) => b.textContent) };
+  });
+  assert.equal(seen.all, true, 'nothing of it lies below the edge of the window');
+  assert.ok(seen.height > 330, `it is as large as there is room for, ${seen.height} points`);
+  assert.equal(seen.shape, 0.56);
+  assert.deepEqual(seen.middles[0], seen.middles[1], 'the sign stands in its middle');
+  assert.deepEqual([seen.played, seen.signs], [3, [true, false, true]], 'gone while it plays, and there again when it is over');
+  assert.deepEqual([seen.ways, seen.shows], [['Only this scene', 'Your film up to here, 10 seconds'], [['none.mp4', true, false], ['up-to-here.mp4', false, true], ['none.mp4', true, false]]]);
+  assert.deepEqual(seen.bright, ['Keep it, and make the next one: Getting out']);
+  // In a window that stands beside another app it is smaller, but still beside the question.
+  await page.size(746, 800);
+  const beside = await page.run(() => {
+    document.querySelector('#pilot').style.height = '';
+    const [film, says, keep, body] = ['.side-result > video', '.side-left > h2', '.side-left .primary', '.pilot-body'].map((x) => document.querySelector(`#pilot ${x}`).getBoundingClientRect());
+    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200];
+  });
+  assert.deepEqual(beside, [true, [true, true, true], 0.56, true]);
+  await page.size(1280, 1260);
+  await page.run(() => { document.querySelector('#pilot').style.height = '632px'; });
+  // Something is wrong with it: there is what the app can change by itself, and one press sends that. The box is for everything else.
+  const wrong = await page.run(async () => {
+    const [answers, sent] = [globalThis.fetch, []];
+    globalThis.fetch = async (url, more = {}) => {
+      if (!/\/api\/autopilot\/film/.test(url)) return answers(url, more);
+      sent.push(more.method === 'POST' ? JSON.parse(more.body) : url.split('?')[1]);
+      if (more.method === 'POST') return answers('/api/autopilot');
+      return new Response(JSON.stringify({ changes: [['steps-1', 'I walk slower'], ['steps-2', 'I walk faster'], ['pause-1', 'I look longer at the beginning, for 3 seconds']].map(([id, says]) => ({ id, says, seconds: 5 })) }), { headers: { 'content-type': 'application/json' } });
+    };
+    await press('Something is wrong', { inside: '#pilot' });
+    const box = document.querySelector('#pilot .wish');
+    const chips = await until(() => { const all = [...box.querySelectorAll('.chip')]; return all.length && all; }, 'What the app can change');
+    const [r, body] = [box.getBoundingClientRect(), document.querySelector('#pilot .pilot-body').getBoundingClientRect()];
+    const looks = { says: box.querySelector('p').textContent, chips: chips.map((c) => c.textContent), example: box.querySelector('textarea').placeholder, inSight: r.top >= body.top && r.bottom <= body.bottom + 1 };
+    chips[1].click();
+    await until(() => sent.length > 1, 'What was pressed');
+    return { ...looks, sent };
+  });
+  assert.deepEqual([wrong.says, wrong.example], ['What should be different in this scene?', 'Something else? Write it down, for example: I turn my head too early']);
+  assert.deepEqual([wrong.chips.slice(0, 2), wrong.chips.length], [['I walk slower', 'I walk faster'], 3]);
+  assert.deepEqual(wrong.sent, ['scene=s1', { scene: 's1', change: 'steps-2' }]);
+  assert.equal(wrong.inSight, true, 'and all of it is in sight');
+});
+
+test('Whoever has said yes to a scene sees how far the next one is, however many there are already', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    const real = globalThis.fetch;
+    let [project, state] = ['film', 'working'];
+    globalThis.fetch = async (url, ...more) => {
+      const answer = await real(url, ...more);
+      if (!/\/api\/autopilot$/.test(url)) return answer;
+      const now = await answer.json();
+      const scenes = [1, 2, 3, 4, 5, 6].map((n) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state: n < 6 ? 'kept' : 'new', url: null, sent: null, rows: [], job: n < 6 ? null : { id: 'j1', state } }));
+      const job = { id: 'j1', kind: 'scene', kindName: 'A scene', state, project, title: 'Scene 6 of a film', at: 1, note: 'Making the scene', steps: [{ id: 'film', name: 'Make the scene', state: 'working' }], left: 90 };
+      const film = { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: null, comes: null, whole: false, joins: null, ends: false, voice: null, films: null };
+      return new Response(JSON.stringify({ ...now, jobs: [job], film, working: { id: 'j1', step: 'film', run: { step: 'Drawing scene 6', done: 0, total: 2, secondsLeft: 60, projectId: project } } }), { headers: { 'content-type': 'application/json' } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px';
+    document.querySelector('#pilot-open').click();
+    const at = () => {
+      const [work, film] = ['.pilot-work', '.pilot-film'].map((x) => document.querySelector(`#pilot ${x}`));
+      const [a, b] = [work.querySelector('progress'), document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+      return { above: !!(work.compareDocumentPosition(film) & Node.DOCUMENT_POSITION_FOLLOWING), inSight: a.top >= b.top && a.bottom <= b.bottom };
+    };
+    await until(() => document.querySelector('#pilot .pilot-work progress'));
+    const all = [at()];
+    // Work on something else stands below the film.
+    project = 'other';
+    await until(() => !at().above);
+    all.push(at().above);
+    project = 'film';
+    await until(() => at().above);
+    all.push(at());
+    return all;
+  });
+  assert.deepEqual(seen, [{ above: true, inSight: true }, false, { above: true, inSight: true }]);
+});
+
+test('After the yes to the last scene the button for the voice is in sight, and whoever has to connect ElevenLabs for it comes back by themselves', { skip: noBrowser || noPage }, async (t) => {
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    const real = globalThis.fetch;
+    let [connected, out] = [false, false];
+    const sent = [];
+    const json = (data) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = async (url, ...more) => {
+      if (/\/api\/voices$/.test(url) && more[0]?.method === 'PUT') { connected = JSON.parse(more[0].body).key === 'sk_mine'; return json({ ...await (await real('/api/voices')).json(), ready: connected }); }
+      const leaves = /\/api\/autopilot\/film$/.test(url); // somebody leaves the words out, or wants them after all
+      if (leaves) { sent.push(JSON.parse(more[0].body)); out = sent.at(-1).silent; }
+      const answer = await (leaves ? real('/api/autopilot') : real(url, ...more));
+      if (!leaves && !/\/api\/autopilot$/.test(url)) return answer;
+      const scenes = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ scene: `s${n}`, n, name: `Scene ${n}`, state: 'kept', url: null, sent: null, rows: [], job: null }));
+      const voice = { lines: [1, 3, 4, 5].map((n) => ({ n, text: 'It is getting dark now.', how: 'quietly' })), open: out ? [] : [1, 3, 4, 5], out, by: 'Sean', plan: true, credits: 410, left: connected ? 100000 : null, why: connected ? null : 'ElevenLabs is not connected yet', offline: false, other: false, job: null };
+      return json({ ...await answer.json(), film: { project: 'film', title: 'A film', name: 'Stranded', why: null, scenes, next: out ? null : { does: 'voice', scene: null, n: null }, comes: null, whole: out, joins: null, ends: true, voice, films: null } });
+    };
+    await until(() => !document.querySelector('#new-form').hidden);
+    document.querySelector('#pilot').style.height = '632px';
+    document.querySelector('#pilot-open').click();
+    const bright = () => {
+      const b = document.querySelector('#pilot .pilot-film button.primary');
+      const [a, all] = [b, document.querySelector('#pilot .pilot-body')].map((x) => x.getBoundingClientRect());
+      return [b.textContent, a.top >= all.top && a.bottom <= all.bottom];
+    };
+    const all = [await until(() => document.querySelector('#pilot .pilot-film button.primary') && bright())];
+    await press('Connect ElevenLabs');
+    const box = document.querySelector('#voices');
+    await until(() => box.open);
+    const key = box.querySelector('input');
+    all.push([document.activeElement === key, box.querySelectorAll('select').length, [...box.querySelectorAll('button')].map((b) => b.textContent)]);
+    key.value = 'sk_mine';
+    await press('Connect', { inside: '#voices' });
+    await until(() => !box.open);
+    await until(() => bright()[0] !== 'Connect ElevenLabs');
+    all.push(bright());
+    // A film without any words, and the way back to them.
+    await press('Leave the words out', { inside: '#pilot' });
+    await until(() => bright()[0] === 'Watch your film');
+    all.push([document.querySelector('#pilot .pilot-film > p').textContent, bright()]);
+    await press('Put my words into it', { inside: '#pilot' });
+    await until(() => bright()[0] !== 'Watch your film');
+    all.push(bright(), sent);
+    return all;
+  });
+  assert.deepEqual(seen, [
+    ['Connect ElevenLabs', true], [true, 0, ['Close', 'Connect']], ['Let Sean say them', true],
+    ['Every scene has your yes, and the film is joined, without your words.', ['Watch your film', true]], ['Let Sean say them', true], [{ silent: true }, { silent: false }],
+  ]);
+});
+
+test('The page of a finished film leads to what the app has found in it, as soon as it has checked it by itself', { skip: noBrowser || noPage }, async (t) => {
+  const who = await add('can');
+  const { id } = await ok('POST', '/api/composites', { title: 'Only a can', uses: [{ profile: who.can }], seconds: 2 });
+  const folder = path.join(dataDir(), 'projects', id, 'exports');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'film.mp4'), 'a film');
+  saveProject({ ...getProject(id), exports: [{ file: 'film.mp4', film: true, preview: false, durationSec: 63, starts: [], createdAt: new Date().toISOString() }] });
+  const page = await openPage(`${base}/`);
+  t.after(() => page.close());
+  const seen = await page.run(async () => {
+    const real = globalThis.fetch;
+    const answers = [{ report: null, job: { state: 'working' } }, { report: { file: 'film.mp4', points: 37.04, of: 44 }, job: null }];
+    globalThis.fetch = (url, ...more) => (/\/inspect$/.test(url) ? Promise.resolve(new Response(JSON.stringify(answers.length > 1 ? answers.shift() : answers[0]), { headers: { 'content-type': 'application/json' } })) : real(url, ...more));
+    await until(() => document.querySelector('#project-list button'));
+    await press('Only a can', { begins: true, inside: '#project-list' });
+    const row = () => { const b = [...document.querySelectorAll('#film button')].find((x) => /the app/.test(x.textContent)); return b ? [b.textContent, b.nextSibling.textContent] : null; };
+    const all = [];
+    for (const words of ['checking it right now', 'has checked']) { await until(() => row()?.[1].includes(words), words); all.push(row()); }
+    return all;
+  });
+  assert.deepEqual(seen, [
+    ['Let the app check all of it', 'The app is checking it right now.'],
+    ['See what the app has found', 'It has checked all of it. 37 of 44 points, for what could be checked.'],
+  ]);
 });

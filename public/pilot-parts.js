@@ -95,3 +95,11 @@ export function together(box) {
   const go = all.some((v) => v.paused || v.ended);
   for (const v of all) if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause();
 }
+
+// A film that stands still looks like a picture. So there is a sign in its middle that plays it, as long as it hasn't begun, and again when it is over.
+export function playSign(film) {
+  const sign = el('button', { type: 'button', class: 'play-sign', title: 'Play it', 'aria-label': 'Play it', onclick: () => film.play().catch(() => {}) });
+  film.addEventListener('play', () => { sign.hidden = true; });
+  film.addEventListener('ended', () => { sign.hidden = false; });
+  film.after(sign);
+}

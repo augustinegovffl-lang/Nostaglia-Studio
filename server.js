@@ -48,6 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { cleanScene } from './public/composite/plan.js';
 import { looksOf } from './public/composite/spoken.js';
 import { inTime } from './public/composite/stories.js';
 import { bringMore, isComposite } from './src/composite/film.js';
@@ -57,7 +58,7 @@ import { showThings } from './src/composite/things.js';
 import { takeWords } from './src/composite/next.js';
 import { stepsOf } from './src/composite/steps.js';
 import { playable, recordings } from './src/composite/sound.js';
-import { giveTime } from './src/composite/words.js';
+import { giveTime, staysAsDrawn } from './src/composite/words.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
@@ -69,6 +70,7 @@ import { howUsed } from './src/approval/painted.js';
 import { allWords, numbersOf, toldNumbers, TRAITS } from './src/approval/profile.js';
 import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
+import { wishOf } from './src/autopilot/directed.js';
 import { linesOf } from './src/autopilot/lines.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
@@ -176,8 +178,10 @@ function useUsualMusic(project) {
   store.saveProject(project);
 }
 
-// What can be seen of a scene, as opposed to its words.
+// What can be seen of a scene, as opposed to its words, as text. The same scene gives the same text, in whatever order its parts were written down: a yes to it must not
+// be over for nothing but that.
 const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'composite', 'durationSec'];
+const seenOf = (scene) => JSON.stringify(SEEN.map((k) => (k === 'composite' && scene[k] ? cleanScene(scene[k]) : scene[k] ?? null)));
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -202,7 +206,7 @@ const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
   const meeting = describeMeeting(project);
-  return { ...project, ...(project.uses && { uses: project.uses.map((u) => ({ ...u, ...howUsed(project, u) })) }), ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), ...(v.file && v.made && { madeUrl: url(v.made) }), how: wayNow(v), sort: sortOf(v), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), steps: stepsOf(project), ...(project.direction && { openLines: linesOf(project)?.open.length ?? 0 }), ordered: orders(project).length, ways: waysOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, ...(project.uses && { uses: project.uses.map((u) => ({ ...u, ...howUsed(project, u) })) }), ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), ...(v.file && v.made && { madeUrl: url(v.made) }), how: wayNow(v), sort: sortOf(v), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), steps: stepsOf(project), ...(project.direction && { openLines: linesOf(project)?.open.length ?? 0, wish: wishOf(project) }), ordered: orders(project).length, ways: waysOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -593,10 +597,15 @@ async function handle(req, res) {
               const was = before.get(s.id)?.composite;
               if (s.composite && was && looksOf(s.composite) !== looksOf(was)) s.composite = inTime(project, i); // another sound changes nothing that is seen
             }
-            // Words for a scene get their time in it before it is made. One that is finished stays as it is until a voice says them, because only then it is known how long they take.
-            for (const s of project.scenes) if (s.composite && before.has(s.id) && (s.narration ?? '') !== (before.get(s.id).narration ?? '') && !currentClip(project, s)) giveTime(project, s);
+            // Words for a scene get their time in it before it is made. One that is finished, or that is just being drawn, stays as it is until a voice says them, because only
+            // then it is known how long they take.
+            const drawn = activeRun(b)?.workingOn;
+            for (const s of project.scenes) {
+              if (!s.composite || !before.has(s.id) || staysAsDrawn(project, s) || currentClip(project, s)) continue;
+              if ((s.narration ?? '') !== (before.get(s.id).narration ?? '') && !(drawn?.what === 'clip' && drawn.sceneId === s.id)) giveTime(project, s);
+            }
             // A scene that somebody kept and then changes by hand is open again.
-            for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
+            for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && seenOf(s) !== seenOf(before.get(s.id))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
             for (const s of project.scenes) if (before.get(s.id)?.mine || (before.has(s.id) && ['visual', 'motion', 'prompt'].some((k) => s[k] !== before.get(s.id)[k]))) s.mine = true;
             // Own words for a scene that is noted as wrong are a new start for it. What somebody corrects in a finished scene is remembered.

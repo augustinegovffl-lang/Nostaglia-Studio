@@ -31,6 +31,13 @@ export async function ownLibrary(t, answer = {}) {
   await new Promise((r) => { server.once('listening', r); });
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => { server.close(); server.closeAllConnections(); comfy.close(); });
+  // Keeps a drawing from being finished until what this gives is called: the pictures that arrive wait. So a test can do something while a scene is being drawn, however
+  // quick or busy the computer is.
+  const [answers] = server.listeners('request');
+  let held = null;
+  function hold() { let go; held = new Promise((r) => { go = r; }); return () => { held = null; go(); }; }
+  server.removeAllListeners('request');
+  server.on('request', async (req, res) => { if (held && /^\/api\/draw\/[^/]+\/frames/.test(req.url)) await held; answers.call(server, req, res); });
 
   async function call(method, url, body, type = 'application/json') {
     const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) });
@@ -114,5 +121,5 @@ export async function ownLibrary(t, answer = {}) {
   };
   // Two pictures that show how somebody looks, which the picture model needs. Nothing is in them but a colour.
   const pictures = async (id) => { for (const c of [[200, 80, 60, 255], [190, 90, 70, 255]]) await ok('POST', `/api/library/${id}/pictures`, fs.readFileSync(painted('look.png', 400, 600, () => c)), 'image/png'); };
-  return { dir, base, tools, comfy, call, ok, over, agreed, painted, bring, pictures, add: async (...names) => { const ids = {}; for (const name of names) ids[name] = await makes[name](); return ids; } };
+  return { dir, base, tools, comfy, call, ok, over, agreed, hold, painted, bring, pictures, add: async (...names) => { const ids = {}; for (const name of names) ids[name] = await makes[name](); return ids; } };
 }

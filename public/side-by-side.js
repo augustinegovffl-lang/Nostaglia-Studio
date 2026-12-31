@@ -26,10 +26,12 @@ export const measuredBeside = (rows) => (rows?.length ? [el('div', { class: 'mea
 
 // ask: { question, says, made, originals: [{ name, url, made }], result: { url, kind, more: [{ url, at, shows, looks, anew }] }, checks: [{ level, text }], measured: [{ state, text }], before: { url, said, note } }.
 //   Without a result there is nothing to compare yet: then somebody says how their picture may be used, or hears that it can't be.
-// choices: which buttons there are: yes, no, change with a few words, again for another one. names: what stands on them. wish: what the box for a change says.
+// choices: which buttons there are: yes, no, change with a few words, again for another one. names: what stands on them. wish: what the box for a change says, and
+// example: what stands in it. ready(): what can be changed with one press, as something that stands above that box.
 // ways: [{ id, name, says }], the three ways to use a picture, in the place of the buttons. needsWords: the last one, somebody new, needs to know who.
+// first: something that comes before the yes, such as a scene that can be better with one press. It stands above the buttons, and the yes isn't the bright one then.
 // onAnswer(answer, note) is left out when nothing is asked: then it only shows.
-export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, onAnswer = null }) {
+export function sideBySide({ question = '', says, made, originals = [], result = null, checks = [], measured = [], before = null, answer = null, names = {}, wish = 'What should be different?', example = 'For example: a little larger, and further to the left', ready = null, more = [], choices = ['yes', 'no', 'change'], ways = null, needsWords = false, first = null, onAnswer = null }) {
   // Theirs come first. What an AI has painted, such as a place that comes with the app, is none of their originals.
   const [mine, others] = [originals.filter((o) => o.made !== 'generated'), originals.filter((o) => o.made === 'generated')];
   const refs = [...mine, ...others].map((o) => ({ name: o.name, url: o.url, by: o.made === 'generated' ? o.by ?? 'ai' : 'you' }));
@@ -44,9 +46,9 @@ export function sideBySide({ question = '', says, made, originals = [], result =
     try { await onAnswer(what, note); } finally { for (const b of all) b.disabled = false; }
   };
   // A box for a few words. what: the answer that they belong to.
-  const write = (what, label, placeholder, save) => {
-    const box = el('textarea', { rows: 2, maxLength: 500, placeholder });
-    change.replaceChildren(el('label', {}, [label, box]), el('div', { class: 'row' }, [
+  const write = (what, label, placeholder, save, above = null) => {
+    const box = el('textarea', { rows: 2, maxLength: 500, placeholder, 'aria-label': label });
+    change.replaceChildren(...(above ? [el('p', { textContent: label }), above, box] : [el('label', {}, [label, box])]), el('div', { class: 'row' }, [
       el('button', { type: 'button', class: 'primary', textContent: save, onclick: () => { if (box.value.trim()) say(what, box.value.trim()); else box.focus(); } }),
       el('button', { type: 'button', class: 'quiet', textContent: 'Back', onclick: () => { change.hidden = true; answers.hidden = false; } }),
     ]));
@@ -56,13 +58,13 @@ export function sideBySide({ question = '', says, made, originals = [], result =
   };
   const PRESS = {
     yes: () => say('yes'), no: () => say('no'), again: () => say('again'),
-    change: () => write('change', wish, 'For example: a little larger, and further to the left', names.save ?? 'Save it'),
+    change: () => write('change', wish, example, names.save ?? 'Save it', ready?.()),
   };
   if (onAnswer && ways) {
     answers.append(...ways.map((w) => el('button', { type: 'button', class: 'way-pick', onclick: () => (w.id === 'create' && needsWords ? write('create', 'Who or what should it be instead?', 'For example: an old sailor with a white beard and a yellow raincoat', 'Create it') : say(w.id)) }, [el('strong', { textContent: w.name }), el('span', { textContent: w.says })])));
   } else if (onAnswer) {
     const usual = { yes: 'Yes, go on', no: 'No', change: 'Change something', again: 'Make another one' };
-    answers.append(...['yes', 'no', 'change', 'again'].filter((c) => choices.includes(c)).map((c) => el('button', { type: 'button', class: c === 'yes' ? 'primary big' : 'big', textContent: names[c] ?? usual[c], onclick: PRESS[c] })));
+    answers.append(...['yes', 'no', 'change', 'again'].filter((c) => choices.includes(c)).map((c) => el('button', { type: 'button', class: c === 'yes' && !first ? 'primary big' : 'big', textContent: names[c] ?? usual[c], onclick: PRESS[c] })));
   }
   const said = { yes: 'You said yes to this one.', no: 'You said no to this one.', again: 'You wanted another one.', change: `You wanted something else${answer?.note ? `: ${answer.note}` : ''}.` };
   // The words above stand over the first of each kind, and all of them stay in one row as long as there is room.
@@ -75,6 +77,7 @@ export function sideBySide({ question = '', says, made, originals = [], result =
   return el('div', { class: `side-by-side${result ? '' : ' without'}` }, [
     el('div', { class: 'side-left' }, [
       ...(question ? [el('h2', { textContent: question })] : []),
+      first,
       ...saysOf(says).map((t) => el('p', { textContent: t })),
       ...(result ? theirs : []),
       ...(before ? [el('div', { class: 'side-before' }, [...(before.url ? [el('img', { src: before.url, alt: 'The one before' })] : []), el('p', { class: 'hint', textContent: before.note ? `Last time you wrote: "${before.note}"${before.url ? ' This is how it was then.' : result ? ' Nothing has changed since then.' : ''}` : before.url ? 'This is the one that you didn\'t like.' : 'You said no to this one before, and nothing has changed since then.' })])] : []),

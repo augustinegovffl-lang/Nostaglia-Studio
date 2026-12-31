@@ -1,7 +1,7 @@
 // Grass that grows right around the foot of something that stands in it. The place is a painting laid onto the ground, so whatever stands there would end in a
 // clean line on top of the grass, like a sticker. So blades of its own grow around it: they stand in front of its foot and behind it, some lean against it, and
-// they have the colours that the ground has at their roots right now. So they are as light and as green as the meadow around, in every light. They swing in the
-// same gusts, and they stay where they are when somebody takes the thing away.
+// they have the colours that the ground has at their roots right now. So they are as light and as green as the meadow around, in every light. Their tips swing a
+// little in the same gusts, their roots never move, and they stay where they are when somebody takes the thing away.
 //
 // Only 3D things have them, when they stand on a spot where nothing but grass grows (grass: true, see spots.fuel of a place). A flat picture always shows its
 // front to the viewer, so it can't stand in the middle of something, and has the blades of the painting in front of it instead, see blades.js.
@@ -86,7 +86,7 @@ export const TUFT_VERTEX = `
     if (wind.x > 0.) {
       vec2 g = vec2(foot.x, -foot.z), q = vec2(dot(g, windAlong), dot(g, windAcross));
       float swing = sin(6.2831853 * (.72 * wind.y + tone.z)) - sin(6.2831853 * tone.z), gust = blowGust(q, wind.y) - blowGust(q, 0.);
-      float by = wind.x * along.z * along.x * along.x * (.3 * gust + .1 * swing);
+      float by = wind.x * along.z * along.x * along.x * (.08 * gust + .06 * swing);
       at.xz += vec2(windAlong.x, -windAlong.y) * by;
     }
     its = along;

@@ -228,8 +228,16 @@ video, .media img, .blank { display: block; width: 100%; aspect-ratio: 9 / 16; o
 audio { height: 34px; max-width: 230px; }
 .goodbye { padding: 4rem 1rem; text-align: center; font-size: 1.1rem; }
 
+/* A window beside another app is only half as wide as the screen. What somebody works on is in sight there, and the list of their videos behind one button. */
+#list-open { display: none; }
+.sidebar > .wide + .wide { margin-top: 0.5rem; }
 @media (max-width: 860px) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .sidebar { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .sidebar > .wide, .sidebar > .wide + .wide { flex: 1 1 auto; width: auto; margin: 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  .sidebar > #list-open { display: inline-block; }
+  .sidebar > :is(.queue, .project-list) { flex: 1 0 100%; margin-top: 0.2rem; }
+  .sidebar:not(.open) > .project-list { display: none; }
 }
 @media (max-width: 560px) {
   .kinds { grid-template-columns: minmax(0, 1fr); }
@@ -405,6 +413,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .going h2 { margin: 0; font-size: 1.1rem; }
 .going p { margin: 0.25rem 0 0; }
 .going button { flex: none; margin: 0; }
+.going .text { margin-top: 0.4rem; }
 @media (max-width: 640px) { .going { flex-wrap: wrap; } }
 
 /* The start page: moving examples to begin with. */
@@ -582,6 +591,16 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .film-scenes .kept .story-n { border-color: var(--accent); color: var(--accent); }
 .film-scenes .next .story-n { border-color: var(--accent); background: var(--accent); color: #000; }
 .film-scenes .wrong .story-n { border-color: var(--orange); color: var(--orange); }
+/* The question about a scene: its film is seen as a whole, with the button that plays it, however low the window is. */
+#pilot .pilot-body { container-type: size; }
+#pilot .side-result { position: relative; display: grid; justify-items: start; }
+#pilot .side-result > :is(img, video, .play-sign) { grid-area: 1 / 1 / 2 / 2; }
+#pilot .side-result > figcaption { width: 0; min-width: 100%; }
+@media (min-width: 901px) { #pilot .side-result > :is(img, video) { height: calc(100cqh - 1.2rem); min-height: 280px; } }
+button.play-sign { padding: 0; border: 0; }
+button.play-sign:hover { background: rgb(0 0 0 / 0.8); }
+#pilot .film-ways, .row.ways-on { flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.otherwise > .hint { margin: 0.5rem 0; }
 /* What a voice has said: every line with its sound beside it, so that a short film's lines are all seen at once. The buttons stay in sight. */
 .said-lines { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .said-lines > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.7rem; align-items: center; padding: 0.4rem 0; border-top: 1px solid var(--line); }
@@ -677,6 +696,8 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .points-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 1.2rem; margin: 0.3rem 0 0.8rem; }
 .inspected { display: grid; grid-template-columns: min(230px, 34%) minmax(0, 1fr); gap: 1.4rem; align-items: start; margin: 0.8rem 0 1.2rem; }
 .seen :is(video, .blank) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
+.seen { position: relative; justify-self: center; }
+@media (min-width: 901px) { #pilot .seen > video { width: auto; height: calc(100cqh - 5.6rem); min-height: 260px; max-height: 410px; } } /* all of it is in sight, with what plays it */
 .score { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.8rem; }
 .hero { font-size: 3.4rem; line-height: 1; font-weight: 650; }
 .found li { padding: 0.5rem 0 0.5rem 0.8rem; margin-top: 0.5rem; border-left: 2px solid var(--orange); }
@@ -744,7 +765,10 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 @media (max-width: 700px) { .which-one { grid-template-columns: minmax(0, 1fr); } }
 .lab-versions .row.tight { gap: 0.3rem 1rem; flex-wrap: wrap; }
 .lab-one .row input { flex: 1; margin: 0; }
-@media (max-width: 900px) { .pilot-now, .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
+/* Beside another app too, a film stands next to what is said about it. As wide as the window it would be higher than the window. */
+@media (max-width: 900px) { .pilot-now { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .inspected > .seen { width: min(100%, 300px); } }
 
 /* Your taste */
 .taste > .row { flex-wrap: wrap; margin: 0.6rem 0; }
@@ -763,7 +787,6 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .examples .link { width: auto; padding: 0.1rem 0; }
 
 /* The library of somebody's own files, and scenes that are put together from them. */
-#meet-open, #animate, #shelf-open { margin-top: 0.5rem; }
 .see-through { background-color: #8b8b90; background-image: linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%), linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
 dialog#shelf { width: min(1240px, 96vw); height: min(920px, 94vh); max-height: none; flex-direction: column; gap: 0.6rem; padding: 0; overflow: hidden; }
 dialog#shelf[open] { display: flex; }
@@ -990,6 +1013,15 @@ dialog.card.brush p { margin: 0; }
 @media (max-width: 760px) {
   .shelf-body { display: block; overflow: auto; }
   .shelf-side { border: 0; border-top: 1px solid var(--line); }
+}
+/* Beside another app the picture of a scene is smaller, but it still stands next to the words and the next step. */
+@media (max-width: 860px) {
+  .composer { grid-template-columns: minmax(230px, 38%) minmax(0, 1fr); gap: 1rem; }
+  .composer-screen { min-width: 0; }
+  .composer-time { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .composer-time .clock { grid-column: 1 / -1; order: 1; text-align: center; }
+}
+@media (max-width: 620px) {
   .composer { grid-template-columns: minmax(0, 1fr); }
   .composer-left { position: static; }
 }
@@ -1081,6 +1113,10 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .side-by-side figure { margin: 0; }
 .side-left > h2 { margin-top: 0; }
 .side-left > p { margin: 0.3rem 0; }
+.can-be-better { margin: 0.6rem 0 0.8rem; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; }
+.can-be-better > p { margin: 0 0 0.5rem; }
+.can-be-better > .row { margin: 0; }
+:is(.side-left, .composer-makes) .can-be-better { margin: 0.5rem 0 0.7rem; padding: 0; border: 0; } /* these have a frame already */
 .side-title { color: var(--muted); font-size: 0.87rem; }
 .side-originals { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.75rem; margin: 0.4rem 0 0.6rem; }
 .side-originals .side-title { min-height: 1.4em; margin: 0 0 0.3rem; white-space: nowrap; }
@@ -1167,7 +1203,9 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .gets-left li { display: flex; align-items: center; gap: 0.6rem; }
 .gets-left img { width: 40px; height: 40px; object-fit: contain; border-radius: 4px; background: var(--blank); }
 .wish-note { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
-@media (max-width: 900px) {
+/* Beside another app too, whoever is asked about something sees it next to the question. */
+@media (max-width: 900px) { .side-result > :is(img, video) { width: 210px; height: auto; min-height: 0; } }
+@media (max-width: 640px) {
   .side-by-side, .side-by-side.without { grid-template-columns: minmax(0, 1fr); }
-  .side-result > :is(img, video) { height: auto; width: min(100%, 340px); }
+  .side-result > :is(img, video) { width: min(100%, 340px); }
 }

@@ -33,5 +33,5 @@ export function onwardFrom(video, from, how) {
   const pace = c.background.speed ?? 1;
   const begins = (c.background.from ?? 0) + c.seconds * pace;
   const left = film ? (film.seconds - begins) / pace : 0;
-  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: { ...ends.start, used: Math.round(usedTo(plan, plan.seconds) * 100) / 100 }, has: ends.has, car: ends.car, ground: goesOnWith(plan) } : undefined });
+  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, hands: c.camera.hands, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: { ...ends.start, used: Math.round(usedTo(plan, plan.seconds) * 100) / 100 }, has: ends.has, car: ends.car, ground: goesOnWith(plan) } : undefined });
 }

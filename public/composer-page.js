@@ -17,8 +17,10 @@ import { goesOn, inTime, momentsToSpeak, whatIsNext } from './composite/stories.
 import { eyesOf, goesAlong, isSomebody, isYou, whereOf } from './composite/you.js';
 import { youPart } from './composer-you.js';
 import { el } from './dom.js';
+import { STAYS, whatIsBetter } from './older.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 import { wishFor } from './approval-page.js';
+import { otherwise } from './otherwise.js';
 import { zoomable } from './zoom.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
@@ -116,25 +118,33 @@ export function composerPage(box, hooks) {
     alikeEverywhere(was);
     const { you: told } = planNow();
     if (told?.says !== undefined) s.sayAt = two(told.says + 0.1);
-    const lasts = strip.querySelector(`[data-scene="${s.id}"] .hint`);
-    if (lasts) lasts.textContent = seconds(composite.seconds);
-    t = Math.min(t, composite.seconds);
+    lasts();
     changed();
     look();
     say();
     soonHeard();
   }
+  // The scene that is open is another one now, and may be longer or shorter.
+  let shownAs = null;
+  function lasts() {
+    const { id, composite } = scene();
+    const says = strip.querySelector(`[data-scene="${id}"] .hint`);
+    if (says) says.textContent = seconds(composite.seconds);
+    t = Math.min(t, composite.seconds);
+    shownAs = JSON.stringify(composite);
+  }
   // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words, see composite/spoken.js. stays: nothing
   // that is seen is another one, so a finished scene stays what it is, as long as the words have their time in it. As long as no voice says them nobody knows that,
-  // so it stays then too, and nobody has to say yes to it twice for words that they write down later.
+  // so it stays then too, and nobody has to say yes to it twice for words that they write down later. The same while it is being drawn.
   const spokenIn = () => project().shots?.[scene().id]?.voice?.seconds;
   const wordsNow = () => ({ words: scene().narration, long: spokenIn() ?? secondsToSay(scene().narration) });
-  const isFinished = () => !!project().shots?.[scene().id]?.ready;
+  const isBeingDrawn = () => { const now = hooks.busy() ? hooks.run()?.workingOn : null; return now?.what === 'clip' && now.sceneId === scene().id; };
+  const isFinished = () => !!project().shots?.[scene().id]?.ready || isBeingDrawn();
   const fit = (s, stays = false) => (stays && isFinished() && (!spokenIn() || hasTime(project(), s, wordsNow())) ? s : timed(project(), s, wordsNow()));
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite), true); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
-  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, and how much the head of the viewer sways, are the same in all scenes, so
+  // The cap on the tank of a vehicle, how whoever sits in it is seen from beside it, how much the head of the viewer sways, and their hands, are the same in all scenes, so
   // that nothing changes where one goes on from the other. A scene in which it can't be seen stays as it is, and so does its clip. was: how this scene was before.
   function alikeEverywhere(was) {
     const also = (s, change) => {
@@ -143,8 +153,9 @@ export function composerPage(box, hooks) {
       const steps = past.get(s.id);
       if (steps) for (const k of ['back', 'on']) steps[k] = steps[k].map((text) => { const d = JSON.parse(text); change(d); return JSON.stringify(d); });
     };
-    const { kind, much } = c().camera;
-    if (kind === 'you' && was.camera.kind === 'you' && was.camera.much !== much) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') d.camera.much = much; });
+    const now = c().camera;
+    const others = now.kind === 'you' && was.camera.kind === 'you' ? ['much', 'hands'].filter((k) => was.camera[k] !== now[k]) : [];
+    if (others.length) for (const s of project().scenes) if (s !== scene() && s.composite?.camera.kind === 'you') also(s, (d) => { if (d.camera.kind === 'you') for (const k of others) d.camera[k] = now[k]; });
     for (const x of c().things) {
       const before = was.things.find((y) => y.id === x.id);
       const other = before ? ['cap', 'flat'].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(x[k])) : [];
@@ -196,7 +207,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive, !!x.cap]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && plan.you.tall]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset, !!x.drive, !!x.cap]), plan.front.map((f) => [f.id, f.url]), plan.background.nearer?.map((n) => [n.url, n.front?.url]), isYou(plan) && [plan.you.tall, plan.camera.hands]]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();
@@ -1200,7 +1211,7 @@ export function composerPage(box, hooks) {
         done && !asks ? button('Let the video AI film it', safely(async () => { filming = { of: project().id, way: 'hybrid', madeUp: false, ...await api(`${hooks.base()}/filmed`) }; drawMakes(); }), { class: 'big', title: 'As a new video. Yours stays as it is' }) : null,
         done ? button('Compare all three ways', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
-      ...withOldHands(scene(), busy),
+      ...madeBefore(scene(), busy),
       ...(asks ? filmedBy() : []),
     );
   }
@@ -1226,6 +1237,7 @@ export function composerPage(box, hooks) {
     if (all.length < 2 || all.length > fields.length) return;
     e.preventDefault();
     for (const [i, text] of all.entries()) { fields[i].value = text; write(momentsToSpeak(project())[from + i], text); }
+    hooks.toBright(); // their words are in, so the next step comes into sight
   }
   let linesShown = null;
   // While somebody writes in it, the box stays as it is.
@@ -1299,19 +1311,32 @@ export function composerPage(box, hooks) {
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
   const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
-  // Scenes that were finished before the app could draw the viewer's own hands and clothes as well as now. They stay as they are until somebody wants them again.
-  function withOldHands(now, busy) {
+  // What the app can change by itself in a scene that they want to be different. It stays there as long as the scene is the same one, also when the page is drawn anew.
+  let offered = { key: '', box: null };
+  function otherwiseIn(s) {
+    const key = `${s.id} ${madeAt(s)}`;
+    if (offered.key !== key) {
+      const at = '/api/autopilot/film';
+      offered = { key, box: otherwise({
+        ask: async () => { await hooks.flush(); return api(`${at}?scene=${s.id}`); }, take: safely(async (change) => { await hooks.flush(); await api(at, { method: 'POST', body: { scene: s.id, change } }); hooks.pilot(); }),
+        then: 'Or change it yourself with everything that stands below. Then the button to make it again stands here.',
+      }) };
+    }
+    return offered.box;
+  }
+  // Scenes that were finished before the app could draw something in them as well as now, such as the ground in the wind, or the viewer's own hands. They stay as they are until
+  // somebody wants them again. In a film that follows a plan the Autopilot makes all of them, one after the other, and asks about each. Otherwise it is one scene at a time.
+  const isOlder = (s) => !!project().shots?.[s.id]?.older;
+  function madeBefore(now, busy, bright = false) {
     const all = project().scenes;
-    const old = all.filter((s) => project().shots?.[s.id]?.oldBody);
-    if (!old.length || busy) return [];
-    const n = old.map((s) => all.indexOf(s) + 1);
-    const here = old.includes(now);
-    const which = n.length > 1 ? `Scenes ${n.slice(0, -1).join(', ')} and ${n.at(-1)} still show` : `Scene ${n[0]} still shows`;
+    const better = whatIsBetter(all.map((s, i) => ({ n: i + 1, older: project().shots?.[s.id]?.older })));
+    if (!better || busy) return [];
+    if (project().direction) return [el('div', { class: 'can-be-better' }, [el('p', { textContent: better.says }), el('div', { class: 'row' }, [button(better.button, toPilot({ better: true }), { class: bright ? 'big primary' : 'big', disabled: !hooks.canMake() }), el('span', { class: 'hint', textContent: STAYS })])])];
+    const first = all[better.n[0] - 1];
     return [el('div', { class: 'row' }, [
-      el('span', { class: 'hint', textContent: here ? `The app draws your own hands, sleeves and shoes better now than when it made this scene. Made again, everything else in the scene stays${project().direction ? ', and it waits for your yes once more' : ''}.`
-        : `${which} your own hands and sleeves as the app drew them before.` }),
-      here ? button('Make it with the new hands', () => startWork({ kind: 'clip', sceneId: now.id, anew: true }), { disabled: !hooks.canMake(), title: 'Your own files stay exactly as they are. It costs nothing' })
-        : button(`Go to scene ${n[0]}`, () => { setPlaying(false); sceneId = old[0].id; chosen = null; t = 0; draw(); }, { class: 'quiet' }),
+      el('span', { class: 'hint', textContent: better.says }),
+      isOlder(now) ? button(`Make scene ${all.indexOf(now) + 1} once more`, () => startWork({ kind: 'clip', sceneId: now.id, anew: true }), { disabled: !hooks.canMake(), title: 'Your own files stay exactly as they are. It costs nothing' })
+        : button(`Go to scene ${better.n[0]}`, () => { setPlaying(false); sceneId = first.id; chosen = null; t = 0; draw(); }, { class: 'quiet' }),
     ])];
   }
   function theScenes(busy, done) {
@@ -1322,11 +1347,16 @@ export function composerPage(box, hooks) {
     const make = (text, primary) => button(text, () => startWork({ kind: 'clip', sceneId: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here. It costs nothing' });
     const look = (primary) => button('Look at it beside my originals', toPilot({ scene: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy });
     const goTo = (s) => button(`Go to scene ${all.indexOf(s) + 1}`, () => { setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); }, { class: 'big primary' });
-    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean)), ...withOldHands(now, busy)];
+    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean)), ...madeBefore(now, busy)];
     // Before a scene is filmed its first picture stands above, with the question.
     if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));
     if (open && open !== now) return said(isKept(now) ? `You said yes to scene ${n}. Scene ${all.indexOf(open) + 1} is still open.` : `Scene ${all.indexOf(open) + 1} comes first, because this one goes on from there.`, goTo(open), !isMade && make('Make this scene'));
+    // They have seen it already and want something else in it. So the way back to that question is not what comes next.
+    const wish = project().wish?.scene === now.id ? project().wish.text : null;
+    if (open && isMade && wish !== null) return [el('p', { textContent: `You wanted something else in scene ${n}${wish ? `: "${wish}"` : '.'}` }), otherwiseIn(now), el('div', { class: 'row' }, [look()]), ...madeBefore(now, busy)];
+    // What gets better with one press comes before the question whether it is right.
+    if (open && isMade && isOlder(now) && !busy) return [el('p', { textContent: `Scene ${n}, "${now.title}", is made.` }), ...madeBefore(now, busy, true), el('div', { class: 'row' }, [look()])];
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
@@ -1488,6 +1518,7 @@ export function composerPage(box, hooks) {
     drawStory();
     fresh();
     drawStrip();
+    lasts();
     marked();
     say();
     look();
@@ -1516,6 +1547,7 @@ export function composerPage(box, hooks) {
     refresh() {
       // A yes, or a change after it, leads to another step, and there other things can be done. Whoever is sliding or typing right now is left alone.
       if (project().direction && shownFar !== howFar()) { drawStory(); drawStrip(); if (!(box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select'))) drawAbout(); }
+      if (shownAs !== JSON.stringify(c())) { lasts(); look(); } // the app has worked out something else for it, such as how long it is
       drawMakes();
       parts.querySelector('[data-part=versions]')?.replaceWith(versions());
       speaker();

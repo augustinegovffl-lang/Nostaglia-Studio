@@ -152,7 +152,7 @@ test('it stands upright from everywhere, and it hides what is behind it', { skip
   for (const [n, v] of (await middles(1, 0)).entries()) near(v, calm[n], 0.01, 'the first moment:');
   const sways = []; for (const t of [0.8, 1.7, 2.6, 3.5, 4.4]) sways.push(await middles(1, t));
   const [tops, feet] = [0, 1].map((n) => sways.map((v) => Math.abs(v[n] - calm[n]) / metre));
-  assert.ok(Math.max(...tops) > 0.006 && Math.max(...tops) < 0.06, `its top moves by ${tops} metres`);
+  assert.ok(Math.max(...tops) > 0.003 && Math.max(...tops) < 0.02, `its top moves by ${tops} metres`);
   assert.ok(Math.max(...feet) < 0.002, `its foot moves by ${feet} metres`);
   assert.deepEqual(await middles(1, 2.6), sways[2]);
 });
