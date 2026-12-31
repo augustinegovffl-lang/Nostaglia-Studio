@@ -829,14 +829,15 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, cast, lines, setup, direction } = project;
-  const sent = scenes.map(changesOf);
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: sent, part: true, knows: [...known.keys()], options: newOptions(), cast, lines, setup, words: direction && newLines() } });
+  const { id, scenes, direction } = project;
+  const [sent, whole] = [scenes.map(changesOf), newWhole()];
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { ...whole, scenes: sent, part: true, knows: [...known.keys()], options: newOptions(), words: direction && newLines() } });
   // As it was sent, because the scene on the page may be another one before the answer comes.
   const own = sent.map((s) => [s.id, WORKED_OUT.filter((k) => s[k] !== undefined).map((k) => [k, JSON.stringify(s[k])])]);
+  const wholeSent = Object.fromEntries(Object.entries(whole).map(([k, v]) => [k, JSON.stringify(v)]));
   try {
     const saved = await saving;
-    if (project?.id === id) { for (const [scene, parts] of own) Object.assign(known.get(scene) ?? {}, Object.fromEntries(parts)); take(saved); }
+    if (project?.id === id) { for (const [scene, parts] of own) Object.assign(known.get(scene) ?? {}, Object.fromEntries(parts)); Object.assign(wholeKnown, wholeSent); take(saved); }
     $('#save-state').textContent = 'Saved';
   } catch (err) {
     saveTimer ??= setTimeout(() => {}, 0); // still unsaved, so the next save tries again
@@ -854,7 +855,7 @@ let known = new Map(); // scene id -> what the app has for it, each part as text
 const WORKED_OUT = ['composite', 'durationSec', 'sayAt'];
 let stale = false; // the cards show something from before
 // The whole video as the app has it. Whatever differs from it from now on was changed on this page, also when the page is drawn anew before it is saved.
-const hears = (all) => { project = all; know(all.scenes); knowLines(all.direction?.words); knowOptions(all.options); };
+const hears = (all) => { project = all; project.cast ??= {}; know(all.scenes); knowLines(all.direction?.words); knowOptions(all.options); for (const k of WHOLE) wholeKnown[k] = JSON.stringify(all[k]); };
 const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
 const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
 const partsOf = (...all) => new Set(all.flatMap(Object.keys));
@@ -886,6 +887,10 @@ function showOptions() {
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
 }
+// These are sent in one piece each, and only when they were changed here: another window may have changed them since this page was opened.
+const WHOLE = ['title', 'cast', 'lines', 'setup'];
+const wholeKnown = {};
+const newWhole = () => Object.fromEntries(WHOLE.filter((k) => JSON.stringify(project[k]) !== wholeKnown[k]).map((k) => [k, project[k]]));
 function changesOf(scene) {
   const old = known.get(scene.id);
   if (!old) return scene;
@@ -918,7 +923,7 @@ function take(saved) {
   if (!project || (saved.id && saved.id !== project.id)) return; // somebody has gone to another page before the answer came
   const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier } = saved;
   Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, ordered, steps, ways, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed, openLines, wish, asking, others, earlier });
-  if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
+  if (!project.lines && saved.lines) { project.lines = saved.lines; wholeKnown.lines = JSON.stringify(saved.lines); renderLines(); }
   if (saved.direction) takeDirection(saved.direction);
   if (saved.options) takeOptions(saved.options);
   if (saved.scenes) takeScenes(saved.scenes);
@@ -945,7 +950,6 @@ function render() {
   stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
-  project.cast ??= {};
   showKind(project.options.kind, project.options.look);
   const filmed = projectIsFilm();
   // A story that was only written for the film look has nothing to show in the others.

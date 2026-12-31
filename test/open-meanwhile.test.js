@@ -7,7 +7,8 @@ import { ownLibrary } from './own-library.js';
 
 const { base, ok, add } = await ownLibrary(test);
 const { nextOfStory } = await import('../public/composite/stories.js');
-const { chooseVoice, linesOf, saysAgain } = await import('../src/autopilot/lines.js');
+const { chooseVoice, linesOf, saysAgain, voiceBack } = await import('../src/autopilot/lines.js');
+const { currentSpeech, setSpeech, speechKey } = await import('../src/media.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const { voiceFor } = await import('../src/voices.js');
@@ -68,12 +69,32 @@ test('A page that was open while a voice was chosen for a film doesn\'t take it 
   assert.deepEqual([getProject(id).options.voice, linesOf(getProject(id)).out, linesOf(getProject(id)).open], [voice, false, [1]]);
   assert.deepEqual(await change('Betsy talks again', false), [voice, 'piano']);
   assert.equal(getProject(id).options.voice, voice);
+
+  // A page from before an update still sends all settings with every change. It may not have heard of the voice, so that one stays.
+  await ok('PUT', `/api/projects/${id}`, { options: { ...getProject(id).options, voice: '', tune: 'none' } });
+  assert.deepEqual([getProject(id).options.voice, getProject(id).options.tune, linesOf(getProject(id)).out], [voice, 'none', false]);
+});
+
+test('A film that has lost its voice in that way gets it back, and nothing that was said takes credits again', async () => {
+  const id = await film('Betsy has lost her voice', { opening: 'Hm. Hello.' });
+  const p = chooseVoice(getProject(id));
+  const [first] = p.scenes;
+  setSpeech(p, first.id, { file: 'said.wav', seconds: 1, key: speechKey(p, first), by: 'eleven' });
+  const { voice } = p.options;
+  const lost = (change = () => {}) => { const x = structuredClone(p); x.options.voice = ''; change(x); return [voiceBack(x), x.options.voice, currentSpeech(x, x.scenes[0])?.file ?? null]; };
+  assert.deepEqual(lost(), [true, voice, 'said.wav']);
+  assert.deepEqual(lost((x) => { x.scenes[0].narration = 'Hm. Good evening.'; }), [false, '', null], 'nobody has said these words yet');
+  assert.deepEqual(lost((x) => { x.unsaid = 'left out'; }), [false, '', null], 'and whoever has left them out wanted it so');
 });
 
 test('What somebody chooses for a video is saved, also when the page is drawn anew before that', { skip: noPage }, async (t) => {
   const { id, options } = await ok('POST', '/api/projects', { idea: 'A boat on a quiet lake', options: { kind: 'memory' } });
   const page = await openPage(`${base}/#${id}`);
   t.after(() => page.close());
+  await page.run(() => until(() => !document.querySelector('#project').hidden, 'The page of the video'));
+  // Somebody gives it another name in a second window, and says who is in it.
+  const { cast } = await ok('PUT', `/api/projects/${id}`, { title: 'A boat in the evening', cast: { fern: { hair: 'curly', grown: true } } });
+  assert.deepEqual(Object.keys(cast), ['fern']);
   const [year, look] = await page.run(async () => {
     const field = await until(() => { const x = document.querySelector('#look'); return !document.querySelector('#project').hidden && x.options.length > 1 && x; }, 'The page of the video');
     const [when, said] = [document.querySelector('#year'), document.querySelector('#save-state')];
@@ -87,4 +108,5 @@ test('What somebody chooses for a video is saved, also when the page is drawn an
   });
   assert.notEqual(look, options.look);
   assert.deepEqual([getProject(id).options.look, getProject(id).options.year, year], [look, 1992, '1992']);
+  assert.deepEqual([getProject(id).title, getProject(id).cast], ['A boat in the evening', cast]);
 });

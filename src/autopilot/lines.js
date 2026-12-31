@@ -9,6 +9,7 @@ import { currentSpeech, hasWords, sayOf } from '../media.js';
 import { spokenOnly } from '../narration.js';
 import { mediaOf } from '../shot-files.js';
 import * as store from '../storage.js';
+import { sanitizeOptions } from '../storyboard.js';
 import { isChosen, isEleven, kindOf, nameOf, voiceFor, whyNot } from '../voices.js';
 import { lettersOf } from './credits.js';
 
@@ -17,7 +18,7 @@ const ownOf = (project, scene) => mediaOf(project, scene.id).recording ?? null;
 const inTens = (n) => Math.ceil(n / 10) * 10;
 const wordsIn = (project) => project.scenes.filter(hasWords).map((s) => `${s.id} ${s.narration.trim()}`).join('\n');
 // Whether they want the film without the words that stand in it now. With other words, or once they choose a voice, that is over.
-const isLeftOut = (project) => !project.options.voice && !!project.unsaid && project.unsaid === wordsIn(project);
+export const isLeftOut = (project) => !project.options.voice && !!project.unsaid && project.unsaid === wordsIn(project);
 // Whose voice it is: the one that says them now, the one that did before they left their words out, or the one that is meant for this kind of film.
 const voiceOf = (project) => project.options.voice || project.unsaidBy || voiceFor(kindOf(project));
 
@@ -76,9 +77,24 @@ function leaveOut(project, by = project.options.voice) {
   project.unsaid = wordsIn(project);
   return project;
 }
-// The same for whoever chooses on the page of the film that nobody speaks in it. before: whose voice it was. Without this the film would come out silent, and the Autopilot would
-// still show who says its lines.
-export const afterChoice = (project, before) => (project.direction && before && !project.options.voice && project.scenes.some(hasWords) ? leaveOut(project, before) : project);
+// The settings of a video as a page sends them, see newOptions() in public/app.js. Whoever chooses there that nobody speaks in a film with a direction has left its words out, as with the
+// button for it: without this the film would come out silent, and the Autopilot would still say whose voice it has. But a page that was opened before an update sends all of them with
+// every change (kind, which nobody can change there). It may only not have heard yet of a voice that was chosen in the meantime, so that one stays.
+export function takeSettings(project, sent) {
+  const { voice: before } = project.options;
+  const none = !!project.direction && !!before && sent.voice === '';
+  project.options = sanitizeOptions(none && sent.kind ? { ...sent, voice: before } : sent, project.options);
+  if (none && !sent.kind) leaveOut(project, before);
+}
+// Until the end of 2026 such a page did take the voice out of a film, right after the lines were said. Nobody has left them out there, so the voice comes back when the app starts, and what it
+// has said before takes no credits. Gives whether it did.
+export function voiceBack(project) {
+  if (!project.direction || project.options.voice || project.unsaid !== undefined) return false;
+  const then = { ...project, options: { ...project.options, voice: voiceOf(project) } };
+  if (!project.scenes.some((s) => hasWords(s) && !ownOf(project, s) && currentSpeech(then, s))) return false;
+  project.options.voice = then.options.voice;
+  return true;
+}
 // They want their words in it after all. Nobody says anything because of that. What was said before is heard again, and for all the rest the page names the voice, and
 // about how many credits it takes.
 export function saysAgain(project) {

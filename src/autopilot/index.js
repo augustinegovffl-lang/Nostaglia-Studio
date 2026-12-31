@@ -31,6 +31,7 @@ import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
+import { voiceBack } from './lines.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
 import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
@@ -75,6 +76,7 @@ function whyItRests(film) {
 // The app has to open, whatever is wrong with the memory of the Autopilot.
 export function begin() {
   try {
+    for (const { id } of store.listProjects()) anyway('Whether a film has lost its voice', () => { const project = store.getProject(id); if (voiceBack(project)) store.saveProject(project); });
     engine.begin();
     if (canRemember() && isThere()) notDone();
   } catch (err) {
