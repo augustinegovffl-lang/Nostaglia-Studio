@@ -3,7 +3,12 @@ import { MOMENT_TIMES } from './stage-words.js';
 import { createStage } from './stage.js';
 
 const wait = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const newCanvas = () => document.createElement('canvas');
+// The graphics chip lets go of everything when it is reset, for example as the Mac wakes up. The browser gives an empty canvas back a moment later, and most comes into it
+// again by itself. But what was painted only once, such as the light that a 3D figure stands in, is missing from then on, and nothing says so: their clothes are dark. So
+// it counts that this has happened, and not how it is now.
+const letGo = new WeakSet(); // the canvases that this has happened to
+const newCanvas = () => { const canvas = document.createElement('canvas'); canvas.addEventListener('webglcontextlost', () => letGo.add(canvas)); return canvas; };
+const isWhole = (canvas) => !letGo.has(canvas) && !canvas.getContext('webgl2')?.isContextLost();
 
 // ---------- Previews ----------
 const previews = new Map(); // what is in the shot -> picture
@@ -148,7 +153,7 @@ export async function drawWhile(busy, api) {
       const { drawing: job } = await api(`/api/draw?page=${page}`);
       if (!job) continue;
       try {
-        if (big?.key !== studioKey(job)) {
+        if (big?.key !== studioKey(job) || !isWhole(big.canvas)) {
           big?.close();
           big = null;
           big = { key: studioKey(job), ...(await openStudio(job)) };
@@ -178,10 +183,10 @@ async function drawShot({ canvas, begin, measure, draw }, job, api) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
       await draw(i, job);
-      if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('the graphics chip has let go of it'); // it would be black
-      pictures.push(await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);
-      }));
+      const picture = await new Promise((resolve) => { canvas.toBlob(resolve, type, 0.95); });
+      if (!isWhole(canvas)) throw new Error('the graphics chip has let go of it'); // the picture is black, or not all of it is there
+      if (!picture) throw new Error('no picture came out');
+      pictures.push(picture);
     }
     await sending; // send one batch while drawing the next
     sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type });

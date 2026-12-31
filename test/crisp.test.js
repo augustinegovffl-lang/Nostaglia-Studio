@@ -170,3 +170,59 @@ test('no program of a scene reads more pictures than a Mac allows', { skip: noPa
     assert.ok(most.length <= 16, `${most.length}: ${most}`);
   } finally { await page.close(); }
 });
+
+// The graphics chip is reset now and then, for example as a Mac wakes up. Everything on it is gone then, and the browser gives an empty canvas back. Most comes into it again
+// with the next picture, but not the light that a 3D figure stands in, so the clothes of the viewer would be dark for the rest of the film, and nobody would notice it.
+test('a film in the middle of which the graphics chip was reset is drawn again from its first picture, and the page brings its scene back', { skip: noPage }, async () => {
+  const { base, project } = await withDisc({ background: { place: 'evening-hill' }, seconds: 6 });
+  const page = await openPage(base);
+  try {
+    const plan = planOf(project, cleanScene({ ...project.scenes[0].composite, camera: { kind: 'you' }, you: { does: [{ id: 'a1', what: 'out' }], wait: 0, car: { side: 'left' } } }));
+    const said = await page.run(async (plan) => {
+      const chips = new Map();
+      const [context, blob] = [HTMLCanvasElement.prototype.getContext, HTMLCanvasElement.prototype.toBlob];
+      HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const gl = context.call(this, kind, ...more); if (kind === 'webgl2' && gl) chips.set(this, gl); return gl; };
+      let made = 0;
+      // After its third picture the chip is reset, and everything is over before the next one is drawn.
+      HTMLCanvasElement.prototype.toBlob = function (then, ...more) {
+        made += 1;
+        if (made !== 3) { blob.call(this, then, ...more); return; }
+        const chip = chips.get(this).getExtension('WEBGL_lose_context');
+        blob.call(this, (picture) => {
+          this.addEventListener('webglcontextrestored', () => { setTimeout(() => then(picture), 50); }, { once: true });
+          chip.loseContext();
+          setTimeout(() => chip.restoreContext(), 50);
+        }, ...more);
+      };
+      const { drawWhile } = await import('/blocks.js');
+      const job = { id: 'one', composition: plan, compositionKey: 'one', width: 90, height: 160, frames: 5, fps: 5, passes: 1, png: true };
+      const said = [];
+      let open = true;
+      try {
+        await drawWhile(async () => open, async (path, { body } = {}) => {
+          if (path.startsWith('/api/draw?')) return { drawing: job };
+          if (path.includes('/measured')) return {};
+          said.push(body?.message ?? `${path.match(/from=\d+&count=\d+/)}`);
+          if (path.includes('/frames')) open = false;
+          return {};
+        });
+      } finally { Object.assign(HTMLCanvasElement.prototype, { getContext: context, toBlob: blob }); }
+      return [...said, `${chips.size} times`];
+    }, plan);
+    assert.deepEqual(said, ['the graphics chip has let go of it', 'from=0&count=5', '2 times'], 'with a new drawing, in which nothing is missing');
+
+    // The page of the film, which nobody touches.
+    await page.go(`${base}/#${project.id}`);
+    const back = await page.run(async () => {
+      const there = () => { const c = document.querySelector('.composer-canvas'); return c?.width > 1 && document.querySelector('.composer-veil')?.hidden ? c : null; };
+      const first = await until(there, 'the scene');
+      const chip = first.getContext('webgl2').getExtension('WEBGL_lose_context');
+      chip.loseContext();
+      await new Promise((r) => { setTimeout(r, 100); }); // it can only be given back once the page has heard of it
+      chip.restoreContext();
+      const next = await until(() => { const c = there(); return c !== first && c; }, 'the scene after the chip was reset');
+      return !next.getContext('webgl2').isContextLost();
+    });
+    assert.ok(back, 'it is drawn anew, on a canvas of its own');
+  } finally { await page.close(); }
+});
