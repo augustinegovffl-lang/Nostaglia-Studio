@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
+import { noPage, openPage } from './in-page.js';
 
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
@@ -13,7 +14,7 @@ if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_D
 const { createServer } = await import('../server.js');
 const { stillAt } = await import('../src/composite/film.js');
 const { getProject } = await import('../src/storage.js');
-const { cleanScene } = await import('../public/composite/plan.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { drawnIn, enlarged } = await import('../public/composite/crisp.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const skip = BROWSER ? false : 'needs a browser without a window';
@@ -105,7 +106,8 @@ test('a soft change of colour stays one, and half as sure means less of it', () 
 });
 
 const [w, h] = [540, 960];
-test('in the drawing of a scene it is seen only from close by, and from further away the picture is the same point by point', { skip }, async () => {
+// The app with the disc in its library, and a scene with it.
+async function withDisc(more) {
   const server = createServer().listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   test.after(() => { server.close(); server.closeAllConnections(); });
@@ -116,8 +118,12 @@ test('in the drawing of a scene it is seen only from close by, and from further 
   const { id } = await call('POST', '/api/library/trays', {});
   await call('POST', `/api/library/trays/${id}?name=disc.png`, fs.readFileSync(file), 'application/octet-stream');
   const { profile, asset } = (await call('PUT', `/api/library/trays/${id}`, { type: 'prop' })).added.at(-1);
-  const made = await call('POST', '/api/composites', { title: 'A disc', uses: [{ profile, asset }], seconds: 2 });
-  const project = getProject(made.id);
+  const made = await call('POST', '/api/composites', { title: 'A disc', uses: [{ profile, asset }], ...more });
+  return { base, project: getProject(made.id) };
+}
+
+test('in the drawing of a scene it is seen only from close by, and from further away the picture is the same point by point', { skip }, async () => {
+  const { project } = await withDisc({ seconds: 2 });
   const [scene] = project.scenes;
   const seen = async (name, keys, t) => {
     const things = [{ ...scene.composite.things[0], tall: 1, turn: undefined, sway: undefined, keys, shadow: false, look: { asIs: true } }];
@@ -138,4 +144,29 @@ test('in the drawing of a scene it is seen only from close by, and from further 
   assert.ok(rim > 150, `${rim}`);
   const over = line.slice(rim - 4, rim + 12);
   assert.ok(wayOver(over) <= 3, `${wayOver(over)} points at its edge: ${over}`);
+});
+
+// Every picture that a program of the graphics chip reads takes one of its places. A Mac has 16 for one program and other computers have more, so a scene that needs
+// 17 would be drawn here and be missing there.
+test('no program of a scene reads more pictures than a Mac allows', { skip: noPage }, async () => {
+  const { base, project } = await withDisc({ background: { place: 'evening-hill' }, seconds: 6 });
+  const page = await openPage(base);
+  try {
+    const plan = planOf(project, cleanScene({ ...project.scenes[0].composite, camera: { kind: 'you' }, you: { does: [{ id: 'a1', what: 'out' }], wait: 0, car: { side: 'left' } } }));
+    const programs = await page.run(async (plan) => {
+      const made = [];
+      const link = WebGL2RenderingContext.prototype.linkProgram;
+      WebGL2RenderingContext.prototype.linkProgram = function (program) { link.call(this, program); made.push([this, program]); };
+      const { createComposition } = await import('/composite/engine.js');
+      const scene = await createComposition(document.createElement('canvas'), { width: 90, height: 160 });
+      await scene.lay(plan);
+      await scene.ready(3);
+      scene.draw(3);
+      const kinds = Object.entries(Object.getOwnPropertyDescriptors(WebGL2RenderingContext)).filter(([name]) => /^(UNSIGNED_|INT_)?SAMPLER_/.test(name)).map(([, { value }]) => value);
+      return made.map(([gl, program]) => Array.from({ length: gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) }, (_, i) => gl.getActiveUniform(program, i)).filter((u) => kinds.includes(u.type)).flatMap((u) => Array(u.size).fill(u.name)));
+    }, plan);
+    for (const name of ['fineMap', 'nearer', 'boneTexture', 'cPattern']) assert.ok(programs.some((p) => p.includes(name)), `${name} is read: a thing, the place, the viewer and their car are drawn`);
+    const most = programs.reduce((a, b) => (b.length > a.length ? b : a));
+    assert.ok(most.length <= 16, `${most.length}: ${most}`);
+  } finally { await page.close(); }
 });
