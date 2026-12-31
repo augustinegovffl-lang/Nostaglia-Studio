@@ -95,10 +95,15 @@ test('Whoever opens the app finds their film there, and its button is the only b
   const { id } = await ok('POST', '/api/composites', { title: 'A can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
   await comes('First comes its opening picture');
   assert.deepEqual((await seen()).bright, ['Go on with it']);
-  // Somebody writes down another idea: the button for that one is bright as well, as long as it is there.
+  // Somebody writes down another idea, or presses one of the app: the button for that one is the bright one then, also when the strip above it is drawn anew. The film's button stays in its place.
   const writes = (text) => page.run((words) => { const box = document.querySelector('#idea'); box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+  const goesOn = () => page.run(() => [...document.querySelectorAll('#going button')].filter((b) => b.checkVisibility()).at(-1).textContent);
   await writes('A cat in a small boat');
-  assert.equal((await seen()).bright.length, 2);
+  assert.deepEqual([(await seen()).bright, await goesOn()], [['Make a quick preview'], 'Go on with it']);
+  await writes('');
+  assert.deepEqual((await seen()).bright, ['Go on with it']);
+  await page.run(() => { document.querySelector('#idea-wall button').click(); });
+  assert.deepEqual([(await seen()).bright, await goesOn()], [['Make a quick preview'], 'Go on with it']);
   await writes('');
   assert.deepEqual((await seen()).bright, ['Go on with it']);
 
