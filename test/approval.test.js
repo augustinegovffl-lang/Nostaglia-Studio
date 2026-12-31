@@ -14,6 +14,7 @@ const { piecesOfFiles } = await import('../src/approval/pieces.js');
 const { eyesAtTime, seedOf } = await import('../public/composite/eyes.js');
 const { planOf } = await import('../public/composite/plan.js');
 const { drawnKey } = await import('../src/composite/film.js');
+const { stepsOf } = await import('../src/composite/steps.js');
 const { needProfile } = await import('../src/library.js');
 const { currentClip } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
@@ -449,6 +450,27 @@ test('in a film with a plan, a scene that only goes on from one with a yes isn\'
   saveProject(p);
   await runFor(id, { kind: 'pictures' });
   assert.deepEqual([asksOf(getProject(id)).length, looksIn(id), getProject(id).waiting ?? null], [0, 0, null], 'so nothing is drawn for a question, and nothing waits');
+
+  // Three scenes are finished, and only now they mark the pupils a little better. What is finished stays, so nobody is asked about any of it again, not even about the
+  // opening picture. Only the next one is shown with them.
+  const marked = getProject(id);
+  marked.kit[robin.asset].eyes[0].x += 0.01;
+  saveProject(marked);
+  const now = () => getProject(id);
+  const files = () => now().scenes.map((s) => currentClip(now(), s)?.file ?? null);
+  assert.deepEqual([files(), stepsOf(now()).opening], [['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4', null], true]);
+  await runFor(id, { kind: 'pictures' });
+  assert.deepEqual([asksOf(now()).map((a) => a.name), files().slice(0, 3)], [['Scene 4'], ['clip-1.mp4', 'clip-2.mp4', 'clip-3.mp4']]);
+  await sayYes(id);
+  // Whoever wants a finished one made once more sees it with the new pupils first.
+  const asked = structuredClone(now());
+  await runFor(id, { kind: 'clip', sceneId: now().scenes[1].id });
+  assert.deepEqual(asksOf(now()).map((a) => a.name), ['Scene 2']);
+  // And when the one with the new pupils is finished too, the scene after it only goes on, as before.
+  Object.assign(p, asked);
+  kept(4);
+  next({ what: 'wait', seconds: 1 });
+  assert.equal(asks(5), false);
 });
 
 test('a place that an AI has painted once more from another spot belongs to the yes, and so does where the eyes begin', { skip: noBrowser }, async () => {

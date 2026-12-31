@@ -66,7 +66,7 @@ import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
 import { asksBefore, keepMeasured, measureOpen } from './approval/index.js';
 import { isMeeting, mayMove } from './approval/moments.js';
-import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
+import { askAgain, currentLook, drawLook, hasYes, keepLook, staysAsItIs } from './approval/look.js';
 import { isPainted, pausesFor, STAR, stayOut } from './approval/painted.js';
 import { asksAfter, orderDone, orders, starNeedsWay } from './approval/redraw.js';
 import { comesFromFile } from './approval/ways.js';
@@ -2176,7 +2176,7 @@ async function makeComposite(run) {
   while (run.kind !== 'join') {
     letBy(run);
     const project = change(run, (p) => { delete p.waiting; });
-    const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : run.kind === 'pictures' || !currentClip(project, s)));
+    const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : run.kind === 'pictures' ? !staysAsItIs(project, s) : !currentClip(project, s)));
     if (await asksFirst(run, todo) || run.kind === 'pictures') return;
     // A scene gets the time that its words take, so a voice says them before it is drawn, and in the end once more, when somebody has written others meanwhile.
     if (!only && (!spoken || !todo.length)) {
