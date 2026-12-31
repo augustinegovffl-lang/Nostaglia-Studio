@@ -579,14 +579,15 @@ async function handle(req, res) {
           if (body.scenes !== undefined && activeRun(b)?.kind === 'write') throw new HttpError(409, 'The shots are still being written.');
           if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
-          if (body.scenes !== undefined) {
+          const wrote = body.words !== undefined && !!project.direction; // what the viewer says in their film
+          if (body.scenes !== undefined || wrote) {
             const before = new Map(project.scenes.map((s) => [s.id, s]));
             // The page only sends what somebody changed in a scene (part), because the work on the video can change the rest meanwhile.
-            const sent = body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes;
+            const sent = body.scenes === undefined ? project.scenes : body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes;
             // The next scene of a film may have been put together somewhere else in that time. The page doesn't know it yet (knows), so nobody has taken it away there.
             if (isComposite(project.options) && Array.isArray(body.knows)) for (const [i, s] of project.scenes.entries()) if (!body.knows.includes(s.id) && !sent.some((x) => x?.id === s.id)) sent.splice(i, 0, s);
             project.scenes = sanitizeScenes(sent);
-            if (body.words !== undefined && project.direction) takeWords(project, body.words);
+            if (wrote) takeWords(project, body.words);
             // The scene after one that has become longer or shorter may be there already.
             for (const [i, s] of project.scenes.entries()) {
               const was = before.get(s.id)?.composite;

@@ -153,4 +153,7 @@ test('A line that somebody writes for a scene while the app puts it together get
   // What is written in the scene itself stays as long as nobody writes another line for it.
   await ok('PUT', `/api/projects/${id}`, { part: true, scenes: [{ id: opening }, { id: second, narration: 'Such a long time.' }], knows: [opening, second], words: {} });
   assert.deepEqual(says(), ['', 'Such a long time.']);
+  // Lines alone are enough.
+  await ok('PUT', `/api/projects/${id}`, { words: { walk: 'It has been so long.' } });
+  assert.deepEqual(says(), ['', 'It has been so long.']);
 });
