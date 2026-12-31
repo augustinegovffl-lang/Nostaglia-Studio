@@ -33,18 +33,20 @@ test('no painting jumps in or out, whatever a hand does and from wherever it is 
   let seed = 7;
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const anywhere = () => V(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1).normalize();
-  for (let way = 0; way < 60; way += 1) {
-    // From one of the paintings to another one, or to anywhere.
+  for (let way = 0; way < 1500; way += 1) {
+    // From one of the paintings to another one, or to anywhere, in steps of one degree.
     const [p, q] = [looks[way % looks.length], looks[Math.floor(random() * looks.length)]];
-    const [from, to] = [V(...p.from), way % 3 ? V(...q.from) : anywhere()];
-    const steps = Math.max(8, Math.ceil(from.angleTo(to) * 180 / Math.PI), Math.ceil(Math.abs(p.curl - q.curl)));
+    const [from, to] = [V(...p.from).normalize(), way % 3 ? V(...q.from).normalize() : anywhere()];
+    const angle = from.angleTo(to);
+    const axis = from.clone().cross(to).normalize();
+    const steps = Math.max(8, Math.ceil(angle * 180 / Math.PI), Math.ceil(Math.abs(p.curl - q.curl)));
     let last = null;
     for (let k = 0; k <= steps; k += 1) {
-      const view = from.clone().lerp(to, k / steps).normalize().toArray();
+      const view = from.clone().applyAxisAngle(axis, angle * k / steps).toArray();
       const now = much(view, p.curl + (q.curl - p.curl) * (k / steps));
-      assert.ok(now.every((x) => x >= 0 && x <= 1), `${now}`);
-      assert.ok(Math.abs(now.reduce((s, x) => s + x, 0) - 1) < 1e-9, `${now}`);
-      if (last) for (const [i, x] of now.entries()) assert.ok(Math.abs(x - last[i]) < 0.45, `${looks[i].name} goes from ${last[i].toFixed(2)} to ${x.toFixed(2)} within one step of ${way}`);
+      if (!now.every((x) => x > -1e-9 && x < 1 + 1e-9) || Math.abs(now.reduce((s, x) => s + x, 0) - 1) > 1e-9) assert.fail(`${way}: ${now}`);
+      const i = last ? now.findIndex((x, n) => Math.abs(x - last[n]) > 0.42) : -1;
+      assert.equal(i, -1, `${looks[i]?.name} goes from ${last?.[i]?.toFixed(2)} to ${now[i]?.toFixed(2)} within one step of ${way}`);
       last = now;
     }
   }
