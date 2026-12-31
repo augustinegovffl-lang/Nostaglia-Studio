@@ -14,6 +14,7 @@ const { describeJob } = await import('../src/autopilot/index.js');
 const { edit, one } = await import('../src/autopilot/db.js');
 const { askingOf, describeFilm } = await import('../src/autopilot/directed.js');
 const { addJob, answer, stopJob } = await import('../src/autopilot/engine.js');
+const { keepClip } = await import('../src/composite/film.js');
 const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
 
 const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
@@ -131,6 +132,8 @@ test('Whoever opens the app finds their film there, and its button is the only b
   assert.match(await inPlace(), /When it is there, the next step stands here\. Show me how far it is$/);
   // When several scenes are made one after the other, the first of them may wait for their yes already. They read that here too, and don't have to wait for the others.
   const { scenes: [first] } = getProject(id);
+  const made = (is) => { const p = getProject(id); if (is) keepClip(p, p.scenes[0], { file: 'scene-1.mp4', seconds: 5, beside: { rows: [] } }, new Set()); else p.media[first.id].clips = []; saveProject(p); };
+  made(true);
   const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: first.id }, project: id });
   edit('jobs', job, { state: 'asking', step: 'scene-ok' });
   await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('waits for your yes')));
@@ -144,6 +147,7 @@ test('Whoever opens the app finds their film there, and its button is the only b
   answer(job, { yes: true, pick: 'next' });
   assert.deepEqual([describeFilm(getProject(id)).scenes[0].job.said, describeJob(one('SELECT * FROM jobs WHERE id = ?', job)).answered, askingOf(getProject(id))], [true, true, null]);
   stopJob(job);
+  made(false);
   await page.run(() => until(() => document.querySelector('.composer-makes').innerText.includes('It is being made right now')));
   await page.run(async () => { document.querySelector('#stop').click(); await until(() => document.querySelector('.composer-makes .primary')); });
   assert.match(await inPlace(), /Make this scene$/, 'and it is there again when somebody has stopped it');
@@ -199,6 +203,8 @@ test('Whatever breaks while the app works out how far a film is, the way into it
   const who = await add('betsy', 'can');
   const { id } = await ok('POST', '/api/composites', { title: 'A third can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } });
   const film = getProject(id);
+  keepClip(film, film.scenes[0], { file: 'scene-1.mp4', seconds: 5, beside: { rows: [] } }, new Set());
+  saveProject(film);
   const job = addJob({ kind: 'scene', title: 'Scene 1', wants: { scene: film.scenes[0].id }, project: id });
   edit('jobs', job, { state: 'asking', step: 'scene-ok', note: 'Scene 1 is made. Only you can say whether it is right.' });
   const [log, usual] = [[], console.error];

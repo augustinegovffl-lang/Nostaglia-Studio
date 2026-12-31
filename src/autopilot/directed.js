@@ -444,7 +444,7 @@ function sceneElsewhere(job) {
   if (asks && !file) { asksNoMore(job.id, 'film'); return; }
   // It was made again there. What has made it still looks at it for a moment, and after an emergency stop nothing goes on by itself.
   const [wish, seen] = [wishIn(job), asks && one("SELECT gave FROM steps WHERE job = ? AND name = 'look'", job.id)?.gave?.file];
-  const made = asks ? file !== seen : job.step === 'film' && !!file && (job.note === OVER || (wish?.pick !== 'better' && (job.state === 'failed' || isAnother(wish, file))));
+  const made = asks ? !!seen && file !== seen : job.step === 'film' && !!file && (job.note === OVER || (wish?.pick !== 'better' && (job.state === 'failed' || isAnother(wish, file))));
   if (made && !activeRun(video.id) && !emergency()) asksAnew(job.id, asks ? 'look' : 'film');
 }
 // Somebody has said yes to a scene somewhere else, in its review or on the page of the film, or has changed it instead of answering. Then nobody has to be asked for it again,
