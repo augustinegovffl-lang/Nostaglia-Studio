@@ -334,12 +334,14 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76, gentle 
 }
 
 // ---------- Where the eyes go ----------
-// looks: [{ at, to: name or [x, y, z], over: seconds, turn, down }], in order. find(name, t) gives a place in the world.
+// looks: [{ at, to: name or [x, y, z], over: seconds, turn, down }], in order. find(name, t) gives a place in the world. faced: how the body stands when a scene goes on from
+// another one, for the look that it begins with. When the body turns then, the eyes stay where they are, as everybody's do, and go along with it only after a while.
 // The answer is a direction: yaw (0 looks along -z, to the right is more) and pitch (down is less than 0).
+const STAYS = 1.2; // seconds
 export function planLooks(looks, find) {
   const list = [...looks].sort((a, b) => a.at - b.at);
   const direction = (l, eye, t, turn) => {
-    if (l.to === 'path') return { yaw: turn + (l.turn || 0) * RAD, pitch: (l.down ?? -13) * RAD };
+    if (l.to === 'path') return { yaw: turn + (l.turn || 0) * RAD + (l.faced === undefined ? 0 : near(turn, l.faced) * (1 - ease(t / STAYS))), pitch: (l.down ?? -13) * RAD };
     const [x, y, z] = Array.isArray(l.to) ? l.to : find(l.to, t);
     const [dx, dy, dz] = [x - eye[0], y - eye[1], z - eye[2]];
     return { yaw: Math.atan2(dx, -dz) + (l.turn || 0) * RAD, pitch: Math.atan2(dy, Math.hypot(dx, dz)) + (l.up || 0) * RAD };
