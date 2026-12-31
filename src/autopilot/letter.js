@@ -205,6 +205,7 @@ export async function letter({ experiment = null } = {}) {
     ...jobs.map((job) => safely(`"${job.title}"`, () => jobPart(job, told))),
     ['WHAT WENT WRONG, the newest first', ...know("SELECT at, level, text, more FROM events WHERE level IN ('warn', 'bad') ORDER BY id DESC LIMIT 15").map(eventLine)],
     safely('THE LOG OF THE APP', () => logOf('THE LOG OF THE APP, its end', 'app.log', 12)),
+    safely('THE LOG OF THE LAST UPDATE', () => logOf('THE LOG OF THE LAST UPDATE, its end', 'update.log', 6)), // when a new version didn't open in its place, only this one says why
     safely('THE LOG OF THE MODELS', () => logOf('THE LOG OF THE PICTURE AND VIDEO MODELS, its end', 'comfyui.log', 30)),
     ['WHAT HAPPENED, the newest first', ...know("SELECT at, level, text, more FROM events WHERE level NOT IN ('warn', 'bad') ORDER BY id DESC LIMIT 25").map(eventLine)],
   ];
