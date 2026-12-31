@@ -8,6 +8,7 @@ import * as modules from 'node:module';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
+import { noPage, openPage } from './in-page.js';
 import { Matrix4, MeshStandardMaterial, Vector3 } from '../public/vendor/three/three.module.js';
 
 const dir = sandbox();
@@ -233,4 +234,93 @@ test('blades lean over the edge of a shoe where there is grass, none grow out of
   assert.ok(grass.green > 0.06 && grass.green < 0.5, `blades in front of ${Math.round(grass.green * 100)} % of the rubber that is seen`);
   assert.ok(grass.other > grass.green * 2, 'and it is darker between them');
   assert.equal(road_.other, 0, 'on the road the shoes stay as they are');
+});
+test('a hand comes over what it takes with its fingers in sight, and none of them goes through it on the way', { skip: noPage }, async () => {
+  const { createServer } = await import('../server.js');
+  const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+  const { eyesOf, youOf } = await import('../public/composite/you.js');
+  const { tall, facing } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'composite', 'things', 'gas-can', 'thing.json')));
+  // The real gas can beside the way, at three places and turned each time, taken by either hand. Moments: how much of the time is over that the hand has for it.
+  const moments = [0.3, 0.4, 0.5, 0.58, 0.64, 0.7, 0.76, 0.82, 0.88, 0.94, 0.99, 1.03];
+  const kit = { can: { id: 'can', name: 'Can', kind: 'model', original: [{ file: 'can.glb' }], figure: { size: { x: 0.354, y: 0.47, z: 0.158 }, clips: [], moves: [], head: null, eyes: [] } }, hill: { id: 'hill', name: 'A hill', kind: 'picture', original: [{ file: 'hill.png' }], width: 360, height: 640, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 } } };
+  const all = [[{ side: 2.4, far: 5 }, facing, 'right'], [{ side: -1.6, far: 4.2 }, 0, 'right'], [{ side: 0.8, far: 6 }, 120, 'left']].map(([at, turn, hand]) => {
+    const scene = cleanScene({ ...blankScene(), background: { asset: 'hill' }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, camera: { kind: 'you' }, things: [{ id: 't1', asset: 'can', name: 'Can', tall, keys: [{ t: 0, ...at }], look: { facing: turn } }], you: { wait: 0.5, does: [{ id: 'a1', what: 'take', thing: 't1', hand }] } });
+    const plan = planOf({ id: 'over-the-can', kit }, { ...scene, seconds: 20 });
+    const { you, body } = youOf(plan);
+    const [hold] = you.holds;
+    const when = moments.map((k) => hold.reach + k * (hold.from - hold.reach));
+    return { at: [at.side, 0, -at.far], turn, hand: hold.hand, you, states: when.map((t) => body(t)), eyes: when.map((t) => { const e = eyesOf(plan, t, -1); return [e.x, plan.view.eye + e.y, -e.z]; }) };
+  });
+  assert.deepEqual(all.map((one) => one.hand), ['right', 'right', 'left']);
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const page = await openPage(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const found = await page.run(async (list, high) => {
+      const THREE = await import('three');
+      const { makeBody } = await import('/composite/body.js');
+      const { GLTFLoader } = await import('/vendor/three/addons/loaders/GLTFLoader.js');
+      const body = await makeBody({ tall: 1.74, skin: 'drawn' });
+      const { scene: can } = await new GLTFLoader().loadAsync('/composite/things/gas-can/gas-can.glb');
+      const V = (...v) => new THREE.Vector3(...v);
+      return list.map(({ at, turn, hand, you, states, eyes }) => {
+        const box = new THREE.Box3().setFromObject(can);
+        const place = new THREE.Matrix4().makeRotationY((turn * Math.PI) / 180).setPosition(...at).multiply(new THREE.Matrix4().makeScale(...Array(3).fill(high / (box.max.y - box.min.y)))).multiply(new THREE.Matrix4().makeTranslation(...box.getCenter(V()).setY(box.min.y).negate().toArray()));
+        const pieces = [];
+        can.traverse((o) => {
+          if (!o.isMesh) return;
+          const { position } = o.geometry.attributes, { index } = o.geometry;
+          const p = Array.from({ length: position.count }, (_, i) => V().fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld).applyMatrix4(place).toArray());
+          for (let i = 0; i < index.count; i += 3) pieces.push([0, 1, 2].map((k) => p[index.getX(i + k)]));
+        });
+        const room = new THREE.Box3().setFromPoints(pieces.flat().map((p) => V(...p)));
+        // Whether a point is inside of it: a ray from there goes out through it once more than in. Its thin rims can lie, so two of three rays decide.
+        const inside = (p) => [[0, 1, 2], [1, 2, 0], [2, 0, 1]].filter(([u, v, w]) => {
+          let through = 0;
+          for (const [a, b, c] of pieces) {
+            const wide = (b[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (b[v] - a[v]);
+            const s = ((p[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (p[v] - a[v])) / wide;
+            const t = ((b[u] - a[u]) * (p[v] - a[v]) - (p[u] - a[u]) * (b[v] - a[v])) / wide;
+            if (wide && s >= 0 && t >= 0 && s + t <= 1 && a[w] + s * (b[w] - a[w]) + t * (c[w] - a[w]) > p[w]) through += 1;
+          }
+          return through % 2;
+        }).length > 1;
+        return states.map((state, n) => {
+          body.set(state, you);
+          const { hands, arms } = body.viewer;
+          const h = hands[hand];
+          h.object.updateMatrixWorld(true);
+          h.mesh.skeleton.update();
+          const { position, skinIndex, skinWeight } = h.mesh.geometry.attributes;
+          const bones = h.mesh.skeleton.boneMatrices;
+          let deep = 0;
+          for (let i = 0; i < position.count; i += 3) {
+            const p = V();
+            for (let k = 0; k < 4; k += 1) { const w = skinWeight.getComponent(i, k); if (w) p.addScaledVector(V().fromBufferAttribute(position, i).applyMatrix4(new THREE.Matrix4().fromArray(bones, skinIndex.getComponent(i, k) * 16)), w); }
+            if (room.containsPoint(p) && inside(p.toArray())) deep += 1;
+          }
+          const bone = (name) => V().setFromMatrixPosition(h.bones[h.index[name]].matrixWorld);
+          const seen = ['index', 'middle', 'ring', 'pinky'].map((f) => { const [a, b] = ['proximal', 'distal'].map((part) => bone(`${f}-finger-phalanx-${part}`)); return (b.clone().sub(a).angleTo(b.clone().sub(V(...eyes[n]))) * 180) / Math.PI; });
+          const { joint, end } = arms[hand].at;
+          return { inside: deep / Math.ceil(position.count / 3), seen: seen.reduce((a, b) => a + b) / 4, wrist: (end.clone().sub(joint).angleTo(V(0, -1, 0).transformDirection(h.object.matrix)) * 180) / Math.PI, fist: body.viewer.fist(hand).toArray() };
+        });
+      });
+    }, all, tall);
+    for (const [n, list] of found.entries()) {
+      const said = (i) => `with the ${all[n].hand} hand at ${moments[i]} of its way, place ${n + 1}`;
+      const apart = (i) => Math.hypot(...list[i].fist.map((v, k) => v - list[i - 1].fist[k]));
+      const fast = list.map((_, i) => (i ? apart(i) / (moments[i] - moments[i - 1]) : 0));
+      const top = fast.indexOf(Math.max(...fast));
+      for (const [i, { inside, seen, wrist }] of list.entries()) {
+        // While the fingers are on their way, nothing of the hand is in the can. Around the bar its skin lies on it, as it does while the hand holds it.
+        if (moments[i] < 0.83) assert.ok(inside < 0.002, `${(inside * 100).toFixed(1)} percent of the hand are in the can, ${said(i)}`);
+        else assert.ok(inside < list.at(-1).inside + 0.02, `${(inside * 100).toFixed(1)} percent of the hand are in the can, ${said(i)}`);
+        // Fingers that point away from the eyes are only round ends.
+        if (moments[i] >= 0.5 && moments[i] < 0.65) assert.ok(seen > 38, `the fingers point away from the eyes, ${seen.toFixed(0)} degrees, ${said(i)}`);
+        assert.ok(wrist < 58, `the wrist bends by ${wrist.toFixed(0)} degrees, ${said(i)}`);
+        if (i > top) assert.ok(fast[i] < fast[i - 1] * 1.05 + 0.02, `the hand stops and starts again, ${fast.map((v) => v.toFixed(2)).join(' ')}, ${said(i)}`);
+      }
+      assert.ok(apart(list.length - 1) < 0.004, `the hand jumps when it has the can, ${(apart(list.length - 1) * 1000).toFixed(0)} mm, place ${n + 1}`);
+    }
+  } finally { await page.close(); server.close(); server.closeAllConnections(); }
 });

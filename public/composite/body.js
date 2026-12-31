@@ -14,7 +14,7 @@ import { jacket } from './jacket.js';
 import { loadLooks, realHand } from './real-hand.js';
 import { shoe } from './shoe.js';
 import { filmTime } from './moves.js';
-import { easedAt, gripAt, shownAt, swingsAt, tiltAt } from './you.js';
+import { besideLeg, easedAt, gripAt, shownAt, swingsAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
 const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
@@ -27,6 +27,11 @@ const FINGERS = [...['index', 'middle', 'ring', 'pinky'].flatMap((f, i) => {
   const [palm, first, second, last, tip] = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map((n) => `${f}-finger-${n}`);
   return [[palm, first, 0.0125, 0.0115 * k], [first, second, 0.0098 * k, 0.0088 * k], [second, last, 0.0086 * k, 0.0076 * k], [last, tip, 0.0075 * k, 0.0062 * k]];
 }), ['thumb-metacarpal', 'thumb-phalanx-proximal', 0.0145, 0.0112], ['thumb-phalanx-proximal', 'thumb-phalanx-distal', 0.0106, 0.0098], ['thumb-phalanx-distal', 'thumb-tip', 0.0095, 0.0078]];
+// How a hand comes to what it takes from above. there: when it has arrived, as a part of its time. up: degrees that its wrist is bent up on the way, so that its
+// fingers point at what it takes and the eyes see them, and turns: when they turn down. above: how far over it the hand comes, in metres, and down: when it goes
+// down. bends: when the fingers curl over it, as far as half says, and shuts: when they close around it. Each of these is [begins, how long it takes].
+const TAKES = { there: 0.98, up: 62, turns: [0.6, 0.36], above: 0.17, down: [0.61, 0.38], bends: [0.62, 0.25], half: 0.7, shuts: [0.78, 0.1] };
+const RAD = Math.PI / 180;
 const EASY = 46; // degrees that a wrist bends at most while it holds up something heavy
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -96,15 +101,18 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   const grass = inTheGrass(Object.values(parts), { size: viewer.size });
   // Everything that takes light away from something close to it, as round bars.
   const V0 = (m, x, y, z) => V(x, y, z).applyMatrix4(m);
+  const near = { right: [], left: [] }; // the same for what is close to a hand, see near-you.js
   function shade() {
     const { size } = viewer;
     const bars = { arms: [], hands: [], legs: [], shoes: [] };
     for (const side of ['right', 'left']) {
       const hand = viewer.hands[side];
       const spots = hand.bones.map((b) => V().setFromMatrixPosition(b.matrix).applyMatrix4(hand.object.matrix));
-      light[side].bars(FINGERS.map(([a, b, r, s]) => [spots[hand.index[a]], spots[hand.index[b]], r * size, s * size]));
+      const fingers = FINGERS.map(([a, b, r, s]) => [spots[hand.index[a]], spots[hand.index[b]], r * size, s * size]);
+      light[side].bars(fingers);
       const [arm, thigh] = [viewer.arms[side].at, viewer.legs[side].at];
       bars.arms.push([arm.top, arm.joint, 0.058 * size, 0.05 * size], [arm.joint, arm.end, 0.05 * size, 0.04 * size]);
+      near[side] = [...fingers, ...bars.arms.slice(-2)];
       bars.hands.push([spots[hand.index.wrist], spots[hand.index['middle-finger-phalanx-intermediate']], 0.03 * size, 0.026 * size]);
       bars.legs.push([thigh.top, thigh.joint, 0.082 * size, 0.062 * size], [thigh.joint, thigh.end, 0.06 * size, 0.062 * size]);
       const foot = viewer.shoes[side].object.children.find((o) => o.isBone).matrix;
@@ -133,6 +141,12 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     const dir = (a, up, front) => [cos * a + sin * front, up, sin * a - cos * front];
     return { along: dir(-0.1 * out, -0.55, 0.83), back: dir(0.45 * out, 0.72, 0.52) };
   };
+  // The wrist bent up by so many degrees, so that the fingers point forward instead of down.
+  const stretched = ({ along, back }, up) => {
+    const [a, b] = [along, back].map((v) => V(...v).normalize());
+    const axis = V().crossVectors(a, b).normalize();
+    return { along: a.applyAxisAngle(axis, up * RAD).toArray(), back: b.applyAxisAngle(axis, up * RAD).toArray() };
+  };
   const easyAt = (h, t) => ({ easy: EASY + (180 - EASY) * (1 - easedAt(h, t)) });
   const reaching = (h, p, w, size) => (p[1] > 0.55 * size ? heldOut(h.hand, w) : fromAbove(h.hand, w));
   // What is tipped takes the hand along. To the other side no arm turns that far, it would only lie before what it holds.
@@ -154,9 +168,9 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
     const base = { ...state, t: filmTime(you, t), ground: () => 0 };
     const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
     const pull = {};
-    for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2) };
+    for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2), aside: besideLeg(h, you.size) };
     const swings = swingsAt(you, t);
-    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), shows: { right: swings, left: swings, ...Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) } };
+    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), aside: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.aside])), shows: { right: swings, left: swings, ...Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) } };
     // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
     viewer.set({ ...more, hands: {} });
     // Who sits in the car or gets out of it has the hands on something all the time, see seat.js.
@@ -167,9 +181,12 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
       const last = h.acts.findLast((a) => t >= a.at);
       const hangs = last?.to === 'hang' && t >= last.at + last.over;
       if (t < h.from) {
-        // On its way there the hand opens, and it closes when it has arrived.
-        const u = reachEase((t - h.reach) / (h.from - h.reach));
-        jobs[h.hand] = { at: h.spot, ...fromAbove(h.hand, w), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, ease((u - 0.86) / 0.14)), close: ease(u * 1.6) };
+        // The hand comes over what it takes with its fingers stretched out, so that the eyes see all of them. Then they go down behind it and around it.
+        const k = (t - h.reach) / (h.from - h.reach);
+        const came = ([begins, takes]) => ease((k - begins) / takes);
+        const [u, shut, [x, y, z]] = [reachEase(k / TAKES.there), TAKES.half * came(TAKES.bends) + (1 - TAKES.half) * came(TAKES.shuts), h.spot];
+        const at = [x, y + TAKES.above * you.size * (1 - came(TAKES.down)), z];
+        jobs[h.hand] = { at, ...stretched(fromAbove(h.hand, w), TAKES.up * (1 - came(TAKES.turns))), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, shut), close: ease(u * 1.6) };
       } else if (t < (h.to ?? Infinity)) {
         const p = gripAt(you, h, t, w, free.toArray());
         held.set(h.thing, { hold: h, at: V(...p), hand: h.hand, hangs });
@@ -223,7 +240,7 @@ export async function makeBody({ tall, skin: kind = 'real' }) {
   }
 
   return {
-    object, viewer, set, tall, real,
+    object, viewer, set, tall, real, near,
     // towards: where the sun is. all: how much light there is and of what colour, see lightAt.
     light: (towards, all) => { for (const x of Object.values(light)) x.light(towards, all); },
     // The grass around the shoes, see in-the-grass.js.

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { makeCar, THROUGH } from './car.js';
 import { lidsIn } from './lids.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
+import { bringNear, HEAD as NEAR, MAIN as NEAR_MAIN, nearLight } from './near-you.js';
 import { CARRY, lidAt, takesAt } from './you.js';
 import { BLADES } from './blades.js';
 import { bladesAround, TUFT_FRAGMENT, TUFT_VERTEX } from './tufts.js';
@@ -200,6 +201,7 @@ export function dress(object, own, shared, within = null) {
   for (const m of seen) {
     const solid = !m.transparent;
     m.userData.solid = solid;
+    const near = own.yMany && m.isMeshStandardMaterial; // the viewer's hands take light from it, see near-you.js
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
@@ -215,7 +217,7 @@ export function dress(object, own, shared, within = null) {
         vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
         float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
         float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        ${GUSTS}${BLADES}`)
+        ${GUSTS}${BLADES}${near ? NEAR : ''}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         float cHigh = cSpot.y;
         vec3 cBlades = vec3(0., 1., 1.);
@@ -224,6 +226,7 @@ export function dress(object, own, shared, within = null) {
           if (cTuft > 0.) cBlades.x = 0.; // blades of its own grow around it, see tufts.js
           gl_FragColor.rgb *= cBlades.z;
         }
+        ${near ? NEAR_MAIN : ''}
         gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
         if (cGrain > 0.) {
@@ -236,7 +239,7 @@ export function dress(object, own, shared, within = null) {
         ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
       if (within) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WITHIN}`).replace('#include <lights_fragment_maps>', WITHIN_MAIN);
     };
-    m.customProgramCacheKey = () => `${m.userData.kind ?? 'a figure in a scene'}${solid ? '' : ', one can see through'}${within ? ', in a car' : ''}`;
+    m.customProgramCacheKey = () => `${m.userData.kind ?? 'a figure in a scene'}${solid ? '' : ', one can see through'}${within ? ', in a car' : ''}${near ? ', close to the viewer' : ''}`;
     m.envMapIntensity = m.envMapIntensity ?? 1;
     m.needsUpdate = true;
   }
@@ -311,7 +314,7 @@ export function figuresIn({ renderer, scene, shared }) {
     const { load, alive } = await figures3d();
     const figure = await load(url);
     if (had) drop(thing.id);
-    const own = ownLight();
+    const own = { ...ownLight(), ...nearLight() };
     dress(figure.object, own, shared);
     root.add(figure.object);
     figure.object.visible = false;
@@ -484,6 +487,8 @@ export function figuresIn({ renderer, scene, shared }) {
       const { figure, own } = x;
       const { object } = figure;
       const s = stand(thing, where, t, plan, eyes);
+      object.updateMatrixWorld(true);
+      bringNear(own, you && self && !thing.look?.asIs ? you.body.near : null, new THREE.Vector3(0, figure.size.y / 2, 0).applyMatrix4(object.matrixWorld), (Math.hypot(figure.size.x, figure.size.y, figure.size.z) * s) / 2);
       object.visible = only !== 'you';
       object.traverse((o) => { if (o.isMesh) { o.renderOrder = 1000 + order; o.castShadow = thing.shadow !== false; } });
       const asIs = !!thing.look?.asIs;
