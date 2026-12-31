@@ -183,9 +183,18 @@ test('Whoever is asked whether a scene is right sees all of its film, with a sig
   const beside = await page.run(() => {
     document.querySelector('#pilot').style.height = '';
     const [film, says, keep, body] = ['.side-result > video', '.side-left > h2', '.side-left .primary', '.pilot-body'].map((x) => document.querySelector(`#pilot ${x}`).getBoundingClientRect());
-    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200];
+    // The four ways to work have only their names then, all in one line. In a window that is too low for the question the buttons stay in sight, and nothing looks
+    // out below them.
+    const modes = [...document.querySelectorAll('#pilot .pilot-modes strong')].map((x) => x.getBoundingClientRect());
+    const [own, row] = [document.querySelector('#pilot'), document.querySelector('#pilot .side-left > .row:not(.film-ways)')];
+    own.style.height = '430px';
+    const [low, yes] = [document.querySelector('#pilot .pilot-body'), row.querySelector('.primary')].map((x) => x.getBoundingClientRect());
+    const below = [Math.round(low.bottom - row.getBoundingClientRect().bottom), yes.top >= low.top && yes.bottom <= low.bottom];
+    own.style.height = '';
+    return [says.right <= film.left, [film, says, keep].map((r) => r.top >= body.top && r.bottom <= body.bottom), Math.round((film.width / film.height) * 100) / 100, film.width > 200,
+      modes.length, new Set(modes.map((r) => Math.round(r.top))).size, modes.every((r) => r.width > 40 && r.right <= body.right), below];
   });
-  assert.deepEqual(beside, [true, [true, true, true], 0.56, true]);
+  assert.deepEqual(beside, [true, [true, true, true], 0.56, true, 4, 1, true, [0, true]]);
   await page.size(1280, 1260);
   await page.run(() => { document.querySelector('#pilot').style.height = '632px'; });
   // Something is wrong with it: there is what the app can change by itself, and one press sends that. The box is for everything else.
